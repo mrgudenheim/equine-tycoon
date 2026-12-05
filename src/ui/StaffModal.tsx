@@ -1,0 +1,222 @@
+import { useState } from 'react';
+import { DEFAULT_GROUNDSKEEPER_DUTIES, STAFF_ROLE_DEFS } from '../sim/config';
+import { hasMaintenanceShed } from '../sim/systems/maintenance';
+import type { GroundskeeperDuties, StaffRole, WorldState } from '../sim/types';
+
+interface StaffModalProps {
+  world: WorldState;
+  onHireStaff: (role: StaffRole, skill: number) => void;
+  onFireStaff: (staffId: string) => void;
+  onSetGroundskeeperDuty: (
+    staffId: string,
+    duty: keyof GroundskeeperDuties,
+    enabled: boolean
+  ) => void;
+  onStartZonePaint: (staffId: string) => void;
+  onClearZone: (staffId: string) => void;
+  onInspectStaff: (staffId: string) => void;
+  onClose: () => void;
+}
+
+const ROLES: StaffRole[] = ['caretaker', 'groundskeeper', 'trainer', 'vet', 'farrier'];
+
+const DUTY_ITEMS: { key: keyof GroundskeeperDuties; label: string }[] = [
+  { key: 'mowGrass', label: 'Mow Grass' },
+  { key: 'repairFences', label: 'Repair Fences' },
+  { key: 'harrowAndFooting', label: 'Harrow & Footing' },
+  { key: 'pathsAndFlowers', label: 'Paths & Flowers' },
+];
+
+export function StaffModal({
+  world,
+  onHireStaff,
+  onFireStaff,
+  onSetGroundskeeperDuty,
+  onStartZonePaint,
+  onClearZone,
+  onInspectStaff,
+  onClose,
+}: StaffModalProps) {
+  const [hireSkill, setHireSkill] = useState(2);
+  const monthlyTotal = world.staff.reduce((sum, s) => sum + s.monthlyWage, 0);
+  const tractorActive = hasMaintenanceShed(world);
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="rct-window modal-window" onClick={(e) => e.stopPropagation()}>
+        <div className="rct-titlebar">
+          <span>👷 Estate Staff &amp; Work Zones</span>
+          <button className="rct-close-btn" onClick={onClose} aria-label="Close Staff Manager">
+            ✕
+          </button>
+        </div>
+
+        <div className="modal-toolbar">
+          <div className="top-group" style={{ fontSize: 12 }}>
+            <strong>Hire Skill Tier:</strong>
+            {[1, 2, 3, 4, 5].map((lvl) => (
+              <button
+                key={lvl}
+                className={`rct-btn ${hireSkill === lvl ? 'active-accent' : ''}`}
+                onClick={() => setHireSkill(lvl)}
+                style={{ padding: '2px 7px' }}
+              >
+                ★ {lvl}
+              </button>
+            ))}
+          </div>
+          <div style={{ fontSize: 12, color: '#5a4e3f' }}>
+            {tractorActive ? (
+              <span style={{ color: '#246b34', fontWeight: 700, marginRight: 10 }}>
+                🚜 Tractor Shed Active (3x speed)
+              </span>
+            ) : (
+              <span style={{ marginRight: 10 }}>
+                Tip: Build a Maintenance Shed for 3x Groundskeeping speed
+              </span>
+            )}
+            Monthly Payroll: <strong>${monthlyTotal.toLocaleString()}/mo</strong>
+          </div>
+        </div>
+
+        <div className="modal-body">
+          <div className="hire-grid">
+            {ROLES.map((role) => {
+              const def = STAFF_ROLE_DEFS[role];
+              const hireCost = Math.round(def.hireCost * (0.75 + hireSkill * 0.25));
+              const wage = Math.round(def.baseMonthlyWage * (0.8 + hireSkill * 0.2));
+              return (
+                <div key={role} className="entity-card">
+                  <div className="entity-card-title">
+                    {def.icon} {def.label} (Skill {hireSkill})
+                  </div>
+                  <div className="entity-card-sub" style={{ marginTop: 4 }}>
+                    {def.description}
+                  </div>
+                  <div className="entity-card-sub" style={{ marginTop: 6 }}>
+                    Hire Fee: <strong>${hireCost}</strong> · Wage:{' '}
+                    <strong>${wage}/mo</strong>
+                  </div>
+                  <div className="entity-card-actions" style={{ marginTop: 8 }}>
+                    <button
+                      className="rct-btn active-accent"
+                      onClick={() => onHireStaff(role, hireSkill)}
+                      disabled={world.cash < hireCost}
+                    >
+                      Hire {def.label}
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div style={{ fontWeight: 700, margin: '14px 0 8px', fontSize: 13 }}>
+            Active Roster ({world.staff.length})
+          </div>
+
+          {world.staff.length === 0 ? (
+            <div className="empty-state">
+              No staff hired yet. Hire a <strong>Caretaker</strong> to muck stalls and feed
+              horses, a <strong>Farrier</strong> for hooves, and a <strong>Veterinarian</strong>{' '}
+              for health checks!
+            </div>
+          ) : (
+            <div className="listing-grid">
+              {world.staff.map((s) => {
+                const def = STAFF_ROLE_DEFS[s.role];
+                return (
+                  <div key={s.id} className="entity-card">
+                    <div className="entity-card-head" style={{ alignItems: 'center' }}>
+                      <span
+                        className="zone-swatch"
+                        style={{ background: s.zoneColor }}
+                        title="Staff Work Zone Color"
+                      />
+                      <div style={{ flex: 1 }}>
+                        <div className="entity-card-title">
+                          {def.icon} {s.name}
+                        </div>
+                        <div className="entity-card-sub">
+                          {def.label} · {'★'.repeat(s.skill)} · ${s.monthlyWage}/mo
+                        </div>
+                      </div>
+                      <span style={{ fontSize: 11, color: '#5a4e3f' }}>
+                        Tasks: <strong>{s.tasksCompleted}</strong>
+                      </span>
+                    </div>
+
+                    <div className="entity-card-sub" style={{ marginTop: 5 }}>
+                      Status:{' '}
+                      <strong>{s.currentTask ? s.currentTask.label : 'Looking for work'}</strong>
+                    </div>
+                    <div className="entity-card-sub">
+                      Work Zone:{' '}
+                      <strong>
+                        {s.workZone.length === 0
+                          ? 'Whole Estate'
+                          : `${s.workZone.length} assigned tiles`}
+                      </strong>
+                    </div>
+
+                    {s.role === 'groundskeeper' && (
+                      <div className="duty-grid">
+                        {DUTY_ITEMS.map((d) => {
+                          const duties = s.duties ?? DEFAULT_GROUNDSKEEPER_DUTIES;
+                          return (
+                            <label key={d.key} className="duty-checkbox">
+                              <input
+                                type="checkbox"
+                                checked={duties[d.key]}
+                                onChange={(e) =>
+                                  onSetGroundskeeperDuty(s.id, d.key, e.target.checked)
+                                }
+                              />
+                              <span>{d.label}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    <div className="entity-card-actions">
+                      <button
+                        className="rct-btn active-accent"
+                        onClick={() => {
+                          onStartZonePaint(s.id);
+                          onClose();
+                        }}
+                      >
+                        🗺️ Paint Zone
+                      </button>
+                      {s.workZone.length > 0 && (
+                        <button className="rct-btn" onClick={() => onClearZone(s.id)}>
+                          Clear Zone
+                        </button>
+                      )}
+                      <button
+                        className="rct-btn"
+                        onClick={() => {
+                          onInspectStaff(s.id);
+                          onClose();
+                        }}
+                      >
+                        Inspect
+                      </button>
+                      <button
+                        className="rct-btn danger"
+                        onClick={() => onFireStaff(s.id)}
+                      >
+                        Fire
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

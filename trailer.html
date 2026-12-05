@@ -1,0 +1,121 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Equine Tycoon — Official Gameplay Trailer</title>
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        background: radial-gradient(circle at top, #223b28 0%, #101d13 100%);
+        color: #f4ecda;
+        font-family: "Segoe UI", system-ui, sans-serif;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        padding: 18px;
+        gap: 12px;
+      }
+      .stage {
+        position: relative;
+        border: 3px solid #3c2e1d;
+        border-radius: 10px;
+        overflow: hidden;
+        box-shadow: 0 18px 48px rgba(0, 0, 0, 0.55);
+        background: #101d13;
+      }
+      #trailer-canvas {
+        display: block;
+        width: 100%;
+        max-width: 1280px;
+        height: auto;
+      }
+      .controls {
+        width: 100%;
+        max-width: 1280px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        background: rgba(240, 231, 208, 0.95);
+        color: #261e14;
+        border: 2px solid #3c2e1d;
+        border-radius: 8px;
+        padding: 10px 14px;
+      }
+      .btn-group {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+      }
+      button,
+      a.dl-btn {
+        padding: 7px 14px;
+        border-radius: 5px;
+        border: 2px solid #2b2116;
+        font-weight: 700;
+        font-size: 13px;
+        cursor: pointer;
+        text-decoration: none;
+      }
+      #btn-play {
+        background: #2f6b3e;
+        color: #fff;
+      }
+      #btn-record {
+        background: #9e322a;
+        color: #fff;
+      }
+      a.dl-btn {
+        background: #e2b84a;
+        color: #24190c;
+        display: none;
+      }
+      button:disabled {
+        opacity: 0.55;
+        cursor: default;
+      }
+      .progress-wrap {
+        flex: 1;
+        height: 10px;
+        background: #cbbda0;
+        border-radius: 5px;
+        overflow: hidden;
+        border: 1px solid #8a7b5d;
+      }
+      #progress-bar {
+        width: 0%;
+        height: 100%;
+        background: linear-gradient(90deg, #3c8a4f, #e0b341);
+      }
+      #status-text {
+        font-size: 12px;
+        font-weight: 700;
+        min-width: 280px;
+        text-align: right;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="stage">
+      <canvas id="trailer-canvas" width="1280" height="720"></canvas>
+    </div>
+    <div class="controls">
+      <div class="btn-group">
+        <button id="btn-play">▶ Replay Trailer</button>
+        <button id="btn-record">● Record Video</button>
+        <a id="download-link" class="dl-btn" href="#">Download</a>
+      </div>
+      <div class="progress-wrap">
+        <div id="progress-bar"></div>
+      </div>
+      <div id="status-text">Ready</div>
+    </div>
+    <script type="module" src="/src/trailer/trailerMain.ts"></script>
+  </body>
+</html>

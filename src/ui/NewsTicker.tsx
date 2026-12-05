@@ -1,0 +1,26 @@
+import type { NewsEntry } from '../sim/types';
+
+interface NewsTickerProps {
+  latest: NewsEntry | undefined;
+}
+
+export function NewsTicker({ latest }: NewsTickerProps) {
+  return (
+    <footer className="rct-window bottom-bar">
+      <div className="news-item" title={latest ? `[${latest.dayStamp}] ${latest.text}` : undefined}>
+        <span>📰</span>
+        {latest ? (
+          <>
+            <span className="news-stamp">[{latest.dayStamp}]</span>
+            <span className={`news-text ${latest.tone}`}>{latest.text}</span>
+          </>
+        ) : (
+          <span>Ready to build your dream equestrian estate.</span>
+        )}
+      </div>
+      <div className="controls-hint">
+        Right-drag / WASD: Pan · Wheel: Zoom · Q/E: Rotate · R: Cutaway · M: Maint. · X: Bulldoze · Ctrl+Z: Undo
+      </div>
+    </footer>
+  );
+}

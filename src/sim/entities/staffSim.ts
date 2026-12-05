@@ -1,0 +1,862 @@
+import {
+  DEFAULT_GROUNDSKEEPER_DUTIES,
+  FORAGE_DEFS,
+  GRAIN_DEFS,
+  SHOE_DEFS,
+  STAFF_ROLE_DEFS,
+  STAFF_ZONE_PALETTE,
+} from '../config';
+import type {
+  ActionResult,
+  EdgeCoord,
+  GroundskeeperDuties,
+  Horse,
+  Rotation,
+  StaffMember,
+  StaffRole,
+  StaffTask,
+  TileCoord,
+  WorldState,
+} from '../types';
+import { recordExpense } from '../systems/economy';
+import { hasMaintenanceShed } from '../systems/maintenance';
+import { consumeFeedForHorse } from '../systems/nutrition';
+import { findPath } from '../systems/pathfinding';
+import { recomputeArenas } from '../world/arenaBuilder';
+import { pushNews, recomputeEstateRating } from '../world/buildActions';
+import { findBarnAtTile, recomputeBarns } from '../world/barnBuilder';
+import { recomputePastures } from '../world/pastureBuilder';
+import { recomputeRaceTrackRatings } from '../world/raceTrackBuilder';
+import {
+  getAdjacentTilesOfEdge,
+  getEdgeDurability,
+  isInBounds,
+  setEdgeDurability,
+} from '../world/tileGrid';
+
+const STAFF_FIRST_NAMES = [
+  'Clara', 'owen', 'Hannah', 'Liam', 'Nora', 'Caleb', 'Tessa', 'Miles',
+  'Maren', 'Sam', 'Elena', 'Wyatt', 'Freya', 'Isaac', 'Rowan', 'Maeve',
+].map((n) => n[0].toUpperCase() + n.slice(1));
+
+const STAFF_LAST_NAMES = [
+  'Brooks', 'Halloway', 'Reed', 'Mercer', 'Sutton', 'Whitaker',
+  'Callahan', 'Alder', 'Foster', 'Bramwell', 'Vance', 'Harlow',
+];
+
+function generateStaffName(world: WorldState): string {
+  const f = STAFF_FIRST_NAMES[(world.nextId * 7 + world.staff.length * 3) % STAFF_FIRST_NAMES.length];
+  const l = STAFF_LAST_NAMES[(world.nextId * 11 + world.staff.length * 5) % STAFF_LAST_NAMES.length];
+  return `${f} ${l}`;
+}
+
+export function hireStaff(
+  world: WorldState,
+  role: StaffRole,
+  skill = 2
+): ActionResult {
+  const def = STAFF_ROLE_DEFS[role];
+  const clampedSkill = Math.max(1, Math.min(5, Math.round(skill)));
+  const cost = Math.round(def.hireCost * (0.75 + clampedSkill * 0.25));
+  if (world.cash < cost) {
+    return { ok: false, cost, reason: 'Insufficient funds' };
+  }
+
+  world.cash -= cost;
+  const midX = Math.floor(world.size / 2);
+  const spawnY = Math.max(1, world.size - 3);
+  const wage = Math.round(def.baseMonthlyWage * (0.8 + clampedSkill * 0.2));
+  const zoneColor = STAFF_ZONE_PALETTE[world.staff.length % STAFF_ZONE_PALETTE.length];
+
+  const member: StaffMember = {
+    id: `staff_${world.nextId++}`,
+    name: generateStaffName(world),
+    role,
+    skill: clampedSkill,
+    monthlyWage: wage,
+    energy: 100,
+    x: midX + 0.5,
+    y: spawnY + 0.5,
+    facing: 0,
+    path: [],
+    currentTask: null,
+    tasksCompleted: 0,
+    workZone: [],
+    zoneColor,
+    animPhase: 0,
+    activityLog: [`Hired as ${def.label} (Skill ${clampedSkill})`],
+    duties: role === 'groundskeeper' ? { ...DEFAULT_GROUNDSKEEPER_DUTIES } : undefined,
+  };
+
+  world.staff.push(member);
+  recomputeEstateRating(world);
+  pushNews(
+    world,
+    `Hired ${member.name} (${def.label}, Skill ${clampedSkill}) for $${cost}.`,
+    'good'
+  );
+  return { ok: true, cost };
+}
+
+export function fireStaff(world: WorldState, staffId: string): ActionResult {
+  const idx = world.staff.findIndex((s) => s.id === staffId);
+  if (idx === -1) return { ok: false, cost: 0, reason: 'Staff member not found' };
+  const [removed] = world.staff.splice(idx, 1);
+  recomputeEstateRating(world);
+  pushNews(world, `${removed.name} left your employ.`, 'info');
+  return { ok: true, cost: 0 };
+}
+
+export function paintStaffZoneTile(
+  world: WorldState,
+  staffId: string,
+  x: number,
+  y: number,
+  mode: 'add' | 'remove' = 'add'
+): boolean {
+  if (!isInBounds(x, y, world.size)) return false;
+  const member = world.staff.find((s) => s.id === staffId);
+  if (!member) return false;
+  const key = `${x},${y}`;
+  const has = member.workZone.includes(key);
+  if (mode === 'add' && !has) {
+    member.workZone.push(key);
+    return true;
+  }
+  if (mode === 'remove' && has) {
+    member.workZone = member.workZone.filter((k) => k !== key);
+    return true;
+  }
+  return false;
+}
+
+export function clearStaffZone(world: WorldState, staffId: string): void {
+  const member = world.staff.find((s) => s.id === staffId);
+  if (member) member.workZone = [];
+}
+
+export function setGroundskeeperDuty(
+  world: WorldState,
+  staffId: string,
+  duty: keyof GroundskeeperDuties,
+  enabled: boolean
+): void {
+  const member = world.staff.find((s) => s.id === staffId);
+  if (!member || member.role !== 'groundskeeper') return;
+  if (!member.duties) member.duties = { ...DEFAULT_GROUNDSKEEPER_DUTIES };
+  member.duties[duty] = enabled;
+}
+
+function isTileInZone(member: StaffMember, tile: TileCoord): boolean {
+  if (member.workZone.length === 0) return true;
+  return member.workZone.includes(`${tile.x},${tile.y}`);
+}
+
+function logStaffActivity(member: StaffMember, entry: string): void {
+  member.activityLog.unshift(entry);
+  if (member.activityLog.length > 10) {
+    member.activityLog.length = 10;
+  }
+}
+
+function directionToFacing(dx: number, dy: number): Rotation {
+  if (Math.abs(dx) >= Math.abs(dy)) return dx >= 0 ? 1 : 3;
+  return dy >= 0 ? 2 : 0;
+}
+
+function isTargetClaimed(
+  world: WorldState,
+  selfId: string,
+  kind: StaffTask['kind'],
+  tile: TileCoord,
+  horseId?: string
+): boolean {
+  return world.staff.some((other) => {
+    if (other.id === selfId || !other.currentTask) return false;
+    if (other.currentTask.kind !== kind) return false;
+    if (horseId && other.currentTask.targetHorseId === horseId) return true;
+    return (
+      other.currentTask.targetTile.x === tile.x &&
+      other.currentTask.targetTile.y === tile.y
+    );
+  });
+}
+
+function pickNextTask(world: WorldState, member: StaffMember): StaffTask | null {
+  const baseWork = Math.max(8, 22 - member.skill * 3);
+  const startTile: TileCoord = { x: Math.floor(member.x), y: Math.floor(member.y) };
+
+  const horseTile = (h: Horse): TileCoord => ({
+    x: Math.max(0, Math.min(world.size - 1, Math.floor(h.x))),
+    y: Math.max(0, Math.min(world.size - 1, Math.floor(h.y))),
+  });
+
+  if (member.role === 'caretaker') {
+    // 1. Dirty stalls
+    let dirtiest: { tile: TileCoord; clean: number } | null = null;
+    for (let y = 0; y < world.size; y++) {
+      for (let x = 0; x < world.size; x++) {
+        const obj = world.tiles[y][x].object;
+        if (obj?.type !== 'stall') continue;
+        const clean = obj.cleanliness ?? 100;
+        const coord = { x, y };
+        if (clean < 75 && isTileInZone(member, coord)) {
+          if (isTargetClaimed(world, member.id, 'muck_stall', coord)) continue;
+          if (!dirtiest || clean < dirtiest.clean) {
+            dirtiest = { tile: coord, clean };
+          }
+        }
+      }
+    }
+    if (dirtiest) {
+      return {
+        kind: 'muck_stall',
+        targetTile: dirtiest.tile,
+        label: `Mucking stall (${dirtiest.tile.x}, ${dirtiest.tile.y})`,
+        workRemaining: baseWork,
+        workTotal: baseWork,
+      };
+    }
+
+    // 2. Hungry, thirsty, or ungroomed horses
+    let bestHorseTask: { score: number; task: StaffTask } | null = null;
+    for (const h of world.horses) {
+      const ht = horseTile(h);
+      if (!isTileInZone(member, ht)) continue;
+
+      if (h.needs.hunger < 68 && !isTargetClaimed(world, member.id, 'feed_horse', ht, h.id)) {
+        const score = 100 - h.needs.hunger + 15;
+        const barn = h.assignedStall ? findBarnAtTile(world, h.assignedStall.x, h.assignedStall.y) : null;
+        const feedWork = barn?.hasHayBin ? Math.max(5, Math.round(baseWork * 0.7)) : baseWork;
+        if (!bestHorseTask || score > bestHorseTask.score) {
+          bestHorseTask = {
+            score,
+            task: {
+              kind: 'feed_horse',
+              targetTile: ht,
+              targetHorseId: h.id,
+              label: `Feeding ${h.name}`,
+              workRemaining: feedWork,
+              workTotal: feedWork,
+            },
+          };
+        }
+      }
+      if (h.needs.thirst < 68 && !isTargetClaimed(world, member.id, 'water_horse', ht, h.id)) {
+        const score = 100 - h.needs.thirst + 18;
+        if (!bestHorseTask || score > bestHorseTask.score) {
+          bestHorseTask = {
+            score,
+            task: {
+              kind: 'water_horse',
+              targetTile: ht,
+              targetHorseId: h.id,
+              label: `Watering ${h.name}`,
+              workRemaining: baseWork,
+              workTotal: baseWork,
+            },
+          };
+        }
+      }
+      if (h.needs.grooming < 64 && !isTargetClaimed(world, member.id, 'groom_horse', ht, h.id)) {
+        const score = 100 - h.needs.grooming;
+        if (!bestHorseTask || score > bestHorseTask.score) {
+          bestHorseTask = {
+            score,
+            task: {
+              kind: 'groom_horse',
+              targetTile: ht,
+              targetHorseId: h.id,
+              label: `Grooming ${h.name}`,
+              workRemaining: baseWork,
+              workTotal: baseWork,
+            },
+          };
+        }
+      }
+    }
+    if (bestHorseTask) return bestHorseTask.task;
+  } else if (member.role === 'vet') {
+    // 1. Sick or strained horses
+    for (const h of world.horses) {
+      const ht = horseTile(h);
+      if (!isTileInZone(member, ht)) continue;
+      if (
+        (h.condition === 'mild_colic' || h.condition === 'minor_strain') &&
+        !isTargetClaimed(world, member.id, 'treat_horse', ht, h.id)
+      ) {
+        return {
+          kind: 'treat_horse',
+          targetTile: ht,
+          targetHorseId: h.id,
+          label: `Treating ${h.name} (${h.condition.replace('_', ' ')})`,
+          workRemaining: baseWork + 6,
+          workTotal: baseWork + 6,
+        };
+      }
+    }
+    // 2. Routine wellness check / reveal hidden health traits
+    for (const h of world.horses) {
+      const ht = horseTile(h);
+      if (!isTileInZone(member, ht)) continue;
+      if (
+        (!h.healthTraitRevealed || h.needs.health < 78) &&
+        !isTargetClaimed(world, member.id, 'wellness_check', ht, h.id)
+      ) {
+        return {
+          kind: 'wellness_check',
+          targetTile: ht,
+          targetHorseId: h.id,
+          label: `Wellness exam on ${h.name}`,
+          workRemaining: baseWork,
+          workTotal: baseWork,
+        };
+      }
+    }
+  } else if (member.role === 'farrier') {
+    // 1. Sore hooves, worn hooves (< 70), or requested shoe change
+    let urgent: { score: number; task: StaffTask } | null = null;
+    for (const h of world.horses) {
+      const ht = horseTile(h);
+      if (!isTileInZone(member, ht)) continue;
+      const needsShoeChange = h.shoeType !== h.desiredShoeType;
+      const needsTrim = h.condition === 'sore_hooves' || h.needs.hooves < 70;
+      if ((needsTrim || needsShoeChange) && !isTargetClaimed(world, member.id, 'shoe_horse', ht, h.id)) {
+        const score =
+          (h.condition === 'sore_hooves' ? 120 : 0) +
+          (100 - h.needs.hooves) +
+          (needsShoeChange ? 35 : 0);
+        if (!urgent || score > urgent.score) {
+          urgent = {
+            score,
+            task: {
+              kind: 'shoe_horse',
+              targetTile: ht,
+              targetHorseId: h.id,
+              label: `Trimming & shoeing ${h.name}`,
+              workRemaining: baseWork + 4,
+              workTotal: baseWork + 4,
+            },
+          };
+        }
+      }
+    }
+    if (urgent) return urgent.task;
+  } else if (member.role === 'groundskeeper') {
+    const duties = member.duties ?? DEFAULT_GROUNDSKEEPER_DUTIES;
+    const shedSpeedup = hasMaintenanceShed(world) ? 0.35 : 1.0;
+    const eqWork = Math.max(4, Math.round(baseWork * shedSpeedup));
+
+    // 1. Repair broken (0%) or worn (< 58%) fences, gates & barn walls
+    if (duties.repairFences) {
+      let worstEdge: { edge: EdgeCoord; tile: TileCoord; dur: number } | null = null;
+      const checkEdge = (edge: EdgeCoord) => {
+        const dur = getEdgeDurability(world, edge);
+        if (dur >= 58) return;
+        const adj = getAdjacentTilesOfEdge(edge, world.size).filter(
+          (t) => world.tiles[t.y][t.x].surface !== 'water' && isTileInZone(member, t)
+        );
+        if (adj.length === 0) return;
+        const targetTile = adj[0];
+        if (isTargetClaimed(world, member.id, 'repair_edge', targetTile)) return;
+        if (!worstEdge || dur < worstEdge.dur) {
+          worstEdge = { edge, tile: targetTile, dur };
+        }
+      };
+      for (let y = 0; y <= world.size; y++) {
+        for (let x = 0; x < world.size; x++) {
+          if (world.hEdges[y][x] !== 'none') checkEdge({ orientation: 'h', x, y });
+        }
+      }
+      for (let y = 0; y < world.size; y++) {
+        for (let x = 0; x <= world.size; x++) {
+          if (world.vEdges[y][x] !== 'none') checkEdge({ orientation: 'v', x, y });
+        }
+      }
+      if (worstEdge) {
+        const found = worstEdge as { edge: EdgeCoord; tile: TileCoord; dur: number };
+        return {
+          kind: 'repair_edge',
+          targetTile: found.tile,
+          targetEdge: found.edge,
+          label: found.dur <= 0 ? 'Repairing broken fence!' : 'Repairing worn fence/wall',
+          workRemaining: baseWork,
+          workTotal: baseWork,
+        };
+      }
+    }
+
+    // 2. Harrow pasture manure, reseed worn turf, scrub low troughs & drag sand footing
+    if (duties.harrowAndFooting) {
+      let bestTileTask: { score: number; task: StaffTask } | null = null;
+      for (let y = 0; y < world.size; y++) {
+        for (let x = 0; x < world.size; x++) {
+          const coord = { x, y };
+          if (!isTileInZone(member, coord)) continue;
+          const t = world.tiles[y][x];
+          if (t.object?.type === 'water_trough' && (t.object.troughLevel ?? 100) < 48) {
+            if (!isTargetClaimed(world, member.id, 'scrub_trough', coord)) {
+              const score = 110 - (t.object.troughLevel ?? 100);
+              if (!bestTileTask || score > bestTileTask.score) {
+                bestTileTask = {
+                  score,
+                  task: {
+                    kind: 'scrub_trough',
+                    targetTile: coord,
+                    label: `Scrubbing & refilling trough (${x}, ${y})`,
+                    workRemaining: baseWork,
+                    workTotal: baseWork,
+                  },
+                };
+              }
+            }
+          }
+          if (
+            t.surface === 'grass' &&
+            ((t.manure ?? 0) > 42 || (t.grazingHealth ?? 100) < 52)
+          ) {
+            if (!isTargetClaimed(world, member.id, 'harrow_pasture', coord)) {
+              const score = (t.manure ?? 0) + (100 - (t.grazingHealth ?? 100));
+              if (!bestTileTask || score > bestTileTask.score) {
+                bestTileTask = {
+                  score,
+                  task: {
+                    kind: 'harrow_pasture',
+                    targetTile: coord,
+                    label: `Harrowing & reseeding pasture (${x}, ${y})`,
+                    workRemaining: eqWork,
+                    workTotal: eqWork,
+                  },
+                };
+              }
+            }
+          }
+          if (
+            (t.surface === 'sand' ||
+              t.surface === 'fiber_sand' ||
+              t.surface === 'dirt' ||
+              t.surface === 'track_dirt' ||
+              t.surface === 'track_turf') &&
+            (t.footingQuality ?? 100) < 65
+          ) {
+            if (!isTargetClaimed(world, member.id, 'drag_footing', coord)) {
+              const score = 100 - (t.footingQuality ?? 100);
+              if (!bestTileTask || score > bestTileTask.score) {
+                bestTileTask = {
+                  score,
+                  task: {
+                    kind: 'drag_footing',
+                    targetTile: coord,
+                    label: `Dragging footing (${x}, ${y})`,
+                    workRemaining: eqWork,
+                    workTotal: eqWork,
+                  },
+                };
+              }
+            }
+          }
+        }
+      }
+      if (bestTileTask) return bestTileTask.task;
+    }
+
+    // 3. Water wilting flowers & sweep footpaths
+    if (duties.pathsAndFlowers) {
+      for (let y = 0; y < world.size; y++) {
+        for (let x = 0; x < world.size; x++) {
+          const coord = { x, y };
+          if (!isTileInZone(member, coord)) continue;
+          const t = world.tiles[y][x];
+          if (t.object?.type === 'flowers' && (t.flowerWater ?? 100) < 48) {
+            if (!isTargetClaimed(world, member.id, 'water_flowers', coord)) {
+              return {
+                kind: 'water_flowers',
+                targetTile: coord,
+                label: `Watering flowers (${x}, ${y})`,
+                workRemaining: Math.max(5, Math.round(baseWork * 0.7)),
+                workTotal: Math.max(5, Math.round(baseWork * 0.7)),
+              };
+            }
+          }
+          if (
+            (t.surface === 'path_gravel' || t.surface === 'path_cobble') &&
+            (t.pathCleanliness ?? 100) < 65
+          ) {
+            if (!isTargetClaimed(world, member.id, 'sweep_path', coord)) {
+              return {
+                kind: 'sweep_path',
+                targetTile: coord,
+                label: `Sweeping footpath (${x}, ${y})`,
+                workRemaining: Math.max(5, Math.round(baseWork * 0.7)),
+                workTotal: Math.max(5, Math.round(baseWork * 0.7)),
+              };
+            }
+          }
+        }
+      }
+    }
+
+    // 4. Mow overgrown grass (> 65 height)
+    if (duties.mowGrass) {
+      let tallest: { tile: TileCoord; h: number } | null = null;
+      for (let y = 0; y < world.size; y++) {
+        for (let x = 0; x < world.size; x++) {
+          const coord = { x, y };
+          if (!isTileInZone(member, coord)) continue;
+          const t = world.tiles[y][x];
+          if (t.surface !== 'grass') continue;
+          const gh = t.grassHeight ?? 20;
+          if (gh > 65 && !isTargetClaimed(world, member.id, 'mow_grass', coord)) {
+            if (!tallest || gh > tallest.h) {
+              tallest = { tile: coord, h: gh };
+            }
+          }
+        }
+      }
+      if (tallest) {
+        return {
+          kind: 'mow_grass',
+          targetTile: tallest.tile,
+          label: `Mowing grass (${tallest.tile.x}, ${tallest.tile.y})`,
+          workRemaining: eqWork,
+          workTotal: eqWork,
+        };
+      }
+    }
+  } else if (member.role === 'trainer') {
+    // 1. Coach any lesson student currently at an arena
+    for (const g of world.guests ?? []) {
+      if (g.archetype !== 'lesson_student' || g.state !== 'activity') continue;
+      const gt = {
+        x: Math.max(0, Math.min(world.size - 1, Math.floor(g.x))),
+        y: Math.max(0, Math.min(world.size - 1, Math.floor(g.y))),
+      };
+      if (!isTileInZone(member, gt)) continue;
+      if (isTargetClaimed(world, member.id, 'teach_lesson', gt)) continue;
+      return {
+        kind: 'teach_lesson',
+        targetTile: gt,
+        targetGuestId: g.id,
+        label: `Coaching lesson for ${g.name}`,
+        workRemaining: baseWork,
+        workTotal: baseWork,
+      };
+    }
+
+    // 2. School a healthy horse whose trained stats can still grow toward genetic potential
+    const arenas = world.arenas ?? [];
+    if (arenas.length > 0) {
+      const trainable = world.horses.find(
+        (h) =>
+          h.condition === 'healthy' &&
+          h.needs.energy > 42 &&
+          (h.stats.grace < h.potentials.grace ||
+            h.stats.agility < h.potentials.agility ||
+            h.stats.speed < h.potentials.speed ||
+            h.stats.stamina < h.potentials.stamina) &&
+          !isTargetClaimed(world, member.id, 'school_horse', horseTile(h), h.id)
+      );
+      if (trainable) {
+        const arena = arenas[0];
+        const arenaCenter = arena.tiles[Math.floor(arena.tiles.length / 2)];
+        if (isTileInZone(member, arenaCenter)) {
+          return {
+            kind: 'school_horse',
+            targetTile: arenaCenter,
+            targetHorseId: trainable.id,
+            label: `Schooling ${trainable.name} in ${arena.name}`,
+            workRemaining: baseWork + 6,
+            workTotal: baseWork + 6,
+          };
+        }
+      }
+    }
+  }
+
+  // Fallback: patrol a random walkable tile inside work zone (or near estate paths)
+  const candidates: TileCoord[] = [];
+  if (member.workZone.length > 0) {
+    for (const k of member.workZone) {
+      const [xs, ys] = k.split(',');
+      const x = Number(xs);
+      const y = Number(ys);
+      if (isInBounds(x, y, world.size) && world.tiles[y][x].surface !== 'water') {
+        candidates.push({ x, y });
+      }
+    }
+  } else {
+    for (let i = 0; i < 14; i++) {
+      const rx = Math.max(2, Math.min(world.size - 3, startTile.x + Math.floor(Math.random() * 13) - 6));
+      const ry = Math.max(2, Math.min(world.size - 3, startTile.y + Math.floor(Math.random() * 13) - 6));
+      if (world.tiles[ry][rx].surface !== 'water') {
+        candidates.push({ x: rx, y: ry });
+      }
+    }
+  }
+  if (candidates.length === 0) return null;
+  const dest = candidates[Math.floor(Math.random() * candidates.length)];
+  return {
+    kind: 'patrol',
+    targetTile: dest,
+    label: 'Patrolling estate',
+    workRemaining: 12,
+    workTotal: 12,
+  };
+}
+
+function completeTask(world: WorldState, member: StaffMember, task: StaffTask): void {
+  const horse = task.targetHorseId
+    ? world.horses.find((h) => h.id === task.targetHorseId)
+    : undefined;
+
+  switch (task.kind) {
+    case 'muck_stall': {
+      const obj = world.tiles[task.targetTile.y]?.[task.targetTile.x]?.object;
+      if (obj && obj.type === 'stall') {
+        obj.cleanliness = 100;
+        recomputeBarns(world);
+        logStaffActivity(member, `Mucked stall (${task.targetTile.x}, ${task.targetTile.y})`);
+        member.tasksCompleted++;
+      }
+      break;
+    }
+    case 'feed_horse': {
+      if (horse) {
+        const res = consumeFeedForHorse(world, horse);
+        if (res.ok) {
+          horse.needs.hunger = 100;
+          if (res.plan.forage === 'alfalfa' || res.plan.grain !== 'none') {
+            horse.needs.energy = Math.min(100, horse.needs.energy + 12);
+          }
+          const forageLbl = FORAGE_DEFS[res.plan.forage].label;
+          const grainLbl =
+            res.plan.grain !== 'none' ? ` + ${GRAIN_DEFS[res.plan.grain].label}` : '';
+          logStaffActivity(member, `Fed ${horse.name} (${forageLbl}${grainLbl})`);
+          member.tasksCompleted++;
+        } else {
+          logStaffActivity(member, `Out of ${res.shortfall ?? 'feed'} for ${horse.name}!`);
+        }
+      }
+      break;
+    }
+    case 'water_horse': {
+      if (horse) {
+        horse.needs.thirst = 100;
+        logStaffActivity(member, `Watered ${horse.name}`);
+        member.tasksCompleted++;
+      }
+      break;
+    }
+    case 'groom_horse': {
+      if (horse) {
+        horse.needs.grooming = 100;
+        horse.needs.happiness = Math.min(100, horse.needs.happiness + 8);
+        logStaffActivity(member, `Groomed ${horse.name}`);
+        member.tasksCompleted++;
+      }
+      break;
+    }
+    case 'treat_horse': {
+      if (horse) {
+        const medCost = 35;
+        world.cash = Math.max(0, world.cash - medCost);
+        recordExpense(world, 'vetAndFarrier', medCost);
+        horse.condition = 'healthy';
+        horse.needs.health = Math.min(100, horse.needs.health + 35);
+        horse.healthTraitRevealed = true;
+        logStaffActivity(member, `Treated ${horse.name} (-$${medCost} supplies)`);
+        pushNews(world, `${member.name} successfully treated ${horse.name}!`, 'good');
+        member.tasksCompleted++;
+      }
+      break;
+    }
+    case 'wellness_check': {
+      if (horse) {
+        horse.healthTraitRevealed = true;
+        horse.needs.health = Math.min(100, horse.needs.health + 20);
+        logStaffActivity(
+          member,
+          `Examined ${horse.name}: ${horse.healthTrait.replace('_', ' ')}`
+        );
+        member.tasksCompleted++;
+      }
+      break;
+    }
+    case 'shoe_horse': {
+      if (horse) {
+        const shoe = horse.desiredShoeType;
+        const supplyCost = SHOE_DEFS[shoe].cost;
+        world.cash = Math.max(0, world.cash - supplyCost);
+        recordExpense(world, 'vetAndFarrier', supplyCost);
+        horse.shoeType = shoe;
+        horse.needs.hooves = 100;
+        if (horse.condition === 'sore_hooves') {
+          horse.condition = 'healthy';
+          pushNews(world, `${member.name} cured ${horse.name}'s sore hooves!`, 'good');
+        }
+        logStaffActivity(
+          member,
+          `Fitted ${SHOE_DEFS[shoe].label} on ${horse.name} (-$${supplyCost})`
+        );
+        member.tasksCompleted++;
+      }
+      break;
+    }
+    case 'mow_grass': {
+      const tile = world.tiles[task.targetTile.y]?.[task.targetTile.x];
+      if (tile && tile.surface === 'grass') {
+        tile.grassHeight = 12;
+        logStaffActivity(member, `Mowed grass (${task.targetTile.x}, ${task.targetTile.y})`);
+        member.tasksCompleted++;
+      }
+      break;
+    }
+    case 'repair_edge': {
+      if (task.targetEdge) {
+        const repairCost = 8;
+        world.cash = Math.max(0, world.cash - repairCost);
+        recordExpense(world, 'constructionAndRepairs', repairCost);
+        setEdgeDurability(world, task.targetEdge, 100);
+        recomputePastures(world);
+        recomputeEstateRating(world);
+        logStaffActivity(member, `Repaired fence/wall (-$${repairCost})`);
+        member.tasksCompleted++;
+      }
+      break;
+    }
+    case 'harrow_pasture': {
+      const tile = world.tiles[task.targetTile.y]?.[task.targetTile.x];
+      if (tile) {
+        tile.manure = 0;
+        tile.grazingHealth = 100;
+        recomputePastures(world);
+        logStaffActivity(member, `Harrowed & reseeded (${task.targetTile.x}, ${task.targetTile.y})`);
+        member.tasksCompleted++;
+      }
+      break;
+    }
+    case 'scrub_trough': {
+      const obj = world.tiles[task.targetTile.y]?.[task.targetTile.x]?.object;
+      if (obj && obj.type === 'water_trough') {
+        obj.troughLevel = 100;
+        logStaffActivity(member, `Scrubbed & refilled water trough`);
+        member.tasksCompleted++;
+      }
+      break;
+    }
+    case 'drag_footing': {
+      const tile = world.tiles[task.targetTile.y]?.[task.targetTile.x];
+      if (tile) {
+        tile.footingQuality = 100;
+        recomputeArenas(world);
+        recomputeRaceTrackRatings(world);
+        logStaffActivity(member, `Dragged arena/track footing (${task.targetTile.x}, ${task.targetTile.y})`);
+        member.tasksCompleted++;
+      }
+      break;
+    }
+    case 'water_flowers': {
+      const tile = world.tiles[task.targetTile.y]?.[task.targetTile.x];
+      if (tile) {
+        tile.flowerWater = 100;
+        logStaffActivity(member, `Watered flower bed (${task.targetTile.x}, ${task.targetTile.y})`);
+        member.tasksCompleted++;
+      }
+      break;
+    }
+    case 'sweep_path': {
+      const tile = world.tiles[task.targetTile.y]?.[task.targetTile.x];
+      if (tile) {
+        tile.pathCleanliness = 100;
+        logStaffActivity(member, `Swept footpath (${task.targetTile.x}, ${task.targetTile.y})`);
+        member.tasksCompleted++;
+      }
+      break;
+    }
+    case 'teach_lesson': {
+      const guest = world.guests?.find((g) => g.id === task.targetGuestId);
+      if (guest) {
+        guest.happiness = Math.min(100, guest.happiness + 6 + member.skill * 2);
+      }
+      logStaffActivity(member, `Coached riding lesson`);
+      member.tasksCompleted++;
+      break;
+    }
+    case 'school_horse': {
+      if (horse) {
+        const gain = Math.max(1, Math.round(1 + member.skill * 0.6));
+        horse.stats.grace = Math.min(horse.potentials.grace, horse.stats.grace + gain);
+        horse.stats.agility = Math.min(horse.potentials.agility, horse.stats.agility + gain);
+        horse.stats.stamina = Math.min(horse.potentials.stamina, horse.stats.stamina + Math.ceil(gain * 0.7));
+        horse.stats.speed = Math.min(horse.potentials.speed, horse.stats.speed + Math.ceil(gain * 0.7));
+        horse.needs.energy = Math.max(15, horse.needs.energy - 14);
+        logStaffActivity(member, `Schooled ${horse.name} (+${gain} stats)`);
+        member.tasksCompleted++;
+      }
+      break;
+    }
+    case 'patrol':
+      break;
+  }
+}
+
+export function stepStaff(world: WorldState, stepFactor: number): void {
+  for (const member of world.staff) {
+    if (!member.currentTask) {
+      const next = pickNextTask(world, member);
+      if (!next) continue;
+      const start = { x: Math.floor(member.x), y: Math.floor(member.y) };
+      const path = findPath(world, start, next.targetTile);
+      if (path === null) {
+        // Target unreachable (e.g., missing barn door or pasture gate); skip for now
+        continue;
+      }
+      member.currentTask = next;
+      member.path = path;
+    }
+
+    const task = member.currentTask;
+    if (!task) continue;
+
+    // If tracking a moving horse and we reached the end of our path, check if horse moved far away
+    if (member.path.length > 0) {
+      const waypoint = member.path[0];
+      const tx = waypoint.x + 0.5;
+      const ty = waypoint.y + 0.5;
+      const dx = tx - member.x;
+      const dy = ty - member.y;
+      const dist = Math.hypot(dx, dy);
+      const speed = (0.11 + member.skill * 0.015) * stepFactor;
+      if (dist <= speed) {
+        member.x = tx;
+        member.y = ty;
+        member.path.shift();
+      } else {
+        member.x += (dx / dist) * speed;
+        member.y += (dy / dist) * speed;
+        member.facing = directionToFacing(dx, dy);
+      }
+      member.animPhase += 0.36 * stepFactor;
+    } else {
+      // Arrived at target -> perform work
+      member.animPhase += 0.16 * stepFactor;
+      task.workRemaining -= stepFactor;
+      if (task.workRemaining <= 0) {
+        completeTask(world, member, task);
+        member.currentTask = null;
+      }
+    }
+  }
+}
+
+export function processMonthlyPayroll(world: WorldState): void {
+  if (world.staff.length === 0) return;
+  const totalWages = world.staff.reduce((sum, s) => sum + s.monthlyWage, 0);
+  world.cash -= totalWages;
+  recordExpense(world, 'staffWages', totalWages);
+  pushNews(
+    world,
+    `Monthly staff payroll paid: -$${totalWages.toLocaleString()} (${world.staff.length} staff).`,
+    world.cash < 0 ? 'warn' : 'info'
+  );
+}

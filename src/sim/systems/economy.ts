@@ -1,0 +1,332 @@
+import {
+  BOARDING_TIER_DEFS,
+  LOAN_INCREMENT,
+  MAX_LOAN_BALANCE,
+  MONTHLY_LOAN_INTEREST_RATE,
+  MONTHS,
+} from '../config';
+import {
+  getAvailablePastures,
+  getAvailableStalls,
+  isStallOccupied,
+} from '../entities/horseSim';
+import { createGeneratedHorse } from '../entities/genetics';
+import type {
+  ActionResult,
+  BoardingContract,
+  BoardingInquiry,
+  BoardingTier,
+  FinancialLedger,
+  WeatherType,
+  WorldState,
+} from '../types';
+import { pushNews, recomputeEstateRating } from '../world/buildActions';
+import { getSeasonInfo } from './nutrition';
+
+const BOARDER_NAMES = [
+  'Evelyn Carter', 'Marcus Vance', 'Claire Bennett', 'Julian Mercer',
+  'Sophie Morales', 'Arthur Pendelton', 'Naomi Sterling', 'Derrick Hale',
+  'Lydia Hawthorne', 'Owen Gallagher', 'Priya Nair', 'Beatrice Holloway',
+];
+
+export function createEmptyLedger(month: number, year: number): FinancialLedger {
+  const mName = MONTHS[(month - 1) % 12];
+  return {
+    monthLabel: `${mName} Yr ${year}`,
+    income: {
+      gateTickets: 0,
+      trailTickets: 0,
+      lessonFees: 0,
+      boardingIncome: 0,
+      treatStandSales: 0,
+      horseSales: 0,
+      eventRevenue: 0,
+    },
+    expenses: {
+      staffWages: 0,
+      feedAndTreats: 0,
+      vetAndFarrier: 0,
+      constructionAndRepairs: 0,
+      horsePurchases: 0,
+      loanInterest: 0,
+      breedingAndEvents: 0,
+    },
+  };
+}
+
+export function recordIncome(
+  world: WorldState,
+  key: keyof FinancialLedger['income'],
+  amount: number
+): void {
+  if (!world.currentLedger || amount <= 0) return;
+  world.currentLedger.income[key] = (world.currentLedger.income[key] ?? 0) + Math.round(amount);
+}
+
+export function recordExpense(
+  world: WorldState,
+  key: keyof FinancialLedger['expenses'],
+  amount: number
+): void {
+  if (!world.currentLedger || amount <= 0) return;
+  world.currentLedger.expenses[key] = (world.currentLedger.expenses[key] ?? 0) + Math.round(amount);
+}
+
+export function getLedgerTotals(ledger: FinancialLedger): {
+  totalIncome: number;
+  totalExpenses: number;
+  net: number;
+} {
+  const totalIncome = Object.values(ledger.income).reduce((a, b) => a + (b ?? 0), 0);
+  const totalExpenses = Object.values(ledger.expenses).reduce((a, b) => a + (b ?? 0), 0);
+  return { totalIncome, totalExpenses, net: totalIncome - totalExpenses };
+}
+
+export function rollDailyWeather(
+  world: WorldState,
+  rng: () => number = Math.random
+): WeatherType {
+  const season = getSeasonInfo(world.clock.month).season;
+  const r = rng();
+  let next: WeatherType = 'sunny';
+  if (season === 'Summer') {
+    next = r < 0.68 ? 'sunny' : r < 0.88 ? 'partly_cloudy' : 'rainy';
+  } else if (season === 'Spring' || season === 'Autumn') {
+    next = r < 0.45 ? 'sunny' : r < 0.72 ? 'partly_cloudy' : 'rainy';
+  } else {
+    next = r < 0.35 ? 'sunny' : r < 0.72 ? 'partly_cloudy' : 'rainy';
+  }
+  if (next === 'rainy' && world.weather !== 'rainy') {
+    pushNews(
+      world,
+      'Rain showers have moved in — outdoor dirt footing wears faster today!',
+      'info'
+    );
+  }
+  world.weather = next;
+  return next;
+}
+
+export function borrowLoan(world: WorldState): ActionResult {
+  if (world.loanBalance + LOAN_INCREMENT > MAX_LOAN_BALANCE) {
+    return {
+      ok: false,
+      cost: 0,
+      reason: `Maximum bank loan ($${MAX_LOAN_BALANCE.toLocaleString()}) reached`,
+    };
+  }
+  world.loanBalance += LOAN_INCREMENT;
+  world.cash += LOAN_INCREMENT;
+  pushNews(
+    world,
+    `Borrowed $${LOAN_INCREMENT.toLocaleString()} from Meadowbrook Bank (4%/mo interest).`,
+    'info'
+  );
+  return { ok: true, cost: -LOAN_INCREMENT };
+}
+
+export function repayLoan(world: WorldState): ActionResult {
+  if (world.loanBalance <= 0) {
+    return { ok: false, cost: 0, reason: 'No active loan balance' };
+  }
+  const pay = Math.min(LOAN_INCREMENT, world.loanBalance);
+  if (world.cash < pay) {
+    return { ok: false, cost: pay, reason: 'Insufficient cash to repay loan installment' };
+  }
+  world.cash -= pay;
+  world.loanBalance -= pay;
+  pushNews(
+    world,
+    `Repaid $${pay.toLocaleString()} of bank loan (Remaining: $${world.loanBalance.toLocaleString()}).`,
+    'good'
+  );
+  return { ok: true, cost: pay };
+}
+
+/* ---------------- Horse Boarding Contracts ---------------- */
+
+export function refreshBoardingInquiries(
+  world: WorldState,
+  rng: () => number = Math.random
+): void {
+  const tiers: BoardingTier[] = ['basic', 'full_turnout', 'premium_sport'];
+  const ratingMult = 0.88 + Math.min(0.45, (world.estateRating / 999) * 0.45);
+  const inquiries: BoardingInquiry[] = [];
+
+  for (let i = 0; i < 4; i++) {
+    const tier = tiers[i % tiers.length];
+    const def = BOARDING_TIER_DEFS[tier];
+    const ownerName =
+      BOARDER_NAMES[(world.nextId * 5 + i * 3) % BOARDER_NAMES.length];
+    const horse = createGeneratedHorse(`board_horse_${world.nextId++}`, undefined, rng);
+    horse.isBoarded = true;
+    horse.ownerName = ownerName;
+    const fee = Math.round((def.baseMonthlyFee * ratingMult * (0.94 + rng() * 0.14)) / 10) * 10;
+
+    inquiries.push({
+      id: `inquiry_${world.nextId++}`,
+      ownerName,
+      horse,
+      tier,
+      monthlyFee: fee,
+      wantsAlfalfa: def.wantsAlfalfa,
+      wantsTraining: def.wantsTraining,
+      notes: def.summary,
+    });
+  }
+  world.boardingInquiries = inquiries;
+}
+
+export function acceptBoardingInquiry(
+  world: WorldState,
+  inquiryId: string
+): ActionResult {
+  const idx = world.boardingInquiries?.findIndex((i) => i.id === inquiryId) ?? -1;
+  if (idx === -1) return { ok: false, cost: 0, reason: 'Inquiry expired' };
+  const inq = world.boardingInquiries[idx];
+  const tierDef = BOARDING_TIER_DEFS[inq.tier];
+
+  const freeStalls = getAvailableStalls(world);
+  if (freeStalls.length === 0) {
+    return { ok: false, cost: 0, reason: 'Build an empty Barn Stall to board this horse!' };
+  }
+  const freePastures = getAvailablePastures(world);
+  if (tierDef.wantsPasture && freePastures.length === 0) {
+    return {
+      ok: false,
+      cost: 0,
+      reason: `${tierDef.label} requires an open Pasture slot too!`,
+    };
+  }
+
+  const chosenStall = freeStalls[0];
+  const chosenPasture = freePastures.length > 0 ? freePastures[0] : null;
+  if (isStallOccupied(world, chosenStall)) {
+    return { ok: false, cost: 0, reason: 'Selected stall is occupied' };
+  }
+
+  const contractId = `contract_${world.nextId++}`;
+  const horse = inq.horse;
+  horse.isBoarded = true;
+  horse.ownerName = inq.ownerName;
+  horse.boardingContractId = contractId;
+  horse.assignedStall = { ...chosenStall };
+  horse.assignedPastureId = chosenPasture ? chosenPasture.id : null;
+  horse.x = chosenStall.x + 0.5;
+  horse.y = chosenStall.y + 0.5;
+  horse.targetX = horse.x;
+  horse.targetY = horse.y;
+
+  const contract: BoardingContract = {
+    id: contractId,
+    ownerName: inq.ownerName,
+    horseId: horse.id,
+    horseName: horse.name,
+    tier: inq.tier,
+    monthlyFee: inq.monthlyFee,
+    minHappiness: tierDef.minHappiness,
+    monthsActive: 0,
+    unhappyDays: 0,
+    wantsAlfalfa: inq.wantsAlfalfa,
+    wantsTraining: inq.wantsTraining,
+  };
+
+  world.horses.push(horse);
+  world.boardingContracts.push(contract);
+  world.boardingInquiries.splice(idx, 1);
+
+  // Welcome deposit (half of first month upfront)
+  const deposit = Math.round(inq.monthlyFee * 0.5);
+  world.cash += deposit;
+  recordIncome(world, 'boardingIncome', deposit);
+  recomputeEstateRating(world);
+
+  pushNews(
+    world,
+    `Signed ${tierDef.label} with ${inq.ownerName} for ${horse.name} (+$${deposit} deposit, $${inq.monthlyFee}/mo)!`,
+    'good'
+  );
+  return { ok: true, cost: -deposit };
+}
+
+export function cancelBoardingContract(
+  world: WorldState,
+  contractId: string,
+  byOwner = false
+): ActionResult {
+  const idx = world.boardingContracts?.findIndex((c) => c.id === contractId) ?? -1;
+  if (idx === -1) return { ok: false, cost: 0, reason: 'Contract not found' };
+  const [contract] = world.boardingContracts.splice(idx, 1);
+  // Owner takes their boarded horse home
+  world.horses = world.horses.filter((h) => h.id !== contract.horseId);
+  recomputeEstateRating(world);
+  pushNews(
+    world,
+    byOwner
+      ? `${contract.ownerName} ended boarding and took ${contract.horseName} home due to low care standards!`
+      : `Ended boarding contract with ${contract.ownerName} (${contract.horseName} departed).`,
+    byOwner ? 'warn' : 'info'
+  );
+  return { ok: true, cost: 0 };
+}
+
+export function stepBoardingContractsDaily(world: WorldState): void {
+  const toCancel: string[] = [];
+  for (const contract of world.boardingContracts ?? []) {
+    const horse = world.horses.find((h) => h.id === contract.horseId);
+    if (!horse) {
+      toCancel.push(contract.id);
+      continue;
+    }
+    if (horse.needs.happiness < contract.minHappiness - 10 || horse.condition !== 'healthy') {
+      contract.unhappyDays += 1;
+      if (contract.unhappyDays >= 4) {
+        toCancel.push(contract.id);
+      }
+    } else {
+      contract.unhappyDays = Math.max(0, contract.unhappyDays - 1);
+    }
+  }
+  for (const id of toCancel) {
+    cancelBoardingContract(world, id, true);
+  }
+}
+
+export function processMonthEndFinances(world: WorldState): void {
+  // 1. Collect monthly boarding fees
+  let boardTotal = 0;
+  for (const c of world.boardingContracts ?? []) {
+    boardTotal += c.monthlyFee;
+    c.monthsActive += 1;
+  }
+  if (boardTotal > 0) {
+    world.cash += boardTotal;
+    recordIncome(world, 'boardingIncome', boardTotal);
+    pushNews(
+      world,
+      `Collected monthly boarding fees: +$${boardTotal.toLocaleString()} (${world.boardingContracts.length} boarders).`,
+      'good'
+    );
+  }
+
+  // 2. Pay bank loan interest
+  if (world.loanBalance > 0) {
+    const interest = Math.round(world.loanBalance * MONTHLY_LOAN_INTEREST_RATE);
+    world.cash -= interest;
+    recordExpense(world, 'loanInterest', interest);
+    pushNews(
+      world,
+      `Paid monthly bank loan interest: -$${interest.toLocaleString()}.`,
+      'warn'
+    );
+  }
+
+  // 3. Roll ledger history
+  if (world.currentLedger) {
+    world.ledgerHistory.unshift(world.currentLedger);
+    if (world.ledgerHistory.length > 12) {
+      world.ledgerHistory.length = 12;
+    }
+  }
+  world.currentLedger = createEmptyLedger(world.clock.month, world.clock.year);
+}

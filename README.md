@@ -1,0 +1,105 @@
+# Equine Tycoon
+
+**Equine Tycoon** is a browser-based isometric equestrian center builder and management simulation built with TypeScript, HTML5 Canvas 2D, React 19, and procedural Web Audio. Design custom barns, pastures, arenas, woodland bridle trails, cross-country courses, and directional race tracks—then buy, breed, feed, train, and race horses while managing staff, groundskeeping, boarders, and visitors.
+
+---
+
+## Features
+
+### Custom Isometric Construction
+- **4-Way Rotatable Terrain & Slopes**: Sculpt hills and ponds with automatic terraced slope relaxation, smooth camera pan/zoom, and 90° isometric rotation.
+- **Piece-by-Piece Timber Barns**: Lay barn foundations, walls, windows, and sliding barn doors—enclosed rooms automatically generate shingled roofs with a **Roof Cutaway (`R`)** toggle to place stalls, hay bins, tack racks, and wash bays inside.
+- **Dynamic Fenced Pastures**: Enclose any 4+ tile meadow with Wood, White Estate, or Stone fencing plus Pasture Gates, Water Troughs, Heated Auto-Waterers, Hay Feeders, Run-In Shelters, and Carrot Treat Stands.
+- **Bulldoze (`X`) & 40-Step Undo (`Ctrl+Z`)**: Full-height wall/fence removal and snapshot undo.
+
+### Horses, Coat Genetics & Breeding Barn
+- **6 Breeds & Mendelian Coat Genetics**: Thoroughbred, Dutch Warmblood, Quarter Horse, Arabian, Friesian, and Connemara Pony with coat loci (`E/e`, `A/a`, `Cr/cr`, `G/g`, `To/to`, blaze, socks) producing Bay, Chestnut, Palomino, Buckskin, Cremello, Jet Black, Dapple Gray, and Pinto coats.
+- **Horse Market & Pre-Purchase Vet Exams**: Rotating 7-horse market with live miniature coat portraits and optional vet exams to reveal hidden health traits (`Robust`, `Average`, `Sensitive Hooves`, `Colic Prone`).
+- **Breeding Barn & Pedigrees**: Pair eligible mares with stallions, preview inherited coat probabilities and projected stat ranges, earn an **Alfalfa gestation bonus** (+4 foal potential), watch miniature foals mature (`Foal → Yearling → Adult`), and inspect full sire/dam pedigrees.
+
+### Nutrition, Feed Room & Hand-Fed Treats
+- **Forage, Grain & Supplements**: Balance **Grass Hay** vs. **Alfalfa**, choose `None`, `Light`, or `Performance` grain (managing the authentic energetic/"hot horse" tradeoff), and equip up to 2 of 5 supplements (`Biotin Hoof Support`, `Joint Glucosamine`, `Magnesium Calming`, `Gut Probiotic`, `Omega Coat Shine`).
+- **Seasonal Commodity Market**: Summer/Autumn harvest discounts, Winter hay spikes, bulk 25-unit savings, Barn Hay Bin storage expansion, Auto-Restock toggle, and per-barn or per-horse diet plans with Vet Diet Tips.
+- **Treats & Bond**: Hand-feed **Carrots**, **Apples**, and **Peppermints** to raise Bond and happiness with floating heart animations, or place **Carrot Treat Stands** beside pastures with per-pasture guest-feeding signs.
+
+### Groundskeeping & Staff AI
+- **5 Staff Roles with A\* Pathfinding**: Hire **Caretakers**, **Veterinarians**, **Farriers** (with 4 shoe types), **Groundskeepers**, and **Trainers** (who teach paid lessons and school horses).
+- **Work Zones & Duty Checkboxes**: Paint custom colored Work Zones on the map and toggle per-groundskeeper duties (`Mow Grass`, `Repair Fences`, `Harrow & Footing`, `Paths & Flowers`).
+- **Estate Maintenance & Tractor Shed**: Organic grass growth, grazing wear and pasture rotation, manure harrowing, material-based fence durability and breakage, Quick Repair actions, **Maintenance Shed** (3× groundskeeping speed with a ride-on utility tractor), and a **Maintenance Heatmap Overlay (`M`)**.
+
+### Arenas, Trails, Cross-Country & Race Tracks
+- **Dressage & Show Jumping Arenas**: Enclose Sand or Fiber-Sand with Arena Rails and Gates, then add Dressage Letters or Cross-Rail, Vertical, Oxer, and Water Jumps with auto-numbered course ordering and live `0.0–10.0` ratings.
+- **Bridle Trails & Cross-Country Courses**: Build scenic woodland trails with Wood Bridges over water, and hillside Cross-Country courses (`Start Box`, `Logs`, `Brush`, `Water Splash`, `Drop Banks`).
+- **Directional Race Track Builder**: Snap Dirt or Turf track pieces (`Straight`, `Wide/Sharp Curves`, `Finish Arch`) into closed circuits linked to **Spectator Grandstands**, and toggle **Live Test Rides / Gallops** on any venue.
+
+### Guests, Boarding, Economy, Competitions & Scenarios
+- **Visitors & Boarding Contracts**: 4 visitor archetypes (`Trail Rider`, `Lesson Student`, `Horse Boarder`, `Spectator`) with live Visitor Thoughts, tiered monthly boarding contracts, dynamic weather (`Sunny`, `Partly Cloudy`, `Rainy`), pricing sliders, bank loans, and an itemized monthly financial ledger.
+- **Competitions & Race Days**: Host Dressage Classics, Show Jumping Grand Prix, Cross-Country Trials, and Derby Race Days across 3 tiers to earn purses, spectator revenue, and permanent **Competition Ribbons** (+10% market value each).
+- **4 Playable Modes**: `Meadowbrook Riding School`, `Emerald Eventing Estate`, `Grand Derby Downs`, and `Freeform Sandbox`, plus procedural Web Audio SFX and browser `localStorage` Save/Load.
+
+---
+
+## Controls & Shortcuts
+
+| Input | Action |
+| --- | --- |
+| `Right-drag` or `W A S D` | Pan camera |
+| `Mouse Wheel` | Zoom in / out |
+| `Q` / `E` | Rotate camera 90° |
+| `R` | Toggle Barn Roof Cutaway |
+| `M` | Toggle Maintenance Heatmap Overlay |
+| `X` | Toggle Bulldoze tool |
+| `Ctrl + Z` | Undo last construction action |
+| `Alt + Drag` *(Work Zone mode)* | Erase staff work zone tiles |
+
+---
+
+## Getting Started
+
+Requires **Node.js 18+**.
+
+```bash
+# Install dependencies
+npm install
+
+# Start the local development server (http://127.0.0.1:5173/)
+npm run dev
+
+# Run TypeScript typechecking
+npm run typecheck
+
+# Run the Vitest unit & integration test suite (31 tests across 9 suites)
+npm run test
+
+# Build the static production bundle into dist/
+npm run build
+
+# Preview the production build locally
+npm run preview
+```
+
+### Live Gameplay Trailer
+While running `npm run dev` (or from a deployed build), open `/trailer.html` (e.g., `http://127.0.0.1:5173/trailer.html`) to watch a live 44.5-second engine-rendered gameplay trailer with synthesized audio, or click **Record Video** to export a local `.mp4`/`.webm` copy.
+
+---
+
+## Project Structure
+
+```text
+├── index.html                   # Main game entry point
+├── trailer.html                 # Live engine-rendered gameplay trailer player
+├── vite.config.ts               # Multi-page Vite config (base: './' for static hosting)
+└── src/
+    ├── App.tsx                  # Main game shell, input handling & modal orchestration
+    ├── render/                  # Isometric math, camera, 2D canvas primitives, sprites & Web Audio SFX
+    ├── sim/
+    │   ├── config.ts            # Breeds, tools, feed, supplements, staff, pricing & scenarios
+    │   ├── types.ts             # Core simulation & world state interfaces
+    │   ├── world/               # Tile grid, terrain slopes, barn/pasture/arena/trail/XC/track builders
+    │   ├── entities/            # Coat genetics, horse AI, breeding/foals, staff AI & guest simulation
+    │   ├── systems/             # Pathfinding, nutrition, groundskeeping, economy, competitions & test riders
+    │   ├── persistence/         # Save/load serializer & scenario definitions
+    │   └── __tests__/           # Vitest unit & full-feature integration tests
+    ├── trailer/                 # Showcase estate, procedural soundtrack & trailer director
+    └── ui/                      # HUD, BuildToolbar, Inspector, Track Builder, Modals & CSS theme
+```

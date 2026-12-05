@@ -1,0 +1,79 @@
+import { TICKS_PER_DAY } from '../config';
+import { createDefaultStudDirectory, stepBreedingAndAgingDaily } from '../entities/breeding';
+import { stepGuests } from '../entities/guestSim';
+import { refreshHorseMarket, stepHorses } from '../entities/horseSim';
+import { processMonthlyPayroll, stepStaff } from '../entities/staffSim';
+import { evaluateScenarioProgress } from '../persistence/scenarios';
+import type { WorldState } from '../types';
+import { pushNews, recomputeEstateRating } from '../world/buildActions';
+import {
+  processMonthEndFinances,
+  refreshBoardingInquiries,
+  rollDailyWeather,
+  stepBoardingContractsDaily,
+} from './economy';
+import { stepMaintenance } from './maintenance';
+import { stepTestRiders } from './testRiders';
+
+const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+
+/**
+ * Advance the deterministic simulation by 1 tick (10 Hz base rate).
+ */
+export function stepSimulation(world: WorldState): void {
+  // Ensure market & boarding inquiries are always populated on fresh worlds
+  if (world.market.length === 0) {
+    refreshHorseMarket(world);
+  }
+  if (!world.boardingInquiries || world.boardingInquiries.length === 0) {
+    refreshBoardingInquiries(world);
+  }
+  if (!world.studDirectory || world.studDirectory.length === 0) {
+    world.studDirectory = createDefaultStudDirectory();
+  }
+
+  if (world.clock.speed === 0) return;
+
+  const stepFactor = world.clock.speed;
+  stepMaintenance(world, stepFactor);
+  stepHorses(world, stepFactor);
+  stepStaff(world, stepFactor);
+  stepTestRiders(world, stepFactor);
+  stepGuests(world, stepFactor);
+
+  world.clock.tickInDay += stepFactor;
+  if (world.clock.tickInDay >= TICKS_PER_DAY) {
+    world.clock.tickInDay -= TICKS_PER_DAY;
+    world.clock.day += 1;
+    world.totalDaysElapsed += 1;
+    // Reset daily treat counter, roll daily weather & evaluate boarding contracts
+    for (const h of world.horses) {
+      h.treatsToday = 0;
+    }
+    rollDailyWeather(world);
+    stepBoardingContractsDaily(world);
+    stepBreedingAndAgingDaily(world);
+    evaluateScenarioProgress(world);
+
+    // Weekly horse market & boarding inquiry rotation
+    if (world.totalDaysElapsed - world.lastMarketRefreshDay >= 7) {
+      refreshHorseMarket(world);
+      refreshBoardingInquiries(world);
+      pushNews(world, 'Weekly Horse Market & Boarding Inquiries refreshed.', 'info');
+    }
+
+    const maxDays = DAYS_IN_MONTH[(world.clock.month - 1) % 12];
+    if (world.clock.day > maxDays) {
+      world.clock.day = 1;
+      world.clock.month += 1;
+      if (world.clock.month > 12) {
+        world.clock.month = 1;
+        world.clock.year += 1;
+      }
+      processMonthlyPayroll(world);
+      processMonthEndFinances(world);
+    }
+
+    recomputeEstateRating(world);
+  }
+}

@@ -1,0 +1,6 @@
+node_modules
+dist
+.DS_Store
+*.local
+equine-tycoon-trailer.mp4
+equine-tycoon-trailer.webm

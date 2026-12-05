@@ -1,0 +1,181 @@
+import { describe, expect, it } from 'vitest';
+import { aggregateGuestThoughts, spawnGuest, stepGuests } from '../entities/guestSim';
+import { buyMarketHorse, refreshHorseMarket, sellHorse } from '../entities/horseSim';
+import { hireStaff } from '../entities/staffSim';
+import {
+  acceptBoardingInquiry,
+  borrowLoan,
+  getLedgerTotals,
+  processMonthEndFinances,
+  refreshBoardingInquiries,
+  repayLoan,
+  stepBoardingContractsDaily,
+} from '../systems/economy';
+import { stepSimulation } from '../systems/simulation';
+import { applyEdgeTool, applyTileTool } from '../world/buildActions';
+import { createInitialWorld } from '../world/tileGrid';
+
+function setupFullFacilityEstate(world: ReturnType<typeof createInitialWorld>) {
+  // 2x2 Barn with 2 stalls + door at x=12..13, y=10..11
+  for (let y = 10; y <= 11; y++) {
+    for (let x = 12; x <= 13; x++) {
+      expect(applyTileTool(world, 'barn_floor', x, y).ok).toBe(true);
+    }
+  }
+  applyEdgeTool(world, 'barn_wall', { orientation: 'h', x: 12, y: 10 });
+  applyEdgeTool(world, 'barn_wall', { orientation: 'h', x: 13, y: 10 });
+  applyEdgeTool(world, 'barn_door', { orientation: 'h', x: 12, y: 12 });
+  applyEdgeTool(world, 'barn_wall', { orientation: 'h', x: 13, y: 12 });
+  applyEdgeTool(world, 'barn_wall', { orientation: 'v', x: 12, y: 10 });
+  applyEdgeTool(world, 'barn_wall', { orientation: 'v', x: 12, y: 11 });
+  applyEdgeTool(world, 'barn_wall', { orientation: 'v', x: 14, y: 10 });
+  applyEdgeTool(world, 'barn_wall', { orientation: 'v', x: 14, y: 11 });
+  expect(applyTileTool(world, 'obj_stall', 12, 10).ok).toBe(true);
+  expect(applyTileTool(world, 'obj_stall', 13, 10).ok).toBe(true);
+
+  // 3x2 Pasture with gate at x=15..17, y=12..13
+  for (let x = 15; x <= 17; x++) {
+    applyEdgeTool(world, 'fence_white', { orientation: 'h', x, y: 12 });
+    applyEdgeTool(world, x === 16 ? 'pasture_gate' : 'fence_white', {
+      orientation: 'h',
+      x,
+      y: 14,
+    });
+  }
+  for (let y = 12; y <= 13; y++) {
+    applyEdgeTool(world, 'fence_white', { orientation: 'v', x: 15, y });
+    applyEdgeTool(world, 'fence_white', { orientation: 'v', x: 18, y });
+  }
+
+  // 3x3 Dressage Arena with gate at x=12..14, y=15..17
+  for (let y = 15; y <= 17; y++) {
+    for (let x = 12; x <= 14; x++) {
+      expect(applyTileTool(world, 'surface_fiber_sand', x, y).ok).toBe(true);
+    }
+  }
+  for (let x = 12; x <= 14; x++) {
+    applyEdgeTool(world, 'arena_rail', { orientation: 'h', x, y: 15 });
+    applyEdgeTool(world, x === 13 ? 'arena_gate' : 'arena_rail', {
+      orientation: 'h',
+      x,
+      y: 18,
+    });
+  }
+  for (let y = 15; y <= 17; y++) {
+    applyEdgeTool(world, 'arena_rail', { orientation: 'v', x: 12, y });
+    applyEdgeTool(world, 'arena_rail', { orientation: 'v', x: 15, y });
+  }
+  expect(applyTileTool(world, 'obj_dressage_letters', 12, 15).ok).toBe(true);
+
+  // Trailhead + 6-tile Bridle Trail + Treat Stand
+  expect(applyTileTool(world, 'obj_trailhead', 19, 14).ok).toBe(true);
+  for (let x = 20; x <= 24; x++) {
+    expect(applyTileTool(world, 'surface_bridle_trail', x, 14).ok).toBe(true);
+  }
+  expect(applyTileTool(world, 'obj_treat_stand', 18, 15).ok).toBe(true);
+}
+
+describe('Phase 4: Boarding Contracts, Bank Loans, Trainers & Guest AI', () => {
+  it('accepts boarding inquiries, blocks selling boarded horses, pays monthly board & cancels on neglect', () => {
+    const world = createInitialWorld(28);
+    setupFullFacilityEstate(world);
+    refreshBoardingInquiries(world);
+    expect(world.boardingInquiries.length).toBe(4);
+
+    const basicInq = world.boardingInquiries[0];
+    const cashBefore = world.cash;
+    const res = acceptBoardingInquiry(world, basicInq.id);
+    expect(res.ok).toBe(true);
+    expect(world.boardingContracts.length).toBe(1);
+    expect(world.horses.length).toBe(1);
+    expect(world.horses[0].isBoarded).toBe(true);
+    expect(world.cash).toBeGreaterThan(cashBefore);
+    expect(world.currentLedger.income.boardingIncome).toBeGreaterThan(0);
+
+    // Cannot sell a boarded horse
+    expect(sellHorse(world, world.horses[0].id).ok).toBe(false);
+
+    // Month-end collects full monthly fee and archives ledger
+    const fee = world.boardingContracts[0].monthlyFee;
+    const beforeMonthEnd = world.cash;
+    processMonthEndFinances(world);
+    expect(world.cash).toBe(beforeMonthEnd + fee);
+    expect(world.ledgerHistory.length).toBe(1);
+
+    // Neglecting the boarded horse for 4 days causes owner to terminate contract
+    world.horses[0].needs.happiness = 20;
+    for (let d = 0; d < 4; d++) {
+      stepBoardingContractsDaily(world);
+    }
+    expect(world.boardingContracts.length).toBe(0);
+    expect(world.horses.length).toBe(0);
+  });
+
+  it('handles bank borrowing, repayment, and monthly interest in the ledger', () => {
+    const world = createInitialWorld(24);
+    const cash0 = world.cash;
+    expect(borrowLoan(world).ok).toBe(true);
+    expect(world.loanBalance).toBe(5000);
+    expect(world.cash).toBe(cash0 + 5000);
+
+    processMonthEndFinances(world);
+    expect(world.ledgerHistory[0].expenses.loanInterest).toBe(200); // 4% of 5000
+
+    expect(repayLoan(world).ok).toBe(true);
+    expect(world.loanBalance).toBe(0);
+  });
+
+  it('Trainer schools estate horses in arenas to raise trained stats', () => {
+    const world = createInitialWorld(28);
+    setupFullFacilityEstate(world);
+    refreshHorseMarket(world);
+    expect(buyMarketHorse(world, world.market[0].id).ok).toBe(true);
+
+    const horse = world.horses[0];
+    horse.stats.grace = 30;
+    horse.potentials.grace = 85;
+    horse.needs.energy = 95;
+
+    expect(hireStaff(world, 'trainer', 4).ok).toBe(true);
+    const trainer = world.staff[0];
+    trainer.x = 13.5;
+    trainer.y = 18.5;
+
+    world.clock.speed = 4;
+    for (let i = 0; i < 60; i++) {
+      stepSimulation(world);
+    }
+
+    expect(horse.stats.grace).toBeGreaterThan(30);
+    expect(trainer.tasksCompleted).toBeGreaterThanOrEqual(1);
+  });
+
+  it('spawns equestrian guests, collects revenue, and generates RCT thoughts', () => {
+    const world = createInitialWorld(28);
+    setupFullFacilityEstate(world);
+    refreshHorseMarket(world);
+    buyMarketHorse(world, world.market[0].id);
+    hireStaff(world, 'trainer', 3);
+
+    // Spawn 4 guests and simulate their visits
+    for (let i = 0; i < 4; i++) {
+      expect(spawnGuest(world)).not.toBeNull();
+    }
+    expect(world.currentLedger.income.gateTickets).toBeGreaterThan(0);
+
+    for (let i = 0; i < 120; i++) {
+      stepGuests(world, 4);
+    }
+
+    const totals = getLedgerTotals(world.currentLedger);
+    expect(totals.totalIncome).toBeGreaterThan(0);
+
+    // Overpricing gate fee triggers an immediate RCT price complaint thought
+    world.pricing.gateEntry = 30;
+    world.estateRating = 320;
+    const grump = spawnGuest(world);
+    expect(grump).not.toBeNull();
+    expect(grump!.thoughts.some((t) => t.text.includes('too pricey'))).toBe(true);
+    expect(aggregateGuestThoughts(world).length).toBeGreaterThan(0);
+  });
+});

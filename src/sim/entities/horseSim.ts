@@ -1,0 +1,517 @@
+import { BREED_DEFS, FORAGE_DEFS, GRAIN_DEFS, SHOE_DEFS, TICKS_PER_DAY } from '../config';
+import { recordExpense, recordIncome } from '../systems/economy';
+import {
+  computeEffectiveTemperament,
+  resolveHorseFeedPlan,
+} from '../systems/nutrition';
+import type {
+  ActionResult,
+  HorseBreed,
+  MarketListing,
+  PastureFacility,
+  Rotation,
+  ShoeType,
+  TileCoord,
+  WorldState,
+} from '../types';
+import { pushNews, recomputeEstateRating } from '../world/buildActions';
+import { computeHorseMarketValue, createGeneratedHorse } from './genetics';
+
+export const MARKET_REFRESH_COST = 150;
+export const MARKET_SIZE = 7;
+
+export function getAllStallTiles(world: WorldState): TileCoord[] {
+  const stalls: TileCoord[] = [];
+  for (let y = 0; y < world.size; y++) {
+    for (let x = 0; x < world.size; x++) {
+      if (world.tiles[y][x].object?.type === 'stall') {
+        stalls.push({ x, y });
+      }
+    }
+  }
+  return stalls;
+}
+
+export function isStallOccupied(world: WorldState, tile: TileCoord, excludeHorseId?: string): boolean {
+  return world.horses.some(
+    (h) =>
+      h.id !== excludeHorseId &&
+      h.assignedStall !== null &&
+      h.assignedStall.x === tile.x &&
+      h.assignedStall.y === tile.y
+  );
+}
+
+export function getAvailableStalls(world: WorldState, excludeHorseId?: string): TileCoord[] {
+  return getAllStallTiles(world).filter((s) => !isStallOccupied(world, s, excludeHorseId));
+}
+
+export function getPastureHorseCount(world: WorldState, pastureId: string, excludeHorseId?: string): number {
+  return world.horses.filter(
+    (h) => h.id !== excludeHorseId && h.assignedPastureId === pastureId
+  ).length;
+}
+
+export function getAvailablePastures(world: WorldState, excludeHorseId?: string): PastureFacility[] {
+  return world.pastures.filter(
+    (p) => getPastureHorseCount(world, p.id, excludeHorseId) < p.capacity
+  );
+}
+
+export function refreshHorseMarket(world: WorldState, rng: () => number = Math.random): void {
+  const breeds = Object.keys(BREED_DEFS) as HorseBreed[];
+  const listings: MarketListing[] = [];
+  for (let i = 0; i < MARKET_SIZE; i++) {
+    // Guarantee breed variety across listings
+    const breed = i < breeds.length ? breeds[i] : breeds[Math.floor(rng() * breeds.length)];
+    const horse = createGeneratedHorse(`horse_${world.nextId++}`, breed, rng);
+    const markup = 0.92 + rng() * 0.18;
+    const askingPrice = Math.max(500, Math.round((horse.marketValue * markup) / 50) * 50);
+    listings.push({
+      id: `listing_${world.nextId++}`,
+      horse,
+      askingPrice,
+      vetExamined: false,
+      listedDay: world.totalDaysElapsed,
+    });
+  }
+  world.market = listings;
+  world.lastMarketRefreshDay = world.totalDaysElapsed;
+}
+
+export function manualRefreshMarket(world: WorldState): ActionResult {
+  if (world.cash < MARKET_REFRESH_COST) {
+    return { ok: false, cost: MARKET_REFRESH_COST, reason: 'Insufficient funds' };
+  }
+  world.cash -= MARKET_REFRESH_COST;
+  refreshHorseMarket(world);
+  pushNews(world, 'New horses have arrived at the regional Horse Market!', 'info');
+  return { ok: true, cost: MARKET_REFRESH_COST };
+}
+
+export function getPrePurchaseExamCost(world: WorldState): number {
+  const hasStaffVet = world.staff.some((s) => s.role === 'vet');
+  return hasStaffVet ? 75 : 150;
+}
+
+export function vetExamineListing(world: WorldState, listingId: string): ActionResult {
+  const listing = world.market.find((l) => l.id === listingId);
+  if (!listing) return { ok: false, cost: 0, reason: 'Listing not found' };
+  if (listing.vetExamined) return { ok: false, cost: 0, reason: 'Already examined' };
+  const cost = getPrePurchaseExamCost(world);
+  if (world.cash < cost) return { ok: false, cost, reason: 'Insufficient funds' };
+
+  world.cash -= cost;
+  recordExpense(world, 'vetAndFarrier', cost);
+  listing.vetExamined = true;
+  listing.horse.healthTraitRevealed = true;
+  listing.horse.marketValue = computeHorseMarketValue(listing.horse);
+  return { ok: true, cost };
+}
+
+function findPastureSpawnTile(world: WorldState, pasture: PastureFacility): TileCoord {
+  const open = pasture.tiles.filter((t) => world.tiles[t.y][t.x].object === null);
+  const pool = open.length > 0 ? open : pasture.tiles;
+  return pool[Math.floor(Math.random() * pool.length)];
+}
+
+export function buyMarketHorse(
+  world: WorldState,
+  listingId: string,
+  preferredStall?: TileCoord | null,
+  preferredPastureId?: string | null
+): ActionResult {
+  const idx = world.market.findIndex((l) => l.id === listingId);
+  if (idx === -1) return { ok: false, cost: 0, reason: 'Listing no longer available' };
+
+  const listing = world.market[idx];
+  if (world.cash < listing.askingPrice) {
+    return { ok: false, cost: listing.askingPrice, reason: 'Insufficient funds' };
+  }
+
+  const freeStalls = getAvailableStalls(world);
+  const freePastures = getAvailablePastures(world);
+
+  let chosenStall: TileCoord | null = null;
+  if (preferredStall && !isStallOccupied(world, preferredStall)) {
+    chosenStall = { ...preferredStall };
+  } else if (freeStalls.length > 0) {
+    chosenStall = { ...freeStalls[0] };
+  }
+
+  let chosenPasture: PastureFacility | null = null;
+  if (preferredPastureId) {
+    const found = freePastures.find((p) => p.id === preferredPastureId);
+    if (found) chosenPasture = found;
+  } else if (freePastures.length > 0) {
+    chosenPasture = freePastures[0];
+  }
+
+  if (!chosenStall && !chosenPasture) {
+    return {
+      ok: false,
+      cost: listing.askingPrice,
+      reason: 'Build a Barn Stall or enclose a Pasture first!',
+    };
+  }
+
+  world.cash -= listing.askingPrice;
+  recordExpense(world, 'horsePurchases', listing.askingPrice);
+  const horse = listing.horse;
+  horse.purchasePrice = listing.askingPrice;
+  horse.assignedStall = chosenStall;
+  horse.assignedPastureId = chosenPasture ? chosenPasture.id : null;
+
+  if (chosenPasture) {
+    const spawn = findPastureSpawnTile(world, chosenPasture);
+    horse.x = spawn.x + 0.5;
+    horse.y = spawn.y + 0.5;
+  } else if (chosenStall) {
+    horse.x = chosenStall.x + 0.5;
+    horse.y = chosenStall.y + 0.5;
+  }
+  horse.targetX = horse.x;
+  horse.targetY = horse.y;
+
+  world.horses.push(horse);
+  world.market.splice(idx, 1);
+  recomputeEstateRating(world);
+
+  const breedName = BREED_DEFS[horse.breed].label;
+  pushNews(
+    world,
+    `Purchased ${horse.name} (${horse.appearance.label} ${breedName}) for $${listing.askingPrice.toLocaleString()}!`,
+    'good'
+  );
+  return { ok: true, cost: listing.askingPrice };
+}
+
+export function sellHorse(world: WorldState, horseId: string): ActionResult {
+  const idx = world.horses.findIndex((h) => h.id === horseId);
+  if (idx === -1) return { ok: false, cost: 0, reason: 'Horse not found' };
+  const horse = world.horses[idx];
+  if (horse.isBoarded) {
+    return {
+      ok: false,
+      cost: 0,
+      reason: 'Cannot sell a boarded horse — cancel the boarding contract in the Boarding tab instead.',
+    };
+  }
+  const plan = resolveHorseFeedPlan(world, horse);
+  const price = computeHorseMarketValue({
+    ...horse,
+    hasOmegaShine: plan.supplements.includes('omega_shine'),
+  });
+  world.cash += price;
+  recordIncome(world, 'horseSales', price);
+  world.horses.splice(idx, 1);
+  recomputeEstateRating(world);
+  pushNews(
+    world,
+    `Sold ${horse.name} for $${price.toLocaleString()}.`,
+    'info'
+  );
+  return { ok: true, cost: -price };
+}
+
+export function assignHorseStall(
+  world: WorldState,
+  horseId: string,
+  stall: TileCoord | null
+): ActionResult {
+  const horse = world.horses.find((h) => h.id === horseId);
+  if (!horse) return { ok: false, cost: 0, reason: 'Horse not found' };
+  if (!stall && !horse.assignedPastureId) {
+    return {
+      ok: false,
+      cost: 0,
+      reason: 'Assign a pasture before removing this horse from its stall',
+    };
+  }
+  if (stall && isStallOccupied(world, stall, horseId)) {
+    return { ok: false, cost: 0, reason: 'Stall is already occupied' };
+  }
+  horse.assignedStall = stall ? { ...stall } : null;
+  if (stall && !horse.assignedPastureId) {
+    horse.x = stall.x + 0.5;
+    horse.y = stall.y + 0.5;
+    horse.targetX = horse.x;
+    horse.targetY = horse.y;
+  }
+  return { ok: true, cost: 0 };
+}
+
+export function assignHorsePasture(
+  world: WorldState,
+  horseId: string,
+  pastureId: string | null
+): ActionResult {
+  const horse = world.horses.find((h) => h.id === horseId);
+  if (!horse) return { ok: false, cost: 0, reason: 'Horse not found' };
+  if (!pastureId && !horse.assignedStall) {
+    return {
+      ok: false,
+      cost: 0,
+      reason: 'Assign a stall before removing this horse from its pasture',
+    };
+  }
+  if (pastureId) {
+    const p = world.pastures.find((x) => x.id === pastureId);
+    if (!p) return { ok: false, cost: 0, reason: 'Pasture not found' };
+    if (getPastureHorseCount(world, pastureId, horseId) >= p.capacity) {
+      return { ok: false, cost: 0, reason: 'Pasture is at capacity' };
+    }
+    horse.assignedPastureId = pastureId;
+    const spawn = findPastureSpawnTile(world, p);
+    horse.x = spawn.x + 0.5;
+    horse.y = spawn.y + 0.5;
+    horse.targetX = horse.x;
+    horse.targetY = horse.y;
+  } else {
+    horse.assignedPastureId = null;
+    if (horse.assignedStall) {
+      horse.x = horse.assignedStall.x + 0.5;
+      horse.y = horse.assignedStall.y + 0.5;
+      horse.targetX = horse.x;
+      horse.targetY = horse.y;
+    }
+  }
+  return { ok: true, cost: 0 };
+}
+
+export function setHorseDesiredShoe(world: WorldState, horseId: string, shoe: ShoeType): void {
+  const horse = world.horses.find((h) => h.id === horseId);
+  if (horse) horse.desiredShoeType = shoe;
+}
+
+/**
+ * Clean up stale stall or pasture assignments after bulldozing/re-fencing.
+ */
+export function validateHorseAssignments(world: WorldState): void {
+  for (const horse of world.horses) {
+    if (horse.assignedStall) {
+      const { x, y } = horse.assignedStall;
+      const obj = world.tiles[y]?.[x]?.object;
+      if (!obj || obj.type !== 'stall') {
+        horse.assignedStall = null;
+      }
+    }
+    if (horse.assignedPastureId) {
+      const exists = world.pastures.some((p) => p.id === horse.assignedPastureId);
+      if (!exists) {
+        horse.assignedPastureId = null;
+      }
+    }
+  }
+}
+
+function directionToFacing(dx: number, dy: number): Rotation {
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    return dx >= 0 ? 1 : 3;
+  }
+  return dy >= 0 ? 2 : 0;
+}
+
+function clamp100(v: number): number {
+  return Math.max(0, Math.min(100, v));
+}
+
+/**
+ * Advance all horses by `stepFactor` simulation ticks (1, 2, or 4).
+ */
+export function stepHorses(world: WorldState, stepFactor: number): void {
+  const dayFrac = world.clock.tickInDay / TICKS_PER_DAY;
+  const isTurnoutHours = dayFrac >= 0.14 && dayFrac <= 0.78;
+
+  for (const horse of world.horses) {
+    const plan = resolveHorseFeedPlan(world, horse);
+    const hasBiotin = plan.supplements.includes('biotin');
+    const hasJoint = plan.supplements.includes('joint');
+    const hasProbiotic = plan.supplements.includes('probiotic');
+    const hasOmega = plan.supplements.includes('omega_shine');
+    const energyDietMult =
+      FORAGE_DEFS[plan.forage].energyBoost * GRAIN_DEFS[plan.grain].energyBoost;
+
+    const pasture = horse.assignedPastureId
+      ? world.pastures.find((p) => p.id === horse.assignedPastureId) ?? null
+      : null;
+    const stall = horse.assignedStall;
+
+    // Determine whether horse should currently be in pasture or stall
+    const inPasture =
+      pasture !== null &&
+      (stall === null || (isTurnoutHours && horse.needs.energy > 28 && horse.condition === 'healthy'));
+
+    // Keep horse positioned inside its active habitat
+    if (inPasture && pasture) {
+      const curTileX = Math.floor(horse.x);
+      const curTileY = Math.floor(horse.y);
+      const insidePasture = pasture.tiles.some((t) => t.x === curTileX && t.y === curTileY);
+      if (!insidePasture && pasture.tiles.length > 0) {
+        const spawn = findPastureSpawnTile(world, pasture);
+        horse.x = spawn.x + 0.5;
+        horse.y = spawn.y + 0.5;
+        horse.targetX = horse.x;
+        horse.targetY = horse.y;
+      }
+
+      // Wander & graze smoothly inside the pasture
+      const dx = horse.targetX - horse.x;
+      const dy = horse.targetY - horse.y;
+      const dist = Math.hypot(dx, dy);
+
+      if (dist > 0.08) {
+        const speed = (horse.gait === 'trot' ? 0.095 : 0.055) * stepFactor;
+        const move = Math.min(dist, speed);
+        horse.x += (dx / dist) * move;
+        horse.y += (dy / dist) * move;
+        horse.facing = directionToFacing(dx, dy);
+        horse.animPhase += (horse.gait === 'trot' ? 0.45 : 0.28) * stepFactor;
+      } else {
+        horse.idleTicks -= stepFactor;
+        horse.animPhase += 0.08 * stepFactor;
+        if (horse.idleTicks <= 0) {
+          const roll = Math.random();
+          if (roll < 0.45) {
+            horse.gait = 'graze';
+            horse.idleTicks = 18 + Math.floor(Math.random() * 24);
+          } else if (roll < 0.65) {
+            horse.gait = 'idle';
+            horse.idleTicks = 12 + Math.floor(Math.random() * 16);
+          } else {
+            const dest = findPastureSpawnTile(world, pasture);
+            horse.targetX = dest.x + 0.25 + Math.random() * 0.5;
+            horse.targetY = dest.y + 0.25 + Math.random() * 0.5;
+            horse.gait = horse.needs.energy > 65 && Math.random() < 0.25 ? 'trot' : 'walk';
+            horse.idleTicks = 10;
+          }
+        }
+      }
+
+      // Pasture self-care bonuses (scales with tile grazing health & live trough water level)
+      const curTileObj = world.tiles[curTileY]?.[curTileX];
+      const turfQuality = (curTileObj?.grazingHealth ?? 100) / 100;
+      const grassBonus =
+        pasture.grassRatio * turfQuality * 0.14 + (pasture.hayFeederCount > 0 ? 0.12 : 0);
+      if (horse.gait === 'graze' && horse.needs.hunger < 84) {
+        horse.needs.hunger = clamp100(horse.needs.hunger + grassBonus * stepFactor);
+      }
+      const hasUsableWater = pasture.tiles.some((c) => {
+        const obj = world.tiles[c.y]?.[c.x]?.object;
+        if (obj?.type === 'auto_waterer') return true;
+        if (obj?.type === 'water_trough') return (obj.troughLevel ?? 100) > 12;
+        return false;
+      });
+      if (hasUsableWater && horse.needs.thirst < 88) {
+        horse.needs.thirst = clamp100(horse.needs.thirst + 0.14 * stepFactor);
+      }
+    } else if (stall) {
+      // Resting cleanly inside stall
+      horse.x = stall.x + 0.5;
+      horse.y = stall.y + 0.5;
+      horse.targetX = horse.x;
+      horse.targetY = horse.y;
+      horse.gait = horse.needs.energy < 85 ? 'rest' : 'idle';
+      horse.animPhase += 0.06 * stepFactor;
+      horse.needs.energy = clamp100(horse.needs.energy + 0.28 * energyDietMult * stepFactor);
+
+      // Slowly dirty the stall bedding
+      const stallObj = world.tiles[stall.y]?.[stall.x]?.object;
+      if (stallObj && stallObj.type === 'stall') {
+        stallObj.cleanliness = clamp100((stallObj.cleanliness ?? 100) - 0.13 * stepFactor);
+      }
+    } else {
+      horse.gait = 'idle';
+      horse.animPhase += 0.05 * stepFactor;
+    }
+
+    // Core need decay per tick (modified by shoes, traits & supplements)
+    const shoeWear = SHOE_DEFS[horse.shoeType].wearMultiplier;
+    const hoofTraitMult =
+      horse.healthTrait === 'sensitive_hooves'
+        ? 1.45
+        : horse.healthTrait === 'robust'
+          ? 0.72
+          : 1.0;
+    const biotinMult = hasBiotin ? 0.65 : 1.0;
+    const omegaGroomMult = hasOmega ? 0.6 : 1.0;
+
+    horse.needs.hunger = clamp100(horse.needs.hunger - 0.085 * stepFactor);
+    horse.needs.thirst = clamp100(horse.needs.thirst - 0.095 * stepFactor);
+    horse.needs.grooming = clamp100(horse.needs.grooming - 0.065 * omegaGroomMult * stepFactor);
+    horse.needs.hooves = clamp100(
+      horse.needs.hooves - 0.055 * shoeWear * hoofTraitMult * biotinMult * stepFactor
+    );
+    if (horse.gait === 'trot') {
+      horse.needs.energy = clamp100(horse.needs.energy - 0.14 * stepFactor);
+    } else if (horse.gait === 'walk') {
+      horse.needs.energy = clamp100(horse.needs.energy - 0.04 * stepFactor);
+    }
+
+    // Live temperament adjusted by grain/alfalfa hotness and calming supplement
+    horse.effectiveTemperament = computeEffectiveTemperament(horse, plan);
+
+    // Check stall cleanliness impact
+    const stallClean = stall
+      ? (world.tiles[stall.y]?.[stall.x]?.object?.cleanliness ?? 100)
+      : 80;
+
+    // Trigger treatable conditions if neglected (modified by forage, grain & probiotic!)
+    if (horse.condition === 'healthy') {
+      const hoofRiskMult = hasBiotin ? 0.45 : 1.0;
+      if (horse.needs.hooves < 22 && Math.random() < 0.015 * hoofRiskMult * stepFactor) {
+        horse.condition = 'sore_hooves';
+        pushNews(world, `${horse.name} developed sore hooves — needs a Farrier!`, 'warn');
+      } else {
+        const baseColic =
+          horse.needs.hunger < 22 || horse.needs.thirst < 22 || stallClean < 25
+            ? horse.healthTrait === 'colic_prone'
+              ? 0.016
+              : 0.008
+            : plan.grain === 'performance' && horse.healthTrait === 'colic_prone' && horse.gait === 'idle'
+              ? 0.0018
+              : 0;
+        const dietColicMult =
+          FORAGE_DEFS[plan.forage].colicFactor *
+          GRAIN_DEFS[plan.grain].colicFactor *
+          (hasProbiotic ? 0.35 : 1.0);
+        if (baseColic > 0 && Math.random() < baseColic * dietColicMult * stepFactor) {
+          horse.condition = 'mild_colic';
+          pushNews(world, `${horse.name} has mild colic — needs a Veterinarian!`, 'warn');
+        }
+      }
+    }
+
+    // Update overall Health & Happiness (Joint support & Bond provide positive boosts)
+    const careAvg =
+      (horse.needs.hunger +
+        horse.needs.thirst +
+        horse.needs.hooves +
+        horse.needs.grooming +
+        stallClean) /
+      5;
+    const jointBonus = hasJoint ? 6 : 0;
+    const targetHealth =
+      horse.condition === 'healthy'
+        ? Math.min(100, careAvg + 15 + jointBonus)
+        : Math.min(62 + jointBonus, careAvg);
+    horse.needs.health = clamp100(
+      horse.needs.health + (targetHealth - horse.needs.health) * (hasJoint ? 0.03 : 0.02) * stepFactor
+    );
+
+    const turnoutBonus = pasture ? 10 : -8;
+    const stallBonus = stall ? 6 : -6;
+    const bondBonus = (horse.bond ?? 0) * 0.08;
+    const targetHappy = clamp100(
+      careAvg * 0.78 + horse.needs.health * 0.22 + turnoutBonus + stallBonus + bondBonus
+    );
+    horse.needs.happiness = clamp100(
+      horse.needs.happiness + (targetHappy - horse.needs.happiness) * 0.03 * stepFactor
+    );
+
+    horse.marketValue = computeHorseMarketValue({
+      ...horse,
+      hasOmegaShine: hasOmega,
+    });
+  }
+}

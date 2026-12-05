@@ -1,0 +1,357 @@
+import { useState } from 'react';
+import {
+  BOARDING_TIER_DEFS,
+  LOAN_INCREMENT,
+  MAX_LOAN_BALANCE,
+} from '../sim/config';
+import { aggregateGuestThoughts } from '../sim/entities/guestSim';
+import { getLedgerTotals } from '../sim/systems/economy';
+import type { EstatePricing, WorldState } from '../sim/types';
+import { HorsePortrait } from './HorsePortrait';
+
+interface FinanceModalProps {
+  world: WorldState;
+  initialTab?: 'ledger' | 'pricing' | 'boarding';
+  onUpdatePricing: (next: EstatePricing) => void;
+  onToggleEstateOpen: () => void;
+  onBorrowLoan: () => void;
+  onRepayLoan: () => void;
+  onAcceptBoarding: (inquiryId: string) => void;
+  onCancelBoarding: (contractId: string) => void;
+  onRefreshInquiries: () => void;
+  onClose: () => void;
+}
+
+export function FinanceModal({
+  world,
+  initialTab = 'ledger',
+  onUpdatePricing,
+  onToggleEstateOpen,
+  onBorrowLoan,
+  onRepayLoan,
+  onAcceptBoarding,
+  onCancelBoarding,
+  onRefreshInquiries,
+  onClose,
+}: FinanceModalProps) {
+  const [tab, setTab] = useState<'ledger' | 'pricing' | 'boarding'>(initialTab);
+  const cur = world.currentLedger;
+  const totals = getLedgerTotals(cur);
+  const thoughts = aggregateGuestThoughts(world);
+
+  return (
+    <div className="modal-backdrop" onClick={onClose}>
+      <div className="rct-window modal-window" onClick={(e) => e.stopPropagation()}>
+        <div className="rct-titlebar">
+          <span>💰 Estate Finances, Pricing, Guests &amp; Boarding</span>
+          <button className="rct-close-btn" onClick={onClose} aria-label="Close Finance Window">
+            ✕
+          </button>
+        </div>
+
+        <div className="modal-toolbar">
+          <div className="top-group">
+            <button
+              className={`rct-btn ${tab === 'ledger' ? 'active-accent' : ''}`}
+              onClick={() => setTab('ledger')}
+            >
+              📊 Ledger &amp; Bank
+            </button>
+            <button
+              className={`rct-btn ${tab === 'pricing' ? 'active-accent' : ''}`}
+              onClick={() => setTab('pricing')}
+            >
+              🏷️ Pricing &amp; Thoughts ({world.guests?.length ?? 0} Guests)
+            </button>
+            <button
+              className={`rct-btn ${tab === 'boarding' ? 'active-accent' : ''}`}
+              onClick={() => setTab('boarding')}
+            >
+              🤝 Boarding ({world.boardingContracts?.length ?? 0})
+            </button>
+          </div>
+          <button
+            className={`rct-btn ${world.estateOpen ? 'active-accent' : 'danger'}`}
+            onClick={onToggleEstateOpen}
+          >
+            {world.estateOpen ? '🟢 Estate Open' : '🔴 Estate Closed'}
+          </button>
+        </div>
+
+        <div className="modal-body">
+          {tab === 'ledger' && (
+            <div>
+              <div className="ledger-columns">
+                <div className="entity-card">
+                  <div className="entity-card-title" style={{ color: '#246b34', marginBottom: 6 }}>
+                    📈 Income — {cur.monthLabel}
+                  </div>
+                  <div className="kv-grid" style={{ marginBottom: 0 }}>
+                    <span className="kv-label">Gate Admission</span>
+                    <span className="kv-value">${cur.income.gateTickets.toLocaleString()}</span>
+                    <span className="kv-label">Trail Ride Tickets</span>
+                    <span className="kv-value">${cur.income.trailTickets.toLocaleString()}</span>
+                    <span className="kv-label">Riding Lessons</span>
+                    <span className="kv-value">${cur.income.lessonFees.toLocaleString()}</span>
+                    <span className="kv-label">Horse Boarding</span>
+                    <span className="kv-value">${cur.income.boardingIncome.toLocaleString()}</span>
+                    <span className="kv-label">Treat Stand Sales</span>
+                    <span className="kv-value">${cur.income.treatStandSales.toLocaleString()}</span>
+                    <span className="kv-label">Horse Sales</span>
+                    <span className="kv-value">${cur.income.horseSales.toLocaleString()}</span>
+                    <span className="kv-label">Competitions &amp; Purses</span>
+                    <span className="kv-value">${(cur.income.eventRevenue ?? 0).toLocaleString()}</span>
+                    <span className="kv-label"><strong>Total Income</strong></span>
+                    <span className="kv-value" style={{ color: '#246b34' }}>
+                      +${totals.totalIncome.toLocaleString()}
+                    </span>
+                  </div>
+                </div>
+
+                <div className="entity-card">
+                  <div className="entity-card-title" style={{ color: '#a6382d', marginBottom: 6 }}>
+                    📉 Expenses — {cur.monthLabel}
+                  </div>
+                  <div className="kv-grid" style={{ marginBottom: 0 }}>
+                    <span className="kv-label">Staff Wages</span>
+                    <span className="kv-value">${cur.expenses.staffWages.toLocaleString()}</span>
+                    <span className="kv-label">Feed &amp; Treats</span>
+                    <span className="kv-value">${cur.expenses.feedAndTreats.toLocaleString()}</span>
+                    <span className="kv-label">Vet &amp; Farrier</span>
+                    <span className="kv-value">${cur.expenses.vetAndFarrier.toLocaleString()}</span>
+                    <span className="kv-label">Build &amp; Repairs</span>
+                    <span className="kv-value">
+                      ${cur.expenses.constructionAndRepairs.toLocaleString()}
+                    </span>
+                    <span className="kv-label">Horse Purchases</span>
+                    <span className="kv-value">
+                      ${cur.expenses.horsePurchases.toLocaleString()}
+                    </span>
+                    <span className="kv-label">Loan Interest</span>
+                    <span className="kv-value">${cur.expenses.loanInterest.toLocaleString()}</span>
+                    <span className="kv-label">Breeding &amp; Events</span>
+                    <span className="kv-value">
+                      ${(cur.expenses.breedingAndEvents ?? 0).toLocaleString()}
+                    </span>
+                    <span className="kv-label"><strong>Total Expenses</strong></span>
+                    <span className="kv-value" style={{ color: '#a6382d' }}>
+                      -${totals.totalExpenses.toLocaleString()}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="entity-card" style={{ marginTop: 10 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+                  <div>
+                    <div className="entity-card-title">
+                      🏦 Meadowbrook Bank Loan — Balance: ${world.loanBalance.toLocaleString()} / $
+                      {MAX_LOAN_BALANCE.toLocaleString()}
+                    </div>
+                    <div className="entity-card-sub">
+                      Net This Month:{' '}
+                      <strong style={{ color: totals.net >= 0 ? '#246b34' : '#a6382d' }}>
+                        {totals.net >= 0 ? '+' : '-'}${Math.abs(totals.net).toLocaleString()}
+                      </strong>{' '}
+                      · Monthly Interest: 4% (${Math.round(world.loanBalance * 0.04).toLocaleString()}/mo)
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      className="rct-btn active-accent"
+                      disabled={world.loanBalance + LOAN_INCREMENT > MAX_LOAN_BALANCE}
+                      onClick={onBorrowLoan}
+                    >
+                      Borrow +${LOAN_INCREMENT.toLocaleString()}
+                    </button>
+                    <button
+                      className="rct-btn"
+                      disabled={world.loanBalance <= 0 || world.cash < Math.min(LOAN_INCREMENT, world.loanBalance)}
+                      onClick={onRepayLoan}
+                    >
+                      Repay ${Math.min(LOAN_INCREMENT, world.loanBalance || LOAN_INCREMENT).toLocaleString()}
+                    </button>
+                  </div>
+                </div>
+              </div>
+            </div>
+          )}
+
+          {tab === 'pricing' && (
+            <div className="ledger-columns">
+              <div className="entity-card">
+                <div className="entity-card-title" style={{ marginBottom: 8 }}>
+                  🏷️ Estate Admission &amp; Service Pricing
+                </div>
+                <div className="pricing-slider-row">
+                  <label>
+                    Gate Entry Fee: <strong>${world.pricing.gateEntry}</strong>
+                  </label>
+                  <input
+                    type="range"
+                    min={0}
+                    max={30}
+                    value={world.pricing.gateEntry}
+                    onChange={(e) =>
+                      onUpdatePricing({ ...world.pricing, gateEntry: Number(e.target.value) })
+                    }
+                  />
+                </div>
+                <div className="pricing-slider-row">
+                  <label>
+                    Casual Trail Ride Ticket: <strong>${world.pricing.trailTicket}</strong>
+                  </label>
+                  <input
+                    type="range"
+                    min={10}
+                    max={90}
+                    step={5}
+                    value={world.pricing.trailTicket}
+                    onChange={(e) =>
+                      onUpdatePricing({ ...world.pricing, trailTicket: Number(e.target.value) })
+                    }
+                  />
+                </div>
+                <div className="pricing-slider-row">
+                  <label>
+                    Riding Lesson Fee: <strong>${world.pricing.lessonFee}</strong>
+                  </label>
+                  <input
+                    type="range"
+                    min={25}
+                    max={160}
+                    step={5}
+                    value={world.pricing.lessonFee}
+                    onChange={(e) =>
+                      onUpdatePricing({ ...world.pricing, lessonFee: Number(e.target.value) })
+                    }
+                  />
+                </div>
+                <div className="pricing-slider-row">
+                  <label>
+                    Carrot Treat Cup Price: <strong>${world.pricing.treatCupPrice}</strong>
+                  </label>
+                  <input
+                    type="range"
+                    min={2}
+                    max={12}
+                    value={world.pricing.treatCupPrice}
+                    onChange={(e) =>
+                      onUpdatePricing({ ...world.pricing, treatCupPrice: Number(e.target.value) })
+                    }
+                  />
+                </div>
+              </div>
+
+              <div className="entity-card">
+                <div className="entity-card-title" style={{ marginBottom: 8 }}>
+                  💬 Recent Equestrian Guest Thoughts
+                </div>
+                {thoughts.length === 0 ? (
+                  <div className="empty-state">
+                    No guest thoughts yet. Open the estate with Barns, Pastures, Trails, Arenas, or
+                    Race Tracks to attract visitors!
+                  </div>
+                ) : (
+                  <ul className="thought-summary-list">
+                    {thoughts.map((th, i) => (
+                      <li key={i} className={`thought-row ${th.tone}`}>
+                        <span>"{th.text}"</span>
+                        <span className="thought-count">×{th.count}</span>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </div>
+          )}
+
+          {tab === 'boarding' && (
+            <div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                <strong>Active Boarding Contracts ({world.boardingContracts?.length ?? 0})</strong>
+                <button className="rct-btn" onClick={onRefreshInquiries}>
+                  🔄 Refresh Inquiries
+                </button>
+              </div>
+
+              {(world.boardingContracts?.length ?? 0) === 0 ? (
+                <div className="empty-state" style={{ marginBottom: 14 }}>
+                  No boarded horses yet. Accept an inquiry below to earn recurring monthly stall &amp;
+                  pasture boarding income!
+                </div>
+              ) : (
+                <div className="listing-grid" style={{ marginBottom: 14 }}>
+                  {world.boardingContracts.map((c) => {
+                    const horse = world.horses.find((h) => h.id === c.horseId);
+                    const def = BOARDING_TIER_DEFS[c.tier];
+                    return (
+                      <div key={c.id} className="entity-card">
+                        <div className="entity-card-head">
+                          {horse && <HorsePortrait horse={horse} width={58} height={42} />}
+                          <div style={{ flex: 1 }}>
+                            <div className="entity-card-title">
+                              {c.horseName} (Owner: {c.ownerName})
+                            </div>
+                            <div className="entity-card-sub">{def.label}</div>
+                            <div className="entity-card-sub">
+                              Happiness: <strong>{Math.round(horse?.needs.happiness ?? 0)}%</strong>{' '}
+                              (min {c.minHappiness}%) · Active {c.monthsActive} mo
+                            </div>
+                          </div>
+                          <div className="price-badge">${c.monthlyFee}/mo</div>
+                        </div>
+                        <div className="entity-card-actions">
+                          <button
+                            className="rct-btn danger"
+                            onClick={() => onCancelBoarding(c.id)}
+                          >
+                            End Contract
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              <div style={{ fontWeight: 700, marginBottom: 8 }}>
+                Prospective Boarder Inquiries ({world.boardingInquiries?.length ?? 0})
+              </div>
+              <div className="listing-grid">
+                {(world.boardingInquiries ?? []).map((inq) => {
+                  const def = BOARDING_TIER_DEFS[inq.tier];
+                  return (
+                    <div key={inq.id} className="entity-card">
+                      <div className="entity-card-head">
+                        <HorsePortrait horse={inq.horse} width={60} height={44} />
+                        <div style={{ flex: 1 }}>
+                          <div className="entity-card-title">{inq.ownerName}</div>
+                          <div className="entity-card-sub">
+                            Horse: <strong>{inq.horse.name}</strong> ({inq.horse.appearance.label})
+                          </div>
+                          <div className="entity-card-sub">
+                            <strong>{def.label}</strong> — {inq.notes}
+                          </div>
+                        </div>
+                        <div className="price-badge">${inq.monthlyFee}/mo</div>
+                      </div>
+                      <div className="entity-card-actions">
+                        <button
+                          className="rct-btn active-accent"
+                          onClick={() => onAcceptBoarding(inq.id)}
+                        >
+                          Accept Boarder (+${Math.round(inq.monthlyFee * 0.5)} deposit)
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

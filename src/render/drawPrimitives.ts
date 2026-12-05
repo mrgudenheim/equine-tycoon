@@ -1,0 +1,1224 @@
+import type { EdgeType, SurfaceType, TileObjectType } from '../sim/types';
+import type { ScreenPoint } from './isoMath';
+
+function shadeHex(hex: string, delta: number): string {
+  const num = parseInt(hex.slice(1), 16);
+  const r = Math.max(0, Math.min(255, ((num >> 16) & 255) + delta));
+  const g = Math.max(0, Math.min(255, ((num >> 8) & 255) + delta));
+  const b = Math.max(0, Math.min(255, (num & 255) + delta));
+  return `rgb(${r}, ${g}, ${b})`;
+}
+
+const SURFACE_BASE_COLORS: Record<SurfaceType, string> = {
+  grass: '#68a642',
+  dirt: '#9c7750',
+  sand: '#dbc186',
+  fiber_sand: '#e8dec5',
+  bridle_trail: '#8f6d4a',
+  wood_bridge: '#9c7042',
+  track_dirt: '#b07b4c',
+  track_turf: '#4c9944',
+  water: '#3d96c4',
+  path_gravel: '#b5ab99',
+  path_cobble: '#9e9c99',
+  barn_floor: '#8b7d70',
+};
+
+/**
+ * Draw a single isometric ground tile diamond with slope-based sunlit shading & procedural texture details.
+ */
+export function drawGroundTile(
+  ctx: CanvasRenderingContext2D,
+  quad: [ScreenPoint, ScreenPoint, ScreenPoint, ScreenPoint],
+  surface: SurfaceType,
+  wx: number,
+  wy: number,
+  slopeShade: number,
+  showGrid: boolean,
+  timeSec: number,
+  wear?: { grassHeight?: number; grazingHealth?: number; manure?: number; footingQuality?: number }
+): void {
+  const checker = (wx + wy) % 2 === 0 ? 4 : -4;
+  const base = SURFACE_BASE_COLORS[surface];
+  const fill =
+    surface === 'water'
+      ? shadeHex(base, Math.round(Math.sin(timeSec * 2 + wx * 0.7 + wy * 0.5) * 7))
+      : shadeHex(base, slopeShade + (surface === 'grass' ? checker : Math.round(checker * 0.5)));
+
+  ctx.beginPath();
+  ctx.moveTo(quad[0].sx, quad[0].sy);
+  ctx.lineTo(quad[1].sx, quad[1].sy);
+  ctx.lineTo(quad[2].sx, quad[2].sy);
+  ctx.lineTo(quad[3].sx, quad[3].sy);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+
+  const cx = (quad[0].sx + quad[2].sx) * 0.5;
+  const cy = (quad[0].sy + quad[2].sy) * 0.5;
+
+  // Grass grazing wear, shaggy overgrown tufts & manure spots
+  if (surface === 'grass' && wear) {
+    const ghHealth = wear.grazingHealth ?? 100;
+    if (ghHealth < 62) {
+      const wearAlpha = Math.min(0.62, ((62 - ghHealth) / 62) * 0.62);
+      ctx.fillStyle = `rgba(145, 112, 72, ${wearAlpha.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 13, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const grassH = wear.grassHeight ?? 20;
+    if (grassH > 58) {
+      const sway = Math.sin(timeSec * 2 + wx * 0.9 + wy * 0.7) * 1.2;
+      ctx.strokeStyle = '#3f7825';
+      ctx.lineWidth = 1.3;
+      const tufts: [number, number][] = [
+        [-9, 0],
+        [-2, -3],
+        [5, 2],
+        [10, -2],
+        [-4, 4],
+      ];
+      const bladeH = grassH > 80 ? 7 : 5;
+      for (const [dx, dy] of tufts) {
+        ctx.beginPath();
+        ctx.moveTo(cx + dx, cy + dy);
+        ctx.lineTo(cx + dx - 1.5 + sway, cy + dy - bladeH);
+        ctx.moveTo(cx + dx, cy + dy);
+        ctx.lineTo(cx + dx + 1.5 + sway, cy + dy - bladeH + 1);
+        ctx.stroke();
+      }
+    }
+    if ((wear.manure ?? 0) > 42) {
+      ctx.fillStyle = '#5c4124';
+      ctx.beginPath();
+      ctx.arc(cx - 5, cy + 2, 2.2, 0, Math.PI * 2);
+      ctx.arc(cx - 2, cy + 3, 1.8, 0, Math.PI * 2);
+      ctx.arc(cx + 6, cy - 1, 2.0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  // Surface texture accents
+  if (surface === 'water') {
+    const wave = Math.sin(timeSec * 2.5 + wx + wy * 1.3) * 3;
+    ctx.strokeStyle = 'rgba(220, 245, 255, 0.45)';
+    ctx.lineWidth = 1.2;
+    ctx.beginPath();
+    ctx.moveTo(cx - 10 + wave, cy - 2);
+    ctx.quadraticCurveTo(cx + wave, cy - 5, cx + 10 + wave, cy - 2);
+    ctx.stroke();
+  } else if (surface === 'path_cobble') {
+    ctx.strokeStyle = 'rgba(65, 62, 58, 0.35)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo((quad[0].sx + quad[1].sx) * 0.5, (quad[0].sy + quad[1].sy) * 0.5);
+    ctx.lineTo((quad[2].sx + quad[3].sx) * 0.5, (quad[2].sy + quad[3].sy) * 0.5);
+    ctx.moveTo((quad[1].sx + quad[2].sx) * 0.5, (quad[1].sy + quad[2].sy) * 0.5);
+    ctx.lineTo((quad[3].sx + quad[0].sx) * 0.5, (quad[3].sy + quad[0].sy) * 0.5);
+    ctx.stroke();
+  } else if (surface === 'path_gravel') {
+    ctx.fillStyle = 'rgba(78, 70, 58, 0.25)';
+    ctx.fillRect(cx - 8, cy - 3, 2, 2);
+    ctx.fillRect(cx + 5, cy + 2, 2, 2);
+    ctx.fillRect(cx - 2, cy + 4, 2, 1.5);
+  } else if (surface === 'barn_floor') {
+    // Rubber-matted concrete seam lines
+    ctx.strokeStyle = 'rgba(52, 46, 40, 0.38)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+    ctx.fillStyle = 'rgba(255, 245, 225, 0.08)';
+    ctx.fillRect(cx - 6, cy - 2, 12, 4);
+  } else if (surface === 'sand' || surface === 'fiber_sand') {
+    ctx.fillStyle = surface === 'fiber_sand' ? 'rgba(170, 158, 130, 0.25)' : 'rgba(180, 148, 86, 0.35)';
+    ctx.fillRect(cx - 9, cy - 1, 3, 1.5);
+    ctx.fillRect(cx + 4, cy + 2, 3, 1.5);
+    if ((wear?.footingQuality ?? 100) < 65) {
+      // Visible rutted hoof tracks when arena needs dragging
+      ctx.strokeStyle = 'rgba(120, 92, 48, 0.45)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(cx - 10, cy - 2);
+      ctx.lineTo(cx + 8, cy + 3);
+      ctx.moveTo(cx - 7, cy + 4);
+      ctx.lineTo(cx + 9, cy - 2);
+      ctx.stroke();
+    }
+  } else if (surface === 'bridle_trail') {
+    ctx.fillStyle = 'rgba(65, 44, 24, 0.35)';
+    ctx.fillRect(cx - 9, cy - 2, 3, 2);
+    ctx.fillRect(cx + 3, cy + 3, 3, 1.8);
+    ctx.fillRect(cx - 1, cy - 4, 2.5, 1.8);
+  } else if (surface === 'wood_bridge') {
+    // Timber bridge planks with side guard rails
+    ctx.strokeStyle = '#5c3c1e';
+    ctx.lineWidth = 1.4;
+    for (let i = -2; i <= 2; i++) {
+      ctx.beginPath();
+      ctx.moveTo(cx - 14 + i * 3, cy - 5 + i * 2);
+      ctx.lineTo(cx + 10 + i * 3, cy + 5 + i * 2);
+      ctx.stroke();
+    }
+  } else if (surface === 'track_dirt' || surface === 'track_turf') {
+    // Racing surface lanes + white rail trim
+    ctx.strokeStyle =
+      surface === 'track_turf' ? 'rgba(255, 255, 255, 0.22)' : 'rgba(245, 232, 200, 0.28)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(cx - 12, cy);
+    ctx.lineTo(cx + 12, cy);
+    ctx.stroke();
+    if ((wear?.footingQuality ?? 100) < 65) {
+      ctx.strokeStyle = 'rgba(85, 55, 28, 0.45)';
+      ctx.beginPath();
+      ctx.moveTo(cx - 9, cy - 3);
+      ctx.lineTo(cx + 9, cy + 3);
+      ctx.stroke();
+    }
+  }
+
+  if (showGrid) {
+    ctx.strokeStyle =
+      surface === 'water' ? 'rgba(20, 60, 90, 0.25)' : 'rgba(28, 45, 20, 0.22)';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+  } else {
+    // Subtle anti-seam stroke matching fill
+    ctx.strokeStyle = fill;
+    ctx.lineWidth = 0.6;
+    ctx.stroke();
+  }
+}
+
+/**
+ * Draw RCT-style earthy island cliff walls on the two front-facing borders of the map.
+ */
+export function drawIslandSkirt(
+  ctx: CanvasRenderingContext2D,
+  p1: ScreenPoint,
+  p2: ScreenPoint,
+  depthPx: number,
+  isRightSide: boolean
+): void {
+  ctx.beginPath();
+  ctx.moveTo(p1.sx, p1.sy);
+  ctx.lineTo(p2.sx, p2.sy);
+  ctx.lineTo(p2.sx, p2.sy + depthPx);
+  ctx.lineTo(p1.sx, p1.sy + depthPx);
+  ctx.closePath();
+  ctx.fillStyle = isRightSide ? '#5c4632' : '#73583f';
+  ctx.fill();
+  ctx.strokeStyle = '#3d2d1f';
+  ctx.lineWidth = 0.8;
+  ctx.stroke();
+}
+
+/**
+ * Draw an edge structure (fence, gate, barn wall, barn window, or sliding barn door)
+ * between two exact projected isometric vertices p1 and p2.
+ */
+export function drawEdgeStructure(
+  ctx: CanvasRenderingContext2D,
+  p1: ScreenPoint,
+  p2: ScreenPoint,
+  type: EdgeType,
+  alpha = 1,
+  durability = 100
+): void {
+  if (type === 'none') return;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  const isRightFacing = (p2.sx - p1.sx) * (p2.sy - p1.sy) < 0;
+  const isBroken = durability <= 0;
+  const isWorn = durability > 0 && durability < 48;
+
+  if (type === 'fence_wood' || type === 'fence_white') {
+    const h = 13;
+    const isWhite = type === 'fence_white';
+    const postColor = isWhite ? (isWorn ? '#d6d4c9' : '#f5f6f2') : isWorn ? '#593d24' : '#6e4928';
+    const railColor = isWhite ? (isWorn ? '#e0ded3' : '#ffffff') : isWorn ? '#704d2c' : '#8c5e34';
+    const stroke = isWhite ? '#8b9487' : '#422914';
+
+    // Horizontal rails (if broken, omit middle section to clearly show a gap!)
+    const railFracs = isWhite ? [0.25, 0.5, 0.74, 0.94] : [0.32, 0.62, 0.9];
+    ctx.lineCap = 'round';
+    for (let ri = 0; ri < railFracs.length; ri++) {
+      const f = railFracs[ri];
+      const yOff = h * f;
+      if (isBroken) {
+        // Broken snapped rail stubs leaning down
+        const mx = p1.sx + (p2.sx - p1.sx) * 0.34;
+        const my = p1.sy + (p2.sy - p1.sy) * 0.34;
+        ctx.beginPath();
+        ctx.moveTo(p1.sx, p1.sy - yOff);
+        ctx.lineTo(mx, my - yOff + 5);
+        ctx.strokeStyle = stroke;
+        ctx.lineWidth = 3;
+        ctx.stroke();
+        ctx.strokeStyle = railColor;
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+        continue;
+      }
+      const sag = isWorn && ri === railFracs.length - 1 ? 2.5 : 0;
+      const mx = (p1.sx + p2.sx) * 0.5;
+      const my = (p1.sy + p2.sy) * 0.5;
+      ctx.beginPath();
+      ctx.moveTo(p1.sx, p1.sy - yOff);
+      ctx.quadraticCurveTo(mx, my - yOff + sag, p2.sx, p2.sy - yOff);
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 3.2;
+      ctx.stroke();
+      ctx.strokeStyle = railColor;
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+    }
+
+    // Vertical posts
+    for (const t of isBroken ? [0, 1] : [0, 0.5, 1]) {
+      const px = p1.sx + (p2.sx - p1.sx) * t;
+      const py = p1.sy + (p2.sy - p1.sy) * t;
+      ctx.beginPath();
+      ctx.moveTo(px, py);
+      ctx.lineTo(px, py - h - 2);
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 4.2;
+      ctx.stroke();
+      ctx.strokeStyle = postColor;
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+    }
+    if (isBroken) {
+      const mx = (p1.sx + p2.sx) * 0.5;
+      const my = (p1.sy + p2.sy) * 0.5 - h - 6;
+      ctx.fillStyle = '#d93838';
+      ctx.beginPath();
+      ctx.arc(mx, my, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 9px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('!', mx, my + 3);
+    }
+  } else if (type === 'arena_rail' || type === 'arena_gate') {
+    const h = type === 'arena_gate' ? 11 : 8;
+    ctx.beginPath();
+    ctx.moveTo(p1.sx, p1.sy);
+    ctx.lineTo(p2.sx, p2.sy);
+    ctx.lineTo(p2.sx, p2.sy - h);
+    ctx.lineTo(p1.sx, p1.sy - h);
+    ctx.closePath();
+    ctx.fillStyle = type === 'arena_gate' ? '#f5efe1' : '#ffffff';
+    ctx.fill();
+    ctx.strokeStyle = '#9aa39d';
+    ctx.lineWidth = 1.1;
+    ctx.stroke();
+    // Crisp top cap rail
+    ctx.beginPath();
+    ctx.moveTo(p1.sx, p1.sy - h);
+    ctx.lineTo(p2.sx, p2.sy - h);
+    ctx.strokeStyle = type === 'arena_gate' ? '#d99f2b' : '#dfe6e1';
+    ctx.lineWidth = 2.2;
+    ctx.stroke();
+    if (type === 'arena_gate') {
+      const mx = (p1.sx + p2.sx) * 0.5;
+      const my = (p1.sy + p2.sy) * 0.5 - h * 0.5;
+      ctx.fillStyle = '#c48a1f';
+      ctx.beginPath();
+      ctx.arc(mx, my, 2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (type === 'fence_stone') {
+    const h = 12;
+    ctx.beginPath();
+    ctx.moveTo(p1.sx, p1.sy);
+    ctx.lineTo(p2.sx, p2.sy);
+    ctx.lineTo(p2.sx, p2.sy - h);
+    ctx.lineTo(p1.sx, p1.sy - h);
+    ctx.closePath();
+    ctx.fillStyle = isRightFacing ? '#7d7b74' : '#94928a';
+    ctx.fill();
+    ctx.strokeStyle = '#4e4d47';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+    // Stone course line
+    ctx.beginPath();
+    ctx.moveTo(p1.sx, p1.sy - h * 0.5);
+    ctx.lineTo(p2.sx, p2.sy - h * 0.5);
+    ctx.strokeStyle = 'rgba(55, 52, 46, 0.55)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  } else if (type === 'pasture_gate') {
+    const h = 15;
+    // Tall dark timber gateposts
+    for (const pt of [p1, p2]) {
+      ctx.beginPath();
+      ctx.moveTo(pt.sx, pt.sy);
+      ctx.lineTo(pt.sx, pt.sy - h - 3);
+      ctx.strokeStyle = '#332010';
+      ctx.lineWidth = 5;
+      ctx.stroke();
+      ctx.strokeStyle = '#5c3a1e';
+      ctx.lineWidth = 2.8;
+      ctx.stroke();
+    }
+    // Gate frame + diagonal brace
+    ctx.strokeStyle = '#c98a42';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(p1.sx, p1.sy - 3);
+    ctx.lineTo(p2.sx, p2.sy - 3);
+    ctx.moveTo(p1.sx, p1.sy - h + 1);
+    ctx.lineTo(p2.sx, p2.sy - h + 1);
+    ctx.moveTo(p1.sx, p1.sy - 3);
+    ctx.lineTo(p2.sx, p2.sy - h + 1);
+    ctx.stroke();
+    // Iron latch dot
+    const mx = (p1.sx + p2.sx) * 0.5;
+    const my = (p1.sy + p2.sy) * 0.5 - h * 0.55;
+    ctx.fillStyle = '#262626';
+    ctx.beginPath();
+    ctx.arc(mx, my, 2.2, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (type === 'barn_wall' || type === 'barn_window' || type === 'barn_door') {
+    const h = 30;
+    const wallFill = isRightFacing ? '#8c2d24' : '#a6382d';
+    const trimColor = '#f4efe6';
+
+    // Main wall quad
+    ctx.beginPath();
+    ctx.moveTo(p1.sx, p1.sy);
+    ctx.lineTo(p2.sx, p2.sy);
+    ctx.lineTo(p2.sx, p2.sy - h);
+    ctx.lineTo(p1.sx, p1.sy - h);
+    ctx.closePath();
+    ctx.fillStyle = wallFill;
+    ctx.fill();
+    ctx.strokeStyle = '#4f1812';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
+
+    // Stone base plinth
+    ctx.beginPath();
+    ctx.moveTo(p1.sx, p1.sy);
+    ctx.lineTo(p2.sx, p2.sy);
+    ctx.lineTo(p2.sx, p2.sy - 5);
+    ctx.lineTo(p1.sx, p1.sy - 5);
+    ctx.closePath();
+    ctx.fillStyle = isRightFacing ? '#6b6760' : '#7f7b73';
+    ctx.fill();
+
+    // White top frieze trim
+    ctx.beginPath();
+    ctx.moveTo(p1.sx, p1.sy - h + 2);
+    ctx.lineTo(p2.sx, p2.sy - h + 2);
+    ctx.strokeStyle = trimColor;
+    ctx.lineWidth = 2.4;
+    ctx.stroke();
+
+    if (type === 'barn_window') {
+      // 4-pane framed barn window in center
+      const lx1 = p1.sx + (p2.sx - p1.sx) * 0.25;
+      const ly1 = p1.sy + (p2.sy - p1.sy) * 0.25;
+      const lx2 = p1.sx + (p2.sx - p1.sx) * 0.75;
+      const ly2 = p1.sy + (p2.sy - p1.sy) * 0.75;
+      ctx.beginPath();
+      ctx.moveTo(lx1, ly1 - 11);
+      ctx.lineTo(lx2, ly2 - 11);
+      ctx.lineTo(lx2, ly2 - 23);
+      ctx.lineTo(lx1, ly1 - 23);
+      ctx.closePath();
+      ctx.fillStyle = '#9dd5e8';
+      ctx.fill();
+      ctx.strokeStyle = trimColor;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      // Window mullions
+      const mx = (lx1 + lx2) * 0.5;
+      const my = (ly1 + ly2) * 0.5;
+      ctx.beginPath();
+      ctx.moveTo(mx, my - 11);
+      ctx.lineTo(mx, my - 23);
+      ctx.moveTo(lx1, ly1 - 17);
+      ctx.lineTo(lx2, ly2 - 17);
+      ctx.lineWidth = 1.2;
+      ctx.stroke();
+    } else if (type === 'barn_door') {
+      // Classic white X-braced sliding barn door
+      const lx1 = p1.sx + (p2.sx - p1.sx) * 0.14;
+      const ly1 = p1.sy + (p2.sy - p1.sy) * 0.14;
+      const lx2 = p1.sx + (p2.sx - p1.sx) * 0.86;
+      const ly2 = p1.sy + (p2.sy - p1.sy) * 0.86;
+      ctx.beginPath();
+      ctx.moveTo(lx1, ly1 - 1);
+      ctx.lineTo(lx2, ly2 - 1);
+      ctx.lineTo(lx2, ly2 - 24);
+      ctx.lineTo(lx1, ly1 - 24);
+      ctx.closePath();
+      ctx.fillStyle = isRightFacing ? '#6e231c' : '#852b22';
+      ctx.fill();
+      ctx.strokeStyle = trimColor;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      // X-brace
+      ctx.beginPath();
+      ctx.moveTo(lx1, ly1 - 1);
+      ctx.lineTo(lx2, ly2 - 24);
+      ctx.moveTo(lx2, ly2 - 1);
+      ctx.lineTo(lx1, ly1 - 24);
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      // Overhead black sliding rail
+      ctx.beginPath();
+      ctx.moveTo(p1.sx, p1.sy - 25);
+      ctx.lineTo(p2.sx, p2.sy - 25);
+      ctx.strokeStyle = '#222';
+      ctx.lineWidth = 2;
+      ctx.stroke();
+    }
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Draw interior and outdoor tile objects centered at (cx, cy).
+ */
+export function drawTileObject(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  cy: number,
+  type: TileObjectType,
+  alpha = 1,
+  meta?: { troughLevel?: number; flowerWater?: number }
+): void {
+  if (type === 'none') return;
+  ctx.save();
+  ctx.globalAlpha = alpha;
+
+  switch (type) {
+    case 'stall': {
+      // Straw bedding diamond
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 11);
+      ctx.lineTo(cx + 22, cy);
+      ctx.lineTo(cx, cy + 11);
+      ctx.lineTo(cx - 22, cy);
+      ctx.closePath();
+      ctx.fillStyle = '#e0be67';
+      ctx.fill();
+      ctx.strokeStyle = '#a88435';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // Back wooden stall partitions (left & right)
+      ctx.beginPath();
+      ctx.moveTo(cx - 22, cy);
+      ctx.lineTo(cx, cy - 11);
+      ctx.lineTo(cx, cy - 26);
+      ctx.lineTo(cx - 22, cy - 15);
+      ctx.closePath();
+      ctx.fillStyle = '#8c5d33';
+      ctx.fill();
+      ctx.strokeStyle = '#4a2e16';
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 11);
+      ctx.lineTo(cx + 22, cy);
+      ctx.lineTo(cx + 22, cy - 15);
+      ctx.lineTo(cx, cy - 26);
+      ctx.closePath();
+      ctx.fillStyle = '#754b27';
+      ctx.fill();
+      ctx.stroke();
+
+      // Metal stall grill bars on top
+      ctx.strokeStyle = '#33363b';
+      ctx.lineWidth = 1.2;
+      for (let i = 1; i <= 3; i++) {
+        const t = i / 4;
+        const bx = cx - 22 + 22 * t;
+        const by = cy - 11 * t;
+        ctx.beginPath();
+        ctx.moveTo(bx, by - 9);
+        ctx.lineTo(bx, by - 15);
+        ctx.stroke();
+      }
+
+      // Corner hay crib + feed bucket
+      ctx.fillStyle = '#d9ae43';
+      ctx.beginPath();
+      ctx.arc(cx - 4, cy - 8, 5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#4479a6';
+      ctx.fillRect(cx + 6, cy - 5, 6, 5);
+      break;
+    }
+
+    case 'hay_bin': {
+      // Stacked golden hay bales
+      const drawBale = (bx: number, by: number) => {
+        ctx.fillStyle = '#dfb54c';
+        ctx.fillRect(bx - 10, by - 8, 20, 10);
+        ctx.fillStyle = '#edd076';
+        ctx.beginPath();
+        ctx.moveTo(bx - 10, by - 8);
+        ctx.lineTo(bx, by - 13);
+        ctx.lineTo(bx + 10, by - 8);
+        ctx.lineTo(bx, by - 3);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#8f6c22';
+        ctx.lineWidth = 1;
+        ctx.strokeRect(bx - 10, by - 8, 20, 10);
+      };
+      drawBale(cx - 4, cy + 1);
+      drawBale(cx + 5, cy + 3);
+      drawBale(cx, cy - 6);
+      break;
+    }
+
+    case 'tack_rack': {
+      // Wooden saddle horse + leather saddle
+      ctx.strokeStyle = '#5c391c';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(cx - 9, cy + 4);
+      ctx.lineTo(cx - 6, cy - 11);
+      ctx.moveTo(cx + 9, cy + 4);
+      ctx.lineTo(cx + 6, cy - 11);
+      ctx.moveTo(cx - 10, cy - 10);
+      ctx.lineTo(cx + 10, cy - 10);
+      ctx.stroke();
+      // Leather saddle draped over top
+      ctx.fillStyle = '#5e2c15';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - 12, 9, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#331609';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      break;
+    }
+
+    case 'wash_bay': {
+      // Drainage grate
+      ctx.fillStyle = '#6a7c87';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 8);
+      ctx.lineTo(cx + 14, cy);
+      ctx.lineTo(cx, cy + 8);
+      ctx.lineTo(cx - 14, cy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#3d4c54';
+      ctx.stroke();
+      // Blue hose post & coil
+      ctx.strokeStyle = '#2d8bd6';
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.arc(cx - 9, cy - 10, 4.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#4c575e';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx - 9, cy - 2);
+      ctx.lineTo(cx - 9, cy - 18);
+      ctx.lineTo(cx + 2, cy - 18);
+      ctx.stroke();
+      break;
+    }
+
+    case 'water_trough': {
+      // Galvanized oval water trough (water turns pale/greenish when low)
+      const lvl = meta?.troughLevel ?? 100;
+      ctx.fillStyle = '#8b99a3';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy, 14, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#a4b2bc';
+      ctx.fillRect(cx - 14, cy - 7, 28, 7);
+      ctx.strokeStyle = '#4b565e';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - 7, 14, 6.5, 0, 0, Math.PI * 2);
+      ctx.fillStyle = lvl < 35 ? '#758f69' : lvl < 65 ? '#5da6ba' : '#4ab5e3';
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+
+    case 'auto_waterer': {
+      // Heated automatic stainless pasture waterer with warm indicator LED
+      ctx.fillStyle = '#53626e';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 1, 11, 5.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#b9c8d4';
+      ctx.fillRect(cx - 10, cy - 11, 20, 12);
+      ctx.strokeStyle = '#3b4954';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(cx - 10, cy - 11, 20, 12);
+      ctx.beginPath();
+      ctx.ellipse(cx, cy - 11, 10, 5, 0, 0, Math.PI * 2);
+      ctx.fillStyle = '#3dc5f2';
+      ctx.fill();
+      ctx.stroke();
+      // Warm heater indicator LED
+      ctx.fillStyle = '#ff7033';
+      ctx.beginPath();
+      ctx.arc(cx + 6, cy - 4, 1.8, 0, Math.PI * 2);
+      ctx.fill();
+      break;
+    }
+
+    case 'maintenance_shed': {
+      // Shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.25)';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 4, 24, 11, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Main wooden shed walls
+      ctx.fillStyle = '#6c7a67';
+      ctx.fillRect(cx - 20, cy - 24, 40, 22);
+      ctx.strokeStyle = '#2d362a';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(cx - 20, cy - 24, 40, 22);
+      // Open tractor garage bay
+      ctx.fillStyle = '#282d26';
+      ctx.fillRect(cx - 13, cy - 17, 22, 15);
+      // Mini green & yellow utility tractor peeking out
+      ctx.fillStyle = '#348c3c';
+      ctx.fillRect(cx - 8, cy - 11, 13, 8);
+      ctx.fillStyle = '#f2c938';
+      ctx.beginPath();
+      ctx.arc(cx - 6, cy - 3, 3.2, 0, Math.PI * 2);
+      ctx.arc(cx + 4, cy - 3, 2.5, 0, Math.PI * 2);
+      ctx.fill();
+      // Pitched slate roof
+      ctx.beginPath();
+      ctx.moveTo(cx - 24, cy - 23);
+      ctx.lineTo(cx, cy - 36);
+      ctx.lineTo(cx + 24, cy - 23);
+      ctx.closePath();
+      ctx.fillStyle = '#475259';
+      ctx.fill();
+      ctx.strokeStyle = '#22282c';
+      ctx.stroke();
+      break;
+    }
+
+    case 'hay_feeder': {
+      // Timber hay rack + pitched mini roof
+      ctx.fillStyle = '#dfb54c';
+      ctx.fillRect(cx - 10, cy - 10, 20, 10);
+      ctx.strokeStyle = '#5c3b1e';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(cx - 11, cy - 11, 22, 11);
+      // Roof
+      ctx.beginPath();
+      ctx.moveTo(cx - 15, cy - 13);
+      ctx.lineTo(cx, cy - 23);
+      ctx.lineTo(cx + 15, cy - 13);
+      ctx.closePath();
+      ctx.fillStyle = '#734529';
+      ctx.fill();
+      ctx.strokeStyle = '#3d2112';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      break;
+    }
+
+    case 'run_in_shed': {
+      // Shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.2)';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 3, 21, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Back & side wooden walls
+      ctx.fillStyle = '#7a4d2a';
+      ctx.fillRect(cx - 18, cy - 20, 36, 18);
+      ctx.strokeStyle = '#3d2411';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(cx - 18, cy - 20, 36, 18);
+      // Dark open interior entrance
+      ctx.fillStyle = '#362316';
+      ctx.fillRect(cx - 12, cy - 16, 24, 14);
+      // Slanted wooden shingle roof
+      ctx.beginPath();
+      ctx.moveTo(cx - 22, cy - 19);
+      ctx.lineTo(cx, cy - 30);
+      ctx.lineTo(cx + 22, cy - 19);
+      ctx.lineTo(cx, cy - 12);
+      ctx.closePath();
+      ctx.fillStyle = '#593b28';
+      ctx.fill();
+      ctx.stroke();
+      break;
+    }
+
+    case 'tree_oak': {
+      // Ground shadow
+      ctx.fillStyle = 'rgba(15, 35, 10, 0.25)';
+      ctx.beginPath();
+      ctx.ellipse(cx + 3, cy + 2, 16, 8, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Trunk
+      ctx.fillStyle = '#634124';
+      ctx.fillRect(cx - 3, cy - 16, 6, 17);
+      // Layered lush crown
+      const puffs: [number, number, number, string][] = [
+        [cx - 8, cy - 22, 11, '#3b7a2c'],
+        [cx + 8, cy - 21, 10, '#336b25'],
+        [cx, cy - 29, 13, '#4c9438'],
+        [cx - 4, cy - 31, 8, '#63ad4b'],
+      ];
+      for (const [px, py, r, col] of puffs) {
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(px, py, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+
+    case 'tree_pine': {
+      ctx.fillStyle = 'rgba(10, 30, 15, 0.25)';
+      ctx.beginPath();
+      ctx.ellipse(cx + 2, cy + 2, 12, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#573920';
+      ctx.fillRect(cx - 2.5, cy - 10, 5, 11);
+      const tiers: [number, number, number, string][] = [
+        [cy - 8, 15, 14, '#245232'],
+        [cy - 18, 12, 13, '#2d663e'],
+        [cy - 28, 9, 13, '#387d4c'],
+      ];
+      for (const [baseY, halfW, h, col] of tiers) {
+        ctx.beginPath();
+        ctx.moveTo(cx - halfW, baseY);
+        ctx.lineTo(cx, baseY - h);
+        ctx.lineTo(cx + halfW, baseY);
+        ctx.closePath();
+        ctx.fillStyle = col;
+        ctx.fill();
+      }
+      break;
+    }
+
+    case 'flowers': {
+      const wilted = (meta?.flowerWater ?? 100) < 40;
+      const dots: [number, number, string][] = [
+        [-8, -2, wilted ? '#a89a5b' : '#f5d742'],
+        [-3, 3, wilted ? '#9c7872' : '#e86892'],
+        [4, -3, wilted ? '#bfb9a8' : '#ffffff'],
+        [9, 1, wilted ? '#85778f' : '#a974e6'],
+        [0, 1, wilted ? '#a89a5b' : '#f5d742'],
+        [-5, -4, wilted ? '#bfb9a8' : '#ffffff'],
+      ];
+      for (const [dx, dy, col] of dots) {
+        ctx.fillStyle = wilted ? '#616e3b' : '#3b7528';
+        ctx.beginPath();
+        ctx.arc(cx + dx, cy + dy + 1, 2.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.arc(cx + dx, cy + dy, 2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+
+    case 'trash_bin': {
+      ctx.fillStyle = 'rgba(0,0,0,0.2)';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 2, 6, 3, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#6b4c2d';
+      ctx.fillRect(cx - 5, cy - 11, 10, 12);
+      ctx.strokeStyle = '#362413';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(cx - 5, cy - 11, 10, 12);
+      ctx.fillStyle = '#3b4a3e';
+      ctx.fillRect(cx - 6, cy - 13, 12, 3);
+      break;
+    }
+
+    case 'dressage_letters': {
+      // Iconic white dressage letter cone/tower with crisp 'A' marker
+      ctx.fillStyle = '#f8f9f5';
+      ctx.strokeStyle = '#5c665f';
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.moveTo(cx - 6, cy + 2);
+      ctx.lineTo(cx - 4, cy - 13);
+      ctx.lineTo(cx + 4, cy - 13);
+      ctx.lineTo(cx + 6, cy + 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#1b1d1c';
+      ctx.font = 'bold 9px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('A', cx, cy - 3);
+      break;
+    }
+
+    case 'jump_crossrail': {
+      // White standards + crossed wooden poles
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#5a635d';
+      ctx.lineWidth = 1;
+      ctx.fillRect(cx - 14, cy - 14, 3, 15);
+      ctx.strokeRect(cx - 14, cy - 14, 3, 15);
+      ctx.fillRect(cx + 11, cy - 14, 3, 15);
+      ctx.strokeRect(cx + 11, cy - 14, 3, 15);
+      ctx.strokeStyle = '#d98434';
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(cx - 12, cy - 12);
+      ctx.lineTo(cx + 12, cy - 2);
+      ctx.moveTo(cx - 12, cy - 2);
+      ctx.lineTo(cx + 12, cy - 12);
+      ctx.stroke();
+      break;
+    }
+
+    case 'jump_vertical': {
+      // Striped red-and-white show vertical jump
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#474f4a';
+      ctx.lineWidth = 1;
+      ctx.fillRect(cx - 15, cy - 18, 3.5, 19);
+      ctx.strokeRect(cx - 15, cy - 18, 3.5, 19);
+      ctx.fillRect(cx + 11.5, cy - 18, 3.5, 19);
+      ctx.strokeRect(cx + 11.5, cy - 18, 3.5, 19);
+      for (const py of [cy - 6, cy - 11, cy - 16]) {
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(cx - 12, py);
+        ctx.lineTo(cx + 12, py);
+        ctx.stroke();
+        ctx.strokeStyle = '#cc332b';
+        ctx.lineWidth = 3;
+        ctx.setLineDash([4, 4]);
+        ctx.beginPath();
+        ctx.moveTo(cx - 12, py);
+        ctx.lineTo(cx + 12, py);
+        ctx.stroke();
+        ctx.setLineDash([]);
+      }
+      break;
+    }
+
+    case 'jump_oxer': {
+      // Wide blue-and-white spread oxer with flower boxes
+      ctx.fillStyle = '#2d6e35';
+      ctx.fillRect(cx - 13, cy - 3, 26, 5);
+      ctx.fillStyle = '#ffffff';
+      ctx.strokeStyle = '#2b3d54';
+      ctx.lineWidth = 1;
+      for (const sx of [-16, -12, 10, 14]) {
+        ctx.fillRect(cx + sx, cy - 19, 3, 19);
+        ctx.strokeRect(cx + sx, cy - 19, 3, 19);
+      }
+      for (const [py, col] of [
+        [cy - 17, '#2a6fdb'],
+        [cy - 12, '#ffffff'],
+        [cy - 8, '#2a6fdb'],
+      ] as [number, string][]) {
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2.8;
+        ctx.beginPath();
+        ctx.moveTo(cx - 14, py);
+        ctx.lineTo(cx + 14, py);
+        ctx.stroke();
+      }
+      break;
+    }
+
+    case 'jump_water_tray': {
+      // Sparkling cyan Liverpool water tray + gold/blue Grand Prix rails
+      ctx.fillStyle = '#3dc5f2';
+      ctx.strokeStyle = '#1b5f80';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 6);
+      ctx.lineTo(cx + 18, cy + 2);
+      ctx.lineTo(cx, cy + 9);
+      ctx.lineTo(cx - 18, cy + 2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(cx - 16, cy - 19, 3.5, 20);
+      ctx.fillRect(cx + 12.5, cy - 19, 3.5, 20);
+      ctx.strokeStyle = '#e8b931';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(cx - 13, cy - 16);
+      ctx.lineTo(cx + 13, cy - 16);
+      ctx.moveTo(cx - 13, cy - 10);
+      ctx.lineTo(cx + 13, cy - 10);
+      ctx.stroke();
+      break;
+    }
+
+    case 'trailhead': {
+      // Wooden mounting block + rustic trailhead signboard
+      ctx.fillStyle = '#8c5e34';
+      ctx.fillRect(cx - 12, cy - 7, 11, 8);
+      ctx.strokeStyle = '#472d14';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(cx - 12, cy - 7, 11, 8);
+      ctx.fillStyle = '#5c3b1e';
+      ctx.fillRect(cx + 5, cy - 22, 3, 23);
+      ctx.fillStyle = '#e8d7b5';
+      ctx.fillRect(cx - 2, cy - 22, 16, 9);
+      ctx.strokeRect(cx - 2, cy - 22, 16, 9);
+      ctx.fillStyle = '#2d5a3b';
+      ctx.fillRect(cx, cy - 19, 12, 2);
+      ctx.fillRect(cx, cy - 16, 8, 1.5);
+      break;
+    }
+
+    case 'xc_start': {
+      // Cross-Country Start/Finish gate flags
+      for (const [fx, col] of [
+        [-12, '#d93838'],
+        [12, '#ffffff'],
+      ] as [number, string][]) {
+        ctx.strokeStyle = '#4a2e16';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cx + fx, cy + 2);
+        ctx.lineTo(cx + fx, cy - 22);
+        ctx.stroke();
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        ctx.moveTo(cx + fx, cy - 22);
+        ctx.lineTo(cx + fx + 9, cy - 18);
+        ctx.lineTo(cx + fx, cy - 14);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#333';
+        ctx.lineWidth = 0.8;
+        ctx.stroke();
+      }
+      break;
+    }
+
+    case 'xc_log': {
+      // Solid timber log jump + red/white XC flags
+      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 3, 16, 6, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#6e4726';
+      ctx.strokeStyle = '#382210';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.roundRect(cx - 14, cy - 9, 28, 10, 4);
+      ctx.fill();
+      ctx.stroke();
+      // Bark rings at right end
+      ctx.fillStyle = '#c9a06c';
+      ctx.beginPath();
+      ctx.ellipse(cx + 12, cy - 4, 3, 4.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Tiny red & white XC flags
+      ctx.fillStyle = '#d93838';
+      ctx.fillRect(cx + 12, cy - 17, 5, 4);
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(cx - 16, cy - 17, 5, 4);
+      break;
+    }
+
+    case 'xc_brush': {
+      // Steeplechase hedge brush box
+      ctx.fillStyle = '#6e4726';
+      ctx.fillRect(cx - 15, cy - 8, 30, 9);
+      ctx.strokeStyle = '#382210';
+      ctx.strokeRect(cx - 15, cy - 8, 30, 9);
+      // Dense evergreen brush top
+      ctx.fillStyle = '#2d6b34';
+      for (let bx = -12; bx <= 12; bx += 6) {
+        ctx.beginPath();
+        ctx.arc(cx + bx, cy - 11, 5.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.fillStyle = '#d93838';
+      ctx.fillRect(cx + 13, cy - 20, 5, 4);
+      break;
+    }
+
+    case 'xc_water_splash': {
+      // Stone-edged water splash jump
+      ctx.fillStyle = '#47b0e0';
+      ctx.strokeStyle = '#75726b';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 1, 18, 9, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Splash timber log across center
+      ctx.fillStyle = '#7a4d2a';
+      ctx.fillRect(cx - 12, cy - 9, 24, 6);
+      ctx.strokeStyle = '#3d2411';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(cx - 12, cy - 9, 24, 6);
+      // Foam crests
+      ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+      ctx.beginPath();
+      ctx.moveTo(cx - 8, cy + 4);
+      ctx.lineTo(cx + 6, cy + 4);
+      ctx.stroke();
+      break;
+    }
+
+    case 'xc_bank': {
+      // Terraced timber & turf drop bank
+      ctx.fillStyle = '#6e4726';
+      ctx.fillRect(cx - 16, cy - 13, 32, 14);
+      ctx.strokeStyle = '#382210';
+      ctx.strokeRect(cx - 16, cy - 13, 32, 14);
+      ctx.fillStyle = '#5fa13b';
+      ctx.beginPath();
+      ctx.moveTo(cx - 17, cy - 13);
+      ctx.lineTo(cx, cy - 20);
+      ctx.lineTo(cx + 17, cy - 13);
+      ctx.lineTo(cx, cy - 8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#d93838';
+      ctx.fillRect(cx + 13, cy - 22, 5, 4);
+      break;
+    }
+
+    case 'grandstand': {
+      // Tiered spectator wooden grandstand with classic green & cream roof!
+      ctx.fillStyle = 'rgba(0,0,0,0.26)';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 5, 25, 11, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // 3 bleacher steps
+      for (let tier = 0; tier < 3; tier++) {
+        ctx.fillStyle = tier % 2 === 0 ? '#9e6b3b' : '#85582e';
+        ctx.fillRect(cx - 21, cy - 6 - tier * 5, 42, 5);
+        ctx.strokeStyle = '#472c14';
+        ctx.lineWidth = 0.9;
+        ctx.strokeRect(cx - 21, cy - 6 - tier * 5, 42, 5);
+      }
+      // Support posts
+      ctx.strokeStyle = '#f5eedb';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx - 20, cy - 15);
+      ctx.lineTo(cx - 20, cy - 29);
+      ctx.moveTo(cx + 20, cy - 15);
+      ctx.lineTo(cx + 20, cy - 29);
+      ctx.stroke();
+      // Striped green-and-cream grandstand awning roof
+      ctx.beginPath();
+      ctx.moveTo(cx - 25, cy - 27);
+      ctx.lineTo(cx, cy - 39);
+      ctx.lineTo(cx + 25, cy - 27);
+      ctx.closePath();
+      ctx.fillStyle = '#265c37';
+      ctx.fill();
+      ctx.strokeStyle = '#f5eedb';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      break;
+    }
+
+    case 'bench': {
+      ctx.fillStyle = '#3b3d40';
+      ctx.fillRect(cx - 9, cy - 4, 2, 7);
+      ctx.fillRect(cx + 7, cy - 4, 2, 7);
+      ctx.fillStyle = '#9e6837';
+      ctx.fillRect(cx - 11, cy - 6, 22, 4);
+      ctx.fillRect(cx - 11, cy - 11, 22, 3.5);
+      ctx.strokeStyle = '#4a2e14';
+      ctx.lineWidth = 0.8;
+      ctx.strokeRect(cx - 11, cy - 6, 22, 4);
+      break;
+    }
+
+    case 'hitching_post': {
+      ctx.strokeStyle = '#5e3c1f';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(cx - 10, cy + 2);
+      ctx.lineTo(cx - 10, cy - 13);
+      ctx.moveTo(cx + 10, cy + 2);
+      ctx.lineTo(cx + 10, cy - 13);
+      ctx.moveTo(cx - 12, cy - 11);
+      ctx.lineTo(cx + 12, cy - 11);
+      ctx.stroke();
+      // Iron tie rings
+      ctx.strokeStyle = '#2a2a2a';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(cx - 4, cy - 8, 2.2, 0, Math.PI * 2);
+      ctx.arc(cx + 4, cy - 8, 2.2, 0, Math.PI * 2);
+      ctx.stroke();
+      break;
+    }
+
+    case 'treat_stand': {
+      // Ground shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 3, 14, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Wooden counter base
+      ctx.fillStyle = '#8c5a2b';
+      ctx.fillRect(cx - 11, cy - 11, 22, 12);
+      ctx.strokeStyle = '#472b11';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(cx - 11, cy - 11, 22, 12);
+      // Basket of carrots & apples on counter
+      ctx.fillStyle = '#f28222';
+      ctx.beginPath();
+      ctx.arc(cx - 4, cy - 12, 3.2, 0, Math.PI * 2);
+      ctx.arc(cx, cy - 13, 3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#d93838';
+      ctx.beginPath();
+      ctx.arc(cx + 5, cy - 12, 3, 0, Math.PI * 2);
+      ctx.fill();
+      // Posts holding awning
+      ctx.strokeStyle = '#5c3919';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx - 10, cy - 11);
+      ctx.lineTo(cx - 10, cy - 23);
+      ctx.moveTo(cx + 10, cy - 11);
+      ctx.lineTo(cx + 10, cy - 23);
+      ctx.stroke();
+      // Striped red & cream awning
+      ctx.fillStyle = '#d9483b';
+      ctx.beginPath();
+      ctx.moveTo(cx - 13, cy - 21);
+      ctx.lineTo(cx, cy - 27);
+      ctx.lineTo(cx + 13, cy - 21);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#fff5e1';
+      ctx.fillRect(cx - 5, cy - 24, 3, 3);
+      ctx.fillRect(cx + 2, cy - 24, 3, 3);
+      ctx.strokeStyle = '#6e1d16';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      break;
+    }
+  }
+
+  ctx.restore();
+}

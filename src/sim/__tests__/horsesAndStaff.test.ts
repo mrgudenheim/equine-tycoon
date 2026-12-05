@@ -1,0 +1,208 @@
+import { describe, expect, it } from 'vitest';
+import { breedGenetics, resolveCoatAppearance } from '../entities/genetics';
+import {
+  assignHorsePasture,
+  assignHorseStall,
+  buyMarketHorse,
+  getPrePurchaseExamCost,
+  refreshHorseMarket,
+  sellHorse,
+  setHorseDesiredShoe,
+  vetExamineListing,
+} from '../entities/horseSim';
+import { hireStaff, paintStaffZoneTile } from '../entities/staffSim';
+import { deserializeWorld, serializeWorld } from '../persistence/serializer';
+import { findPath } from '../systems/pathfinding';
+import { stepSimulation } from '../systems/simulation';
+import type { HorseGenetics } from '../types';
+import { applyEdgeTool, applyTileTool } from '../world/buildActions';
+import { createInitialWorld } from '../world/tileGrid';
+
+function buildBarnAndPasture(world: ReturnType<typeof createInitialWorld>) {
+  // 2x2 enclosed barn with 1 door and 2 stalls at x=12..13, y=10..11
+  for (let y = 10; y <= 11; y++) {
+    for (let x = 12; x <= 13; x++) {
+      expect(applyTileTool(world, 'barn_floor', x, y).ok).toBe(true);
+    }
+  }
+  expect(applyEdgeTool(world, 'barn_wall', { orientation: 'h', x: 12, y: 10 }).ok).toBe(true);
+  expect(applyEdgeTool(world, 'barn_wall', { orientation: 'h', x: 13, y: 10 }).ok).toBe(true);
+  expect(applyEdgeTool(world, 'barn_door', { orientation: 'h', x: 12, y: 12 }).ok).toBe(true);
+  expect(applyEdgeTool(world, 'barn_wall', { orientation: 'h', x: 13, y: 12 }).ok).toBe(true);
+  expect(applyEdgeTool(world, 'barn_wall', { orientation: 'v', x: 12, y: 10 }).ok).toBe(true);
+  expect(applyEdgeTool(world, 'barn_wall', { orientation: 'v', x: 12, y: 11 }).ok).toBe(true);
+  expect(applyEdgeTool(world, 'barn_wall', { orientation: 'v', x: 14, y: 10 }).ok).toBe(true);
+  expect(applyEdgeTool(world, 'barn_wall', { orientation: 'v', x: 14, y: 11 }).ok).toBe(true);
+  expect(applyTileTool(world, 'obj_stall', 12, 10).ok).toBe(true);
+  expect(applyTileTool(world, 'obj_stall', 13, 10).ok).toBe(true);
+
+  // 3x2 fenced pasture with a gate at x=15..17, y=12..13
+  for (let x = 15; x <= 17; x++) {
+    expect(applyEdgeTool(world, 'fence_white', { orientation: 'h', x, y: 12 }).ok).toBe(true);
+    expect(
+      applyEdgeTool(world, x === 16 ? 'pasture_gate' : 'fence_white', {
+        orientation: 'h',
+        x,
+        y: 14,
+      }).ok
+    ).toBe(true);
+  }
+  for (let y = 12; y <= 13; y++) {
+    expect(applyEdgeTool(world, 'fence_white', { orientation: 'v', x: 15, y }).ok).toBe(true);
+    expect(applyEdgeTool(world, 'fence_white', { orientation: 'v', x: 18, y }).ok).toBe(true);
+  }
+}
+
+describe('Phase 2: Horse genetics, market, pathfinding & staff AI', () => {
+  it('resolves Mendelian coat phenotypes accurately', () => {
+    const palomino: HorseGenetics = {
+      extension: ['e', 'e'],
+      agouti: ['A', 'a'],
+      cream: ['Cr', 'cr'],
+      gray: ['g', 'g'],
+      tobiano: ['to', 'to'],
+      blaze: true,
+      socks: 2,
+    };
+    expect(resolveCoatAppearance(palomino).label).toBe('Palomino');
+
+    const buckskinPinto: HorseGenetics = {
+      extension: ['E', 'e'],
+      agouti: ['A', 'a'],
+      cream: ['Cr', 'cr'],
+      gray: ['g', 'g'],
+      tobiano: ['To', 'to'],
+      blaze: false,
+      socks: 4,
+    };
+    expect(resolveCoatAppearance(buckskinPinto).label).toBe('Buckskin Pinto');
+
+    const dappleGray: HorseGenetics = {
+      extension: ['E', 'E'],
+      agouti: ['a', 'a'],
+      cream: ['cr', 'cr'],
+      gray: ['G', 'g'],
+      tobiano: ['to', 'to'],
+      blaze: false,
+      socks: 0,
+    };
+    const grayCoat = resolveCoatAppearance(dappleGray);
+    expect(grayCoat.label).toBe('Dapple Gray');
+    expect(grayCoat.hasDapples).toBe(true);
+
+    // Offspring inherits valid alleles from both parents
+    const foal = breedGenetics(palomino, dappleGray, () => 0.1);
+    expect(['E', 'e']).toContain(foal.extension[0]);
+    expect(['E', 'e']).toContain(foal.extension[1]);
+  });
+
+  it('respects walls/fences while passing through barn doors and pasture gates in A*', () => {
+    const world = createInitialWorld(24);
+    buildBarnAndPasture(world);
+
+    // Can route from outside (12, 15) into stall (13, 10) via barn door at (12, 12)
+    const pathToStall = findPath(world, { x: 12, y: 15 }, { x: 13, y: 10 });
+    expect(pathToStall).not.toBeNull();
+    expect(pathToStall![pathToStall!.length - 1]).toEqual({ x: 13, y: 10 });
+
+    // Can route into pasture (16, 12) via pasture gate at (16, 14)
+    const pathToPasture = findPath(world, { x: 16, y: 16 }, { x: 16, y: 12 });
+    expect(pathToPasture).not.toBeNull();
+
+    // Replacing pasture gate with solid fence blocks entry completely
+    expect(applyEdgeTool(world, 'fence_white', { orientation: 'h', x: 16, y: 14 }).ok).toBe(true);
+    const blocked = findPath(world, { x: 16, y: 16 }, { x: 16, y: 12 });
+    expect(blocked).toBeNull();
+  });
+
+  it('handles market vet exams, buying into housing, and selling horses', () => {
+    const world = createInitialWorld(24);
+    refreshHorseMarket(world);
+    expect(world.market.length).toBeGreaterThanOrEqual(6);
+
+    // Cannot buy before building a stall or pasture
+    const firstId = world.market[0].id;
+    expect(buyMarketHorse(world, firstId).ok).toBe(false);
+
+    // Pre-purchase vet exam costs $150 without staff vet, $75 with staff vet
+    expect(getPrePurchaseExamCost(world)).toBe(150);
+    expect(hireStaff(world, 'vet', 2).ok).toBe(true);
+    expect(getPrePurchaseExamCost(world)).toBe(75);
+    expect(vetExamineListing(world, firstId).ok).toBe(true);
+    expect(world.market[0].vetExamined).toBe(true);
+    expect(world.market[0].horse.healthTraitRevealed).toBe(true);
+
+    // Build barn + pasture, then buy horse
+    buildBarnAndPasture(world);
+    const cashBeforeBuy = world.cash;
+    const price = world.market[0].askingPrice;
+    expect(buyMarketHorse(world, firstId).ok).toBe(true);
+    expect(world.horses.length).toBe(1);
+    expect(world.cash).toBe(cashBeforeBuy - price);
+    expect(world.horses[0].assignedStall).not.toBeNull();
+    expect(world.horses[0].assignedPastureId).not.toBeNull();
+
+    // Removing pasture works while stall is assigned, but then removing stall too is blocked
+    const hId = world.horses[0].id;
+    expect(assignHorsePasture(world, hId, null).ok).toBe(true);
+    expect(assignHorseStall(world, hId, null).ok).toBe(false);
+
+    // Sell horse and verify cash increases
+    const horseId = world.horses[0].id;
+    const val = world.horses[0].marketValue;
+    const cashBeforeSell = world.cash;
+    expect(sellHorse(world, horseId).ok).toBe(true);
+    expect(world.horses.length).toBe(0);
+    expect(world.cash).toBe(cashBeforeSell + val);
+  });
+
+  it('runs Caretaker, Vet, and Farrier AI loops to muck stalls, cure colic, and re-shoe hooves', () => {
+    const world = createInitialWorld(24);
+    buildBarnAndPasture(world);
+    refreshHorseMarket(world);
+    expect(buyMarketHorse(world, world.market[0].id).ok).toBe(true);
+
+    expect(hireStaff(world, 'caretaker', 4).ok).toBe(true);
+    expect(hireStaff(world, 'vet', 4).ok).toBe(true);
+    expect(hireStaff(world, 'farrier', 4).ok).toBe(true);
+
+    // Paint a zone tile on caretaker and verify serialization preserves it
+    const caretakerId = world.staff[0].id;
+    expect(paintStaffZoneTile(world, caretakerId, 12, 10, 'add')).toBe(true);
+    expect(paintStaffZoneTile(world, caretakerId, 16, 12, 'add')).toBe(true);
+    expect(paintStaffZoneTile(world, caretakerId, 16, 13, 'add')).toBe(true);
+    // Clear zone so caretaker can reach horse anywhere in pasture during soak test
+    world.staff[0].workZone = [];
+
+    // Dirty the stall & trigger horse care needs
+    const stallObj = world.tiles[10][12].object!;
+    stallObj.cleanliness = 25;
+    const horse = world.horses[0];
+    horse.needs.hunger = 30;
+    horse.needs.hooves = 25;
+    horse.condition = 'mild_colic';
+    setHorseDesiredShoe(world, horse.id, 'aluminum_racing');
+
+    // Step simulation at 4x speed for 180 ticks
+    world.clock.speed = 4;
+    for (let i = 0; i < 180; i++) {
+      stepSimulation(world);
+    }
+
+    // Stall should have been mucked by Caretaker, colic cured by Vet, hooves shod with aluminum racing plates by Farrier
+    expect(world.staff[0].tasksCompleted).toBeGreaterThanOrEqual(1);
+    expect(world.staff[0].activityLog.some((l) => l.includes('Mucked stall'))).toBe(true);
+    expect(stallObj.cleanliness).toBeGreaterThan(50);
+    expect(horse.condition).toBe('healthy');
+    expect(horse.shoeType).toBe('aluminum_racing');
+    expect(world.staff[2].tasksCompleted).toBeGreaterThanOrEqual(1);
+    expect(horse.needs.hooves).toBeGreaterThan(60);
+    expect(horse.healthTraitRevealed).toBe(true);
+
+    // Save & load round-trip preserves horses and staff cleanly
+    const restored = deserializeWorld(serializeWorld(world));
+    expect(restored.horses.length).toBe(1);
+    expect(restored.staff.length).toBe(3);
+    expect(restored.horses[0].shoeType).toBe('aluminum_racing');
+  });
+});

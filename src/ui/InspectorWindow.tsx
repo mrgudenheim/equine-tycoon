@@ -1,0 +1,1324 @@
+import {
+  BREED_DEFS,
+  DEFAULT_GROUNDSKEEPER_DUTIES,
+  GUEST_ARCHETYPE_DEFS,
+  SHOE_DEFS,
+  STAFF_ROLE_DEFS,
+  TREAT_DEFS,
+} from '../sim/config';
+import { getAllStallTiles, getPastureHorseCount, isStallOccupied } from '../sim/entities/horseSim';
+import {
+  cloneFeedPlan,
+  getVetDietRecommendation,
+  resolveHorseFeedPlan,
+} from '../sim/systems/nutrition';
+import type {
+  ArenaFacility,
+  BarnFacility,
+  CrossCountryCourse,
+  FeedPlan,
+  GroundskeeperDuties,
+  Guest,
+  Horse,
+  PastureFacility,
+  RaceTrackCourse,
+  SelectionTarget,
+  ShoeType,
+  StaffMember,
+  TileCoord,
+  TrailCourse,
+  TreatType,
+  WorldState,
+} from '../sim/types';
+import { getTileAvgHeight, isTileFlat } from '../sim/world/tileGrid';
+import { FeedPlanEditor } from './FeedPlanEditor';
+import { HorsePortrait } from './HorsePortrait';
+
+interface InspectorWindowProps {
+  world: WorldState;
+  selection: SelectionTarget;
+  showOverview: boolean;
+  onSelect: (sel: SelectionTarget) => void;
+  onRenameBarn: (id: string, name: string) => void;
+  onChangeBarnFeedPlan: (id: string, plan: FeedPlan) => void;
+  onQuickRepairBarn: (id: string) => void;
+  onRenamePasture: (id: string, name: string) => void;
+  onTogglePastureTreats: (id: string) => void;
+  onQuickRepairPasture: (id: string) => void;
+  onRenameCourse: (kind: 'arena' | 'trail' | 'xc' | 'track', id: string, name: string) => void;
+  onToggleTestRide: (kind: 'arena' | 'trail' | 'xc' | 'track', id: string) => void;
+  onEditRaceTrack: (trackId: string) => void;
+  onDeleteRaceTrack: (trackId: string) => void;
+  onRenameHorse: (id: string, name: string) => void;
+  onAssignHorseStall: (horseId: string, stall: TileCoord | null) => void;
+  onAssignHorsePasture: (horseId: string, pastureId: string | null) => void;
+  onSetHorseShoe: (horseId: string, shoe: ShoeType) => void;
+  onSetHorseFeedPlan: (horseId: string, plan: FeedPlan | null) => void;
+  onGiveTreat: (horseId: string, treat: TreatType) => void;
+  onSellHorse: (horseId: string) => void;
+  onSetGroundskeeperDuty: (
+    staffId: string,
+    duty: keyof GroundskeeperDuties,
+    enabled: boolean
+  ) => void;
+  onStartZonePaint: (staffId: string) => void;
+  onClearStaffZone: (staffId: string) => void;
+  onFireStaff: (staffId: string) => void;
+  onClose: () => void;
+}
+
+function RatingBar({ label, value }: { label: string; value: number }) {
+  const v = Math.round(value);
+  return (
+    <div className="rating-row">
+      <div className="rating-header">
+        <span>{label}</span>
+        <span>{v}/100</span>
+      </div>
+      <div className="rating-track">
+        <div
+          className={`rating-fill ${v < 50 ? 'warn' : ''}`}
+          style={{ width: `${Math.max(4, Math.min(100, v))}%` }}
+        />
+      </div>
+    </div>
+  );
+}
+
+function CourseRatingBar({ label, value }: { label: string; value: number }) {
+  const pct = Math.max(5, Math.min(100, Math.round(value * 10)));
+  return (
+    <div className="rating-row">
+      <div className="rating-header">
+        <span>{label}</span>
+        <span>{value.toFixed(1)} / 10</span>
+      </div>
+      <div className="rating-track">
+        <div className={`rating-fill ${value < 4.5 ? 'warn' : ''}`} style={{ width: `${pct}%` }} />
+      </div>
+    </div>
+  );
+}
+
+function ArenaInspector({
+  arena,
+  onRename,
+  onToggleTestRide,
+}: {
+  arena: ArenaFacility;
+  onRename: (name: string) => void;
+  onToggleTestRide: () => void;
+}) {
+  return (
+    <>
+      <input
+        className="inspector-name-input"
+        value={arena.name}
+        onChange={(e) => onRename(e.target.value)}
+        aria-label="Arena Name"
+      />
+      <div className="kv-grid">
+        <span className="kv-label">Discipline</span>
+        <span className="kv-value">
+          {arena.kind === 'jumping' ? 'Show Jumping' : 'Dressage'}
+        </span>
+        <span className="kv-label">Size</span>
+        <span className="kv-value">
+          {arena.width}×{arena.height} ({arena.tileCount} tiles)
+        </span>
+        <span className="kv-label">Footing</span>
+        <span className="kv-value">
+          {arena.hasFiberSand ? 'Fiber-Sand' : 'Sand'} ({arena.avgFootingQuality}%)
+        </span>
+        <span className="kv-label">
+          {arena.kind === 'jumping' ? 'Jump Course' : 'Dressage Letters'}
+        </span>
+        <span className="kv-value">
+          {arena.kind === 'jumping'
+            ? `${arena.jumpSequence.length} numbered jumps`
+            : `${arena.letterCount} markers`}
+        </span>
+        <span className="kv-label">Grandstands</span>
+        <span className="kv-value">{arena.linkedGrandstands}</span>
+      </div>
+
+      <CourseRatingBar label={arena.kind === 'jumping' ? 'Difficulty' : 'Accuracy'} value={arena.ratings.difficulty} />
+      <CourseRatingBar label="Flow" value={arena.ratings.flow} />
+      <CourseRatingBar label="Excitement" value={arena.ratings.excitement} />
+      <CourseRatingBar label="Safety" value={arena.ratings.safety} />
+
+      <button
+        className={`rct-btn ${arena.testRideActive ? 'active-accent' : ''}`}
+        style={{ width: '100%', marginTop: 8 }}
+        onClick={onToggleTestRide}
+      >
+        {arena.testRideActive ? '⏹ Stop Test Ride' : '🏇 Start Live Test Ride'}
+      </button>
+
+      {arena.warnings.length > 0 && (
+        <ul className="warning-list">
+          {arena.warnings.map((w, i) => (
+            <li key={i}>⚠ {w}</li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function TrailInspector({
+  trail,
+  onRename,
+  onToggleTestRide,
+}: {
+  trail: TrailCourse;
+  onRename: (name: string) => void;
+  onToggleTestRide: () => void;
+}) {
+  return (
+    <>
+      <input
+        className="inspector-name-input"
+        value={trail.name}
+        onChange={(e) => onRename(e.target.value)}
+        aria-label="Trail Name"
+      />
+      <div className="kv-grid">
+        <span className="kv-label">Route Type</span>
+        <span className="kv-value">{trail.isLoop ? '✓ Scenic Loop' : 'Out & Back'}</span>
+        <span className="kv-label">Length</span>
+        <span className="kv-value">{trail.length} tiles</span>
+        <span className="kv-label">Water Bridges</span>
+        <span className="kv-value">{trail.bridgeCount}</span>
+        <span className="kv-label">Elevation Gain</span>
+        <span className="kv-value">{trail.elevationGain} levels</span>
+      </div>
+
+      <CourseRatingBar label="Scenic Beauty" value={trail.ratings.scenic} />
+      <CourseRatingBar label="Relaxation" value={trail.ratings.relaxation} />
+      <CourseRatingBar label="Length" value={trail.ratings.length} />
+      <CourseRatingBar label="Safety" value={trail.ratings.safety} />
+
+      <button
+        className={`rct-btn ${trail.testRideActive ? 'active-accent' : ''}`}
+        style={{ width: '100%', marginTop: 8 }}
+        disabled={trail.length < 2}
+        onClick={onToggleTestRide}
+      >
+        {trail.testRideActive ? '⏹ Stop Trail Ride' : '🏇 Preview Trail Ride'}
+      </button>
+
+      {trail.warnings.length > 0 && (
+        <ul className="warning-list">
+          {trail.warnings.map((w, i) => (
+            <li key={i}>⚠ {w}</li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function XcInspector({
+  xc,
+  onRename,
+  onToggleTestRide,
+}: {
+  xc: CrossCountryCourse;
+  onRename: (name: string) => void;
+  onToggleTestRide: () => void;
+}) {
+  return (
+    <>
+      <input
+        className="inspector-name-input"
+        value={xc.name}
+        onChange={(e) => onRename(e.target.value)}
+        aria-label="XC Course Name"
+      />
+      <div className="kv-grid">
+        <span className="kv-label">XC Obstacles</span>
+        <span className="kv-value">{xc.obstacles.length} jumps</span>
+        <span className="kv-label">Water Splash</span>
+        <span className="kv-value">{xc.hasWaterSplash ? '✓ Yes' : 'None'}</span>
+        <span className="kv-label">Elevation Gain</span>
+        <span className="kv-value">{xc.elevationGain} levels</span>
+      </div>
+
+      <CourseRatingBar label="Challenge" value={xc.ratings.challenge} />
+      <CourseRatingBar label="Scenic Value" value={xc.ratings.scenic} />
+      <CourseRatingBar label="Stamina Demand" value={xc.ratings.stamina} />
+      <CourseRatingBar label="Safety" value={xc.ratings.safety} />
+
+      <button
+        className={`rct-btn ${xc.testRideActive ? 'active-accent' : ''}`}
+        style={{ width: '100%', marginTop: 8 }}
+        disabled={xc.obstacles.length === 0}
+        onClick={onToggleTestRide}
+      >
+        {xc.testRideActive ? '⏹ Stop XC Run' : '🏇 Preview XC Run'}
+      </button>
+
+      {xc.warnings.length > 0 && (
+        <ul className="warning-list">
+          {xc.warnings.map((w, i) => (
+            <li key={i}>⚠ {w}</li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function RaceTrackInspector({
+  track,
+  onRename,
+  onToggleTestRide,
+  onEditPieces,
+  onDelete,
+}: {
+  track: RaceTrackCourse;
+  onRename: (name: string) => void;
+  onToggleTestRide: () => void;
+  onEditPieces: () => void;
+  onDelete: () => void;
+}) {
+  return (
+    <>
+      <input
+        className="inspector-name-input"
+        value={track.name}
+        onChange={(e) => onRename(e.target.value)}
+        aria-label="Race Track Name"
+      />
+      <div className="kv-grid">
+        <span className="kv-label">Status</span>
+        <span
+          className="kv-value"
+          style={{ color: track.isClosedCircuit ? '#246b34' : '#a6382d' }}
+        >
+          {track.isClosedCircuit ? '✓ Closed Circuit' : 'Incomplete'}
+        </span>
+        <span className="kv-label">Surface</span>
+        <span className="kv-value">
+          {track.footing === 'turf' ? 'Turf' : 'Dirt'} ({track.avgFootingQuality}%)
+        </span>
+        <span className="kv-label">Track Pieces</span>
+        <span className="kv-value">{track.pieces.length}</span>
+        <span className="kv-label">Grandstands</span>
+        <span className="kv-value">{track.linkedGrandstands}</span>
+      </div>
+
+      <CourseRatingBar label="Speed / Thrill" value={track.ratings.thrill} />
+      <CourseRatingBar label="Prestige" value={track.ratings.prestige} />
+      <CourseRatingBar label="Spectator Appeal" value={track.ratings.spectatorAppeal} />
+      <CourseRatingBar label="Safety" value={track.ratings.safety} />
+
+      <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 8 }}>
+        <button className="rct-btn active-accent" onClick={onEditPieces}>
+          🏁 Open Track Piece Builder
+        </button>
+        {track.isClosedCircuit && (
+          <button
+            className={`rct-btn ${track.testRideActive ? 'active-accent' : ''}`}
+            onClick={onToggleTestRide}
+          >
+            {track.testRideActive ? '⏹ Stop Test Gallop' : '🏇 Start Test Gallop'}
+          </button>
+        )}
+        <button className="rct-btn danger" onClick={onDelete}>
+          🗑️ Delete Race Track
+        </button>
+      </div>
+
+      {track.warnings.length > 0 && (
+        <ul className="warning-list">
+          {track.warnings.map((w, i) => (
+            <li key={i}>⚠ {w}</li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function BarnInspector({
+  world,
+  barn,
+  onRename,
+  onChangeFeedPlan,
+  onQuickRepair,
+}: {
+  world: WorldState;
+  barn: BarnFacility;
+  onRename: (name: string) => void;
+  onChangeFeedPlan: (plan: FeedPlan) => void;
+  onQuickRepair: () => void;
+}) {
+  const ready = barn.enclosed && barn.doorCount > 0 && barn.stallCount > 0;
+  return (
+    <>
+      <input
+        className="inspector-name-input"
+        value={barn.name}
+        onChange={(e) => onRename(e.target.value)}
+        aria-label="Barn Name"
+      />
+      <div className="kv-grid">
+        <span className="kv-label">Status</span>
+        <span className="kv-value" style={{ color: ready ? '#246b34' : '#a6382d' }}>
+          {ready ? '✓ Operational' : barn.enclosed ? 'Needs Door/Stalls' : 'Unenclosed'}
+        </span>
+        <span className="kv-label">Floor Area</span>
+        <span className="kv-value">{barn.tiles.length} tiles</span>
+        <span className="kv-label">Horse Stalls</span>
+        <span className="kv-value">{barn.stallCount}</span>
+        <span className="kv-label">Doors / Windows</span>
+        <span className="kv-value">
+          {barn.doorCount} / {barn.windowCount}
+        </span>
+        <span className="kv-label">Amenities</span>
+        <span className="kv-value">
+          {[
+            barn.hasHayBin && 'Hay',
+            barn.hasTackRack && 'Tack',
+            barn.hasWashBay && 'Wash',
+          ]
+            .filter(Boolean)
+            .join(', ') || 'None yet'}
+        </span>
+      </div>
+
+      <RatingBar label="Comfort" value={barn.ratings.comfort} />
+      <RatingBar label="Cleanliness" value={barn.ratings.cleanliness} />
+      <RatingBar label="Prestige" value={barn.ratings.prestige} />
+
+      <button className="rct-btn" style={{ width: '100%', marginTop: 4 }} onClick={onQuickRepair}>
+        🔧 Quick Repair Worn Walls
+      </button>
+
+      <div className="inspector-section-title">🌾 Barn Default Feed Plan</div>
+      <FeedPlanEditor
+        plan={barn.defaultFeedPlan}
+        month={world.clock.month}
+        onChange={onChangeFeedPlan}
+        compact
+      />
+
+      {barn.warnings.length > 0 && (
+        <ul className="warning-list">
+          {barn.warnings.map((w, i) => (
+            <li key={i}>⚠ {w}</li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function PastureInspector({
+  world,
+  pasture,
+  onRename,
+  onToggleTreats,
+  onQuickRepair,
+}: {
+  world: WorldState;
+  pasture: PastureFacility;
+  onRename: (name: string) => void;
+  onToggleTreats: () => void;
+  onQuickRepair: () => void;
+}) {
+  const occupancy = getPastureHorseCount(world, pasture.id);
+  return (
+    <>
+      <input
+        className="inspector-name-input"
+        value={pasture.name}
+        onChange={(e) => onRename(e.target.value)}
+        aria-label="Pasture Name"
+      />
+      <div className="kv-grid">
+        <span className="kv-label">Area</span>
+        <span className="kv-value">{pasture.tileCount} tiles</span>
+        <span className="kv-label">Horses</span>
+        <span className="kv-value">
+          {occupancy} / {pasture.capacity}
+        </span>
+        <span className="kv-label">Gates</span>
+        <span className="kv-value">{pasture.gateCount}</span>
+        <span className="kv-label">Water Sources</span>
+        <span className="kv-value">{pasture.waterTroughCount}</span>
+        <span className="kv-label">Shelters / Feeders</span>
+        <span className="kv-value">
+          {pasture.shelterCount} / {pasture.hayFeederCount}
+        </span>
+        <span className="kv-label">Fence Integrity</span>
+        <span
+          className="kv-value"
+          style={{
+            color:
+              pasture.brokenFenceCount > 0
+                ? '#a6382d'
+                : pasture.avgFenceIntegrity < 65
+                  ? '#b86c1c'
+                  : '#246b34',
+          }}
+        >
+          {pasture.avgFenceIntegrity}%
+          {pasture.brokenFenceCount > 0 ? ` (${pasture.brokenFenceCount} broken!)` : ''}
+        </span>
+        <span className="kv-label">Manure Level</span>
+        <span className="kv-value">{pasture.avgManure}%</span>
+      </div>
+
+      <RatingBar label="Grass Quality" value={pasture.ratings.grassQuality} />
+      <RatingBar label="Space" value={pasture.ratings.space} />
+      <RatingBar label="Safety" value={pasture.ratings.safety} />
+
+      {(pasture.brokenFenceCount > 0 || pasture.avgFenceIntegrity < 85) && (
+        <button
+          className={`rct-btn ${pasture.brokenFenceCount > 0 ? 'danger' : ''}`}
+          style={{ width: '100%', marginTop: 6 }}
+          onClick={onQuickRepair}
+        >
+          🔧 Quick Repair Fences ($15/section)
+        </button>
+      )}
+
+      <div style={{ marginTop: 8 }}>
+        <button
+          className={`rct-btn ${pasture.allowGuestTreats ? 'active-accent' : ''}`}
+          style={{ width: '100%' }}
+          onClick={onToggleTreats}
+          title="Controls whether visiting guests can feed treats over this pasture's fence"
+        >
+          {pasture.allowGuestTreats
+            ? '🥕 Guest Treats Allowed (Click for No-Feeding Sign)'
+            : '🚫 No Guest Feeding Sign Active (Strict Diet)'}
+        </button>
+      </div>
+
+      {pasture.warnings.length > 0 && (
+        <ul className="warning-list">
+          {pasture.warnings.map((w, i) => (
+            <li key={i}>⚠ {w}</li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function HorseInspector({
+  world,
+  horse,
+  onRename,
+  onAssignStall,
+  onAssignPasture,
+  onSetShoe,
+  onSetFeedPlan,
+  onGiveTreat,
+  onSell,
+}: {
+  world: WorldState;
+  horse: Horse;
+  onRename: (name: string) => void;
+  onAssignStall: (stall: TileCoord | null) => void;
+  onAssignPasture: (pastureId: string | null) => void;
+  onSetShoe: (shoe: ShoeType) => void;
+  onSetFeedPlan: (plan: FeedPlan | null) => void;
+  onGiveTreat: (treat: TreatType) => void;
+  onSell: () => void;
+}) {
+  const breed = BREED_DEFS[horse.breed];
+  const allStalls = getAllStallTiles(world);
+  const currentStallVal = horse.assignedStall
+    ? `${horse.assignedStall.x},${horse.assignedStall.y}`
+    : '';
+  const activePlan = resolveHorseFeedPlan(world, horse);
+  const vetTip = getVetDietRecommendation(horse);
+  const tempDiff = horse.effectiveTemperament - horse.stats.temperament;
+
+  return (
+    <>
+      <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8 }}>
+        <HorsePortrait horse={horse} width={68} height={48} />
+        <div style={{ flex: 1 }}>
+          <input
+            className="inspector-name-input"
+            style={{ marginBottom: 3 }}
+            value={horse.name}
+            onChange={(e) => onRename(e.target.value)}
+            aria-label="Horse Name"
+          />
+          <div style={{ fontSize: 11, color: '#5a4e3f' }}>
+            {breed.label} · {horse.ageYears}yr {horse.sex}
+          </div>
+          <div style={{ fontSize: 11, fontWeight: 700 }}>{horse.appearance.label}</div>
+        </div>
+      </div>
+
+      <div className="kv-grid">
+        <span className="kv-label">Condition</span>
+        <span
+          className="kv-value"
+          style={{ color: horse.condition === 'healthy' ? '#246b34' : '#a6382d' }}
+        >
+          {horse.condition.replace(/_/g, ' ')}
+        </span>
+        <span className="kv-label">Health Trait</span>
+        <span className="kv-value">
+          {horse.healthTraitRevealed ? horse.healthTrait.replace(/_/g, ' ') : 'Needs Vet Check'}
+        </span>
+        <span className="kv-label">Temperament</span>
+        <span
+          className="kv-value"
+          style={{ color: tempDiff < -4 ? '#b85a1c' : tempDiff > 4 ? '#246b34' : undefined }}
+        >
+          {horse.effectiveTemperament}
+          {tempDiff < -4 ? ' (Hot!)' : tempDiff > 4 ? ' (Calmed)' : ''}
+        </span>
+        <span className="kv-label">Current Shoes</span>
+        <span className="kv-value">{SHOE_DEFS[horse.shoeType].label}</span>
+        <span className="kv-label">Est. Value</span>
+        <span className="kv-value">${horse.marketValue.toLocaleString()}</span>
+      </div>
+
+      {vetTip && <div className="vet-tip-box">🩺 {vetTip}</div>}
+
+      {horse.pregnancy && (
+        <div className="vet-tip-box" style={{ background: '#f5e1ee', borderColor: '#b36b99', color: '#63264d' }}>
+          🤰 Expecting foal by <strong>{horse.pregnancy.sireName}</strong> ({horse.pregnancy.daysRemaining} days left)
+        </div>
+      )}
+
+      {(horse.sireName || horse.damName) && (
+        <div className="kv-grid" style={{ marginBottom: 6, fontSize: 11 }}>
+          <span className="kv-label">Pedigree</span>
+          <span className="kv-value">
+            {horse.damName ?? '?'} × {horse.sireName ?? '?'}
+          </span>
+        </div>
+      )}
+
+      {horse.ribbons && horse.ribbons.length > 0 && (
+        <div style={{ marginBottom: 8 }}>
+          <div className="inspector-section-title">🏆 Ribbons ({horse.ribbons.length})</div>
+          <div className="pill-row">
+            {horse.ribbons.slice(0, 6).map((r) => (
+              <span key={r.id} className="pill-chip" title={`${r.eventName} (${r.dayStamp})`}>
+                {r.place === 1 ? '🥇' : r.place === 2 ? '🥈' : '🥉'} {r.discipline}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="inspector-section-title">
+        🥕 Hand-Feed Treat (Stock: {world.feedInventory.treats})
+      </div>
+      <div className="treat-row">
+        {(['carrot', 'apple', 'peppermint'] as TreatType[]).map((tt) => {
+          const td = TREAT_DEFS[tt];
+          return (
+            <button
+              key={tt}
+              className="rct-btn"
+              style={{ flex: 1, fontSize: 11, padding: '4px 4px' }}
+              onClick={() => onGiveTreat(tt)}
+              title={`${td.label}: +${td.happinessBoost} Happy, +${td.bondBoost} Bond`}
+            >
+              {td.icon} {tt === 'peppermint' ? 'Mint' : tt[0].toUpperCase() + tt.slice(1)}
+            </button>
+          );
+        })}
+      </div>
+
+      <RatingBar label="Hunger" value={horse.needs.hunger} />
+      <RatingBar label="Thirst" value={horse.needs.thirst} />
+      <RatingBar label="Hooves" value={horse.needs.hooves} />
+      <RatingBar label="Grooming" value={horse.needs.grooming} />
+      <RatingBar label="Energy" value={horse.needs.energy} />
+      <RatingBar label="Health" value={horse.needs.health} />
+      <RatingBar label="Happiness" value={horse.needs.happiness} />
+      <RatingBar label="Bond" value={horse.bond} />
+
+      <div className="inspector-section-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <span>🌾 Diet Plan</span>
+        <button
+          className="rct-btn"
+          style={{ padding: '2px 6px', fontSize: 10 }}
+          onClick={() =>
+            onSetFeedPlan(horse.feedPlanOverride ? null : cloneFeedPlan(activePlan))
+          }
+        >
+          {horse.feedPlanOverride ? 'Use Barn Default' : 'Customize Diet'}
+        </button>
+      </div>
+      {horse.feedPlanOverride ? (
+        <FeedPlanEditor
+          plan={horse.feedPlanOverride}
+          month={world.clock.month}
+          onChange={(next) => onSetFeedPlan(next)}
+          compact
+        />
+      ) : (
+        <div className="kv-grid" style={{ marginBottom: 6, fontSize: 11 }}>
+          <span className="kv-label">Following</span>
+          <span className="kv-value">
+            {horse.assignedStall ? 'Barn Plan' : 'Estate Default'}
+          </span>
+          <span className="kv-label">Active Diet</span>
+          <span className="kv-value">
+            {activePlan.forage === 'alfalfa' ? 'Alfalfa' : 'Grass Hay'}
+            {activePlan.grain !== 'none' ? ` + ${activePlan.grain} grain` : ''}
+            {activePlan.supplements.length > 0 ? ` + ${activePlan.supplements.length} sup.` : ''}
+          </span>
+        </div>
+      )}
+
+      <div className="inspector-field">
+        <label>Assigned Stall</label>
+        <select
+          value={currentStallVal}
+          onChange={(e) => {
+            if (!e.target.value) onAssignStall(null);
+            else {
+              const [xs, ys] = e.target.value.split(',');
+              onAssignStall({ x: Number(xs), y: Number(ys) });
+            }
+          }}
+        >
+          <option value="" disabled={!horse.assignedPastureId}>
+            {horse.assignedPastureId ? 'None (Pasture Only)' : 'None (Assign a pasture first)'}
+          </option>
+          {allStalls.map((s) => {
+            const occupied = isStallOccupied(world, s, horse.id);
+            return (
+              <option key={`${s.x},${s.y}`} value={`${s.x},${s.y}`} disabled={occupied}>
+                Stall ({s.x}, {s.y}) {occupied ? '(Occupied)' : ''}
+              </option>
+            );
+          })}
+        </select>
+      </div>
+
+      <div className="inspector-field">
+        <label>Assigned Pasture</label>
+        <select
+          value={horse.assignedPastureId ?? ''}
+          onChange={(e) => onAssignPasture(e.target.value || null)}
+        >
+          <option value="" disabled={!horse.assignedStall}>
+            {horse.assignedStall ? 'None (Stall Only)' : 'None (Assign a stall first)'}
+          </option>
+          {world.pastures.map((p) => {
+            const count = getPastureHorseCount(world, p.id, horse.id);
+            const full = count >= p.capacity;
+            return (
+              <option key={p.id} value={p.id} disabled={full}>
+                {p.name} ({count}/{p.capacity})
+              </option>
+            );
+          })}
+        </select>
+      </div>
+
+      <div className="inspector-field">
+        <label>Farrier Shoe Request</label>
+        <select
+          value={horse.desiredShoeType}
+          onChange={(e) => onSetShoe(e.target.value as ShoeType)}
+        >
+          {(Object.keys(SHOE_DEFS) as ShoeType[]).map((st) => (
+            <option key={st} value={st}>
+              {SHOE_DEFS[st].label} (${SHOE_DEFS[st].cost})
+            </option>
+          ))}
+        </select>
+      </div>
+
+      <div className="mini-stats" style={{ marginTop: 8 }}>
+        <span>SPD {horse.stats.speed}/{horse.potentials.speed}</span>
+        <span>STA {horse.stats.stamina}/{horse.potentials.stamina}</span>
+        <span>AGI {horse.stats.agility}/{horse.potentials.agility}</span>
+        <span>GRC {horse.stats.grace}/{horse.potentials.grace}</span>
+        <span>TMP {horse.stats.temperament}</span>
+        <span>CNF {horse.stats.conformation}</span>
+      </div>
+
+      {horse.isBoarded ? (
+        <div className="vet-tip-box" style={{ marginTop: 10 }}>
+          🤝 Boarded horse owned by <strong>{horse.ownerName}</strong> (manage contract in 💰 Finance → Boarding).
+        </div>
+      ) : (
+        <button
+          className="rct-btn danger"
+          style={{ width: '100%', marginTop: 10 }}
+          onClick={onSell}
+        >
+          Sell Horse (${horse.marketValue.toLocaleString()})
+        </button>
+      )}
+    </>
+  );
+}
+
+function GuestInspector({ guest }: { guest: Guest }) {
+  const def = GUEST_ARCHETYPE_DEFS[guest.archetype];
+  return (
+    <>
+      <div style={{ fontWeight: 800, fontSize: 14, marginBottom: 2 }}>
+        {def.icon} {guest.name}
+      </div>
+      <div style={{ fontSize: 11, color: '#5a4e3f', marginBottom: 8 }}>{def.label}</div>
+
+      <div className="kv-grid">
+        <span className="kv-label">Current Goal</span>
+        <span className="kv-value">{guest.activityLabel}</span>
+        <span className="kv-label">Cash Left</span>
+        <span className="kv-value">${guest.cash}</span>
+        <span className="kv-label">Spent Here</span>
+        <span className="kv-value">${guest.spent}</span>
+      </div>
+
+      <RatingBar label="Happiness" value={guest.happiness} />
+
+      <div className="inspector-section-title">💬 Guest Thoughts</div>
+      {guest.thoughts.length === 0 ? (
+        <div style={{ fontSize: 11, color: '#6b5e4d' }}>Just arrived — exploring the estate!</div>
+      ) : (
+        <ul className="activity-log">
+          {guest.thoughts.map((th, i) => (
+            <li
+              key={i}
+              style={{
+                color:
+                  th.tone === 'good'
+                    ? '#1f662f'
+                    : th.tone === 'warn'
+                      ? '#9e322a'
+                      : undefined,
+              }}
+            >
+              • "{th.text}"
+            </li>
+          ))}
+        </ul>
+      )}
+    </>
+  );
+}
+
+function StaffInspector({
+  member,
+  onSetDuty,
+  onStartZonePaint,
+  onClearZone,
+  onFire,
+}: {
+  member: StaffMember;
+  onSetDuty: (duty: keyof GroundskeeperDuties, enabled: boolean) => void;
+  onStartZonePaint: () => void;
+  onClearZone: () => void;
+  onFire: () => void;
+}) {
+  const def = STAFF_ROLE_DEFS[member.role];
+  const duties = member.duties ?? DEFAULT_GROUNDSKEEPER_DUTIES;
+  const dutyLabels: { key: keyof GroundskeeperDuties; label: string }[] = [
+    { key: 'mowGrass', label: 'Mow Overgrown Grass' },
+    { key: 'repairFences', label: 'Repair Fences & Walls' },
+    { key: 'harrowAndFooting', label: 'Harrow, Troughs & Footing' },
+    { key: 'pathsAndFlowers', label: 'Water Flowers & Paths' },
+  ];
+
+  return (
+    <>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
+        <span className="zone-swatch" style={{ background: member.zoneColor }} />
+        <div>
+          <div style={{ fontWeight: 800, fontSize: 13 }}>
+            {def.icon} {member.name}
+          </div>
+          <div style={{ fontSize: 11, color: '#5a4e3f' }}>
+            {def.label} · {'★'.repeat(member.skill)} · ${member.monthlyWage}/mo
+          </div>
+        </div>
+      </div>
+
+      <div className="kv-grid">
+        <span className="kv-label">Activity</span>
+        <span className="kv-value">
+          {member.currentTask ? member.currentTask.label : 'Idle'}
+        </span>
+        <span className="kv-label">Tasks Done</span>
+        <span className="kv-value">{member.tasksCompleted}</span>
+        <span className="kv-label">Work Zone</span>
+        <span className="kv-value">
+          {member.workZone.length === 0 ? 'Whole Estate' : `${member.workZone.length} tiles`}
+        </span>
+      </div>
+
+      {member.role === 'groundskeeper' && (
+        <div style={{ marginBottom: 10 }}>
+          <div className="inspector-section-title">Assigned Duties</div>
+          <div className="duty-grid">
+            {dutyLabels.map((d) => (
+              <label key={d.key} className="duty-checkbox">
+                <input
+                  type="checkbox"
+                  checked={duties[d.key]}
+                  onChange={(e) => onSetDuty(d.key, e.target.checked)}
+                />
+                <span>{d.label}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div style={{ display: 'flex', gap: 6, marginBottom: 10 }}>
+        <button className="rct-btn active-accent" style={{ flex: 1 }} onClick={onStartZonePaint}>
+          🗺️ Paint Zone
+        </button>
+        {member.workZone.length > 0 && (
+          <button className="rct-btn" onClick={onClearZone}>
+            Clear
+          </button>
+        )}
+        <button className="rct-btn danger" onClick={onFire}>
+          Fire
+        </button>
+      </div>
+
+      <div style={{ fontWeight: 700, fontSize: 11, marginBottom: 4 }}>Recent Activity</div>
+      <ul className="activity-log">
+        {member.activityLog.map((entry, i) => (
+          <li key={i}>• {entry}</li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+export function InspectorWindow({
+  world,
+  selection,
+  showOverview,
+  onSelect,
+  onRenameBarn,
+  onChangeBarnFeedPlan,
+  onQuickRepairBarn,
+  onRenamePasture,
+  onTogglePastureTreats,
+  onQuickRepairPasture,
+  onRenameCourse,
+  onToggleTestRide,
+  onEditRaceTrack,
+  onDeleteRaceTrack,
+  onRenameHorse,
+  onAssignHorseStall,
+  onAssignHorsePasture,
+  onSetHorseShoe,
+  onSetHorseFeedPlan,
+  onGiveTreat,
+  onSellHorse,
+  onSetGroundskeeperDuty,
+  onStartZonePaint,
+  onClearStaffZone,
+  onFireStaff,
+  onClose,
+}: InspectorWindowProps) {
+  if (!selection && !showOverview) return null;
+
+  let title = 'Estate Facilities Overview';
+  let headerClass = 'slate';
+  let content: React.ReactNode = null;
+
+  if (selection?.kind === 'horse') {
+    const horse = world.horses.find((h) => h.id === selection.id);
+    if (horse) {
+      title = '🐴 Horse Inspector';
+      headerClass = 'barn';
+      content = (
+        <HorseInspector
+          world={world}
+          horse={horse}
+          onRename={(name) => onRenameHorse(horse.id, name)}
+          onAssignStall={(stall) => onAssignHorseStall(horse.id, stall)}
+          onAssignPasture={(pid) => onAssignHorsePasture(horse.id, pid)}
+          onSetShoe={(shoe) => onSetHorseShoe(horse.id, shoe)}
+          onSetFeedPlan={(plan) => onSetHorseFeedPlan(horse.id, plan)}
+          onGiveTreat={(treat) => onGiveTreat(horse.id, treat)}
+          onSell={() => onSellHorse(horse.id)}
+        />
+      );
+    }
+  } else if (selection?.kind === 'staff') {
+    const member = world.staff.find((s) => s.id === selection.id);
+    if (member) {
+      title = '👷 Staff Inspector';
+      headerClass = '';
+      content = (
+        <StaffInspector
+          member={member}
+          onSetDuty={(duty, en) => onSetGroundskeeperDuty(member.id, duty, en)}
+          onStartZonePaint={() => onStartZonePaint(member.id)}
+          onClearZone={() => onClearStaffZone(member.id)}
+          onFire={() => onFireStaff(member.id)}
+        />
+      );
+    }
+  } else if (selection?.kind === 'barn') {
+    const barn = world.barns.find((b) => b.id === selection.id);
+    if (barn) {
+      title = '🏠 Barn Inspector';
+      headerClass = 'barn';
+      content = (
+        <BarnInspector
+          world={world}
+          barn={barn}
+          onRename={(name) => onRenameBarn(barn.id, name)}
+          onChangeFeedPlan={(plan) => onChangeBarnFeedPlan(barn.id, plan)}
+          onQuickRepair={() => onQuickRepairBarn(barn.id)}
+        />
+      );
+    }
+  } else if (selection?.kind === 'pasture') {
+    const pasture = world.pastures.find((p) => p.id === selection.id);
+    if (pasture) {
+      title = '🌾 Pasture Inspector';
+      headerClass = '';
+      content = (
+        <PastureInspector
+          world={world}
+          pasture={pasture}
+          onRename={(name) => onRenamePasture(pasture.id, name)}
+          onToggleTreats={() => onTogglePastureTreats(pasture.id)}
+          onQuickRepair={() => onQuickRepairPasture(pasture.id)}
+        />
+      );
+    }
+  } else if (selection?.kind === 'arena') {
+    const arena = world.arenas?.find((a) => a.id === selection.id);
+    if (arena) {
+      title = arena.kind === 'jumping' ? '🏅 Show Jumping Arena' : '🔤 Dressage Arena';
+      headerClass = 'slate';
+      content = (
+        <ArenaInspector
+          arena={arena}
+          onRename={(n) => onRenameCourse('arena', arena.id, n)}
+          onToggleTestRide={() => onToggleTestRide('arena', arena.id)}
+        />
+      );
+    }
+  } else if (selection?.kind === 'trail') {
+    const trail = world.trails?.find((t) => t.id === selection.id);
+    if (trail) {
+      title = '🌲 Trail Ride Course';
+      headerClass = '';
+      content = (
+        <TrailInspector
+          trail={trail}
+          onRename={(n) => onRenameCourse('trail', trail.id, n)}
+          onToggleTestRide={() => onToggleTestRide('trail', trail.id)}
+        />
+      );
+    }
+  } else if (selection?.kind === 'xc') {
+    const xc = world.xcCourses?.find((c) => c.id === selection.id);
+    if (xc) {
+      title = '🚩 Cross-Country Course';
+      headerClass = 'barn';
+      content = (
+        <XcInspector
+          xc={xc}
+          onRename={(n) => onRenameCourse('xc', xc.id, n)}
+          onToggleTestRide={() => onToggleTestRide('xc', xc.id)}
+        />
+      );
+    }
+  } else if (selection?.kind === 'track') {
+    const track = world.raceTracks?.find((t) => t.id === selection.id);
+    if (track) {
+      title = '🏁 Race Track Inspector';
+      headerClass = 'barn';
+      content = (
+        <RaceTrackInspector
+          track={track}
+          onRename={(n) => onRenameCourse('track', track.id, n)}
+          onToggleTestRide={() => onToggleTestRide('track', track.id)}
+          onEditPieces={() => onEditRaceTrack(track.id)}
+          onDelete={() => onDeleteRaceTrack(track.id)}
+        />
+      );
+    }
+  } else if (selection?.kind === 'guest') {
+    const guest = world.guests?.find((g) => g.id === selection.id);
+    if (guest) {
+      title = '🚶 Equestrian Guest';
+      headerClass = 'slate';
+      content = <GuestInspector guest={guest} />;
+    }
+  } else if (selection?.kind === 'tile') {
+    const tile = world.tiles[selection.y]?.[selection.x];
+    if (tile) {
+      title = `📍 Tile (${tile.x}, ${tile.y})`;
+      headerClass = 'slate';
+      const flat = isTileFlat(world.heights, tile.x, tile.y);
+      const avgElev = getTileAvgHeight(world.heights, tile.x, tile.y);
+      content = (
+        <div className="kv-grid">
+          <span className="kv-label">Surface</span>
+          <span className="kv-value">{tile.surface.replace('_', ' ')}</span>
+          <span className="kv-label">Elevation</span>
+          <span className="kv-value">
+            {avgElev.toFixed(1)} {flat ? '(Flat)' : '(Sloped)'}
+          </span>
+          <span className="kv-label">Object</span>
+          <span className="kv-value">
+            {tile.object ? tile.object.type.replace(/_/g, ' ') : 'Empty'}
+          </span>
+          {tile.surface === 'grass' && (
+            <>
+              <span className="kv-label">Grass Height</span>
+              <span className="kv-value">
+                {Math.round(tile.grassHeight ?? 20)}%
+                {(tile.grassHeight ?? 20) > 65 ? ' (Needs Mowing)' : ''}
+              </span>
+              <span className="kv-label">Turf Health</span>
+              <span className="kv-value">{Math.round(tile.grazingHealth ?? 100)}%</span>
+              <span className="kv-label">Manure</span>
+              <span className="kv-value">{Math.round(tile.manure ?? 0)}%</span>
+            </>
+          )}
+          {(tile.surface === 'sand' || tile.surface === 'dirt') && (
+            <>
+              <span className="kv-label">Footing Quality</span>
+              <span className="kv-value">{Math.round(tile.footingQuality ?? 100)}%</span>
+            </>
+          )}
+          {tile.object?.type === 'stall' && (
+            <>
+              <span className="kv-label">Stall Cleanliness</span>
+              <span className="kv-value">{Math.round(tile.object.cleanliness ?? 100)}%</span>
+            </>
+          )}
+          {tile.object?.type === 'water_trough' && (
+            <>
+              <span className="kv-label">Water Level</span>
+              <span className="kv-value">{Math.round(tile.object.troughLevel ?? 100)}%</span>
+            </>
+          )}
+          {tile.object?.type === 'flowers' && (
+            <>
+              <span className="kv-label">Flower Hydration</span>
+              <span className="kv-value">{Math.round(tile.flowerWater ?? 100)}%</span>
+            </>
+          )}
+        </div>
+      );
+    }
+  }
+
+  if (!content) {
+    content = (
+      <div>
+        <div style={{ fontWeight: 700, marginBottom: 6 }}>
+          🏠 Barns ({world.barns.length})
+        </div>
+        {world.barns.length === 0 ? (
+          <div style={{ color: '#6b5e4d', fontSize: 11, marginBottom: 10 }}>
+            No barns yet. Lay <strong>Barn Foundation</strong> tiles, enclose with{' '}
+            <strong>Barn Walls &amp; a Sliding Door</strong>, and place{' '}
+            <strong>Stalls</strong> inside.
+          </div>
+        ) : (
+          world.barns.map((b) => (
+            <button
+              key={b.id}
+              className="facility-list-item"
+              onClick={() => onSelect({ kind: 'barn', id: b.id })}
+            >
+              <span>
+                <strong>{b.name}</strong> ({b.stallCount} stalls)
+              </span>
+              <span style={{ fontSize: 11, color: b.enclosed ? '#246b34' : '#a6382d' }}>
+                {b.enclosed ? 'Enclosed' : 'Open'}
+              </span>
+            </button>
+          ))
+        )}
+
+        <div style={{ fontWeight: 700, margin: '10px 0 6px' }}>
+          🌾 Pastures ({world.pastures.length})
+        </div>
+        {world.pastures.length === 0 ? (
+          <div style={{ color: '#6b5e4d', fontSize: 11, marginBottom: 10 }}>
+            No fenced pastures yet. Draw a closed loop (4+ tiles) with{' '}
+            <strong>Fences</strong> and a <strong>Pasture Gate</strong>.
+          </div>
+        ) : (
+          world.pastures.map((p) => (
+            <button
+              key={p.id}
+              className="facility-list-item"
+              onClick={() => onSelect({ kind: 'pasture', id: p.id })}
+            >
+              <span>
+                <strong>{p.name}</strong> ({p.tileCount} tiles)
+              </span>
+              <span style={{ fontSize: 11, color: '#246b34' }}>
+                {getPastureHorseCount(world, p.id)}/{p.capacity} horses
+              </span>
+            </button>
+          ))
+        )}
+
+        <div style={{ fontWeight: 700, margin: '10px 0 6px' }}>
+          🏇 Arenas, Trails &amp; Tracks (
+          {(world.arenas?.length ?? 0) +
+            (world.trails?.length ?? 0) +
+            (world.xcCourses?.length ?? 0) +
+            (world.raceTracks?.length ?? 0)}
+          )
+        </div>
+        {(world.arenas?.length ?? 0) +
+          (world.trails?.length ?? 0) +
+          (world.xcCourses?.length ?? 0) +
+          (world.raceTracks?.length ?? 0) ===
+        0 ? (
+          <div style={{ color: '#6b5e4d', fontSize: 11, marginBottom: 10 }}>
+            Open the <strong>🏇 Arenas &amp; Tracks</strong> tab to build Dressage/Jumping
+            Arenas, Bridle Trails, Cross-Country Courses, or a Custom Race Track!
+          </div>
+        ) : (
+          <>
+            {(world.arenas ?? []).map((a) => (
+              <button
+                key={a.id}
+                className="facility-list-item"
+                onClick={() => onSelect({ kind: 'arena', id: a.id })}
+              >
+                <span>
+                  {a.kind === 'jumping' ? '🏅' : '🔤'} <strong>{a.name}</strong>
+                </span>
+                <span style={{ fontSize: 11, color: '#1f4f82' }}>
+                  Exc {a.ratings.excitement.toFixed(1)}
+                </span>
+              </button>
+            ))}
+            {(world.trails ?? []).map((tr) => (
+              <button
+                key={tr.id}
+                className="facility-list-item"
+                onClick={() => onSelect({ kind: 'trail', id: tr.id })}
+              >
+                <span>
+                  🌲 <strong>{tr.name}</strong>
+                </span>
+                <span style={{ fontSize: 11, color: '#246b34' }}>
+                  Scenic {tr.ratings.scenic.toFixed(1)}
+                </span>
+              </button>
+            ))}
+            {(world.xcCourses ?? []).map((xc) => (
+              <button
+                key={xc.id}
+                className="facility-list-item"
+                onClick={() => onSelect({ kind: 'xc', id: xc.id })}
+              >
+                <span>
+                  🚩 <strong>{xc.name}</strong>
+                </span>
+                <span style={{ fontSize: 11, color: '#8c3b16' }}>
+                  Chal {xc.ratings.challenge.toFixed(1)}
+                </span>
+              </button>
+            ))}
+            {(world.raceTracks ?? []).map((rt) => (
+              <button
+                key={rt.id}
+                className="facility-list-item"
+                onClick={() => onSelect({ kind: 'track', id: rt.id })}
+              >
+                <span>
+                  🏁 <strong>{rt.name}</strong>
+                </span>
+                <span style={{ fontSize: 11, color: rt.isClosedCircuit ? '#246b34' : '#a6382d' }}>
+                  {rt.isClosedCircuit ? `Thrill ${rt.ratings.thrill.toFixed(1)}` : 'Building'}
+                </span>
+              </button>
+            ))}
+          </>
+        )}
+
+        <div style={{ fontWeight: 700, margin: '10px 0 6px' }}>
+          🐴 Horses ({world.horses.length})
+        </div>
+        {world.horses.length === 0 ? (
+          <div style={{ color: '#6b5e4d', fontSize: 11, marginBottom: 10 }}>
+            Click <strong>🐴 Horses</strong> in the top bar to buy from the Horse Market!
+          </div>
+        ) : (
+          world.horses.map((h) => (
+            <button
+              key={h.id}
+              className="facility-list-item"
+              onClick={() => onSelect({ kind: 'horse', id: h.id })}
+            >
+              <span>
+                <strong>{h.name}</strong> ({h.appearance.label})
+              </span>
+              <span
+                style={{
+                  fontSize: 11,
+                  color: h.condition === 'healthy' ? '#246b34' : '#a6382d',
+                }}
+              >
+                {h.condition === 'healthy' ? `${Math.round(h.needs.happiness)}%` : '🩹'}
+              </span>
+            </button>
+          ))
+        )}
+
+        <div style={{ fontWeight: 700, margin: '10px 0 6px' }}>
+          👷 Staff ({world.staff.length})
+        </div>
+        {world.staff.length === 0 ? (
+          <div style={{ color: '#6b5e4d', fontSize: 11 }}>
+            Click <strong>👷 Staff</strong> in the top bar to hire Caretakers, Vets &amp; Farriers.
+          </div>
+        ) : (
+          world.staff.map((s) => (
+            <button
+              key={s.id}
+              className="facility-list-item"
+              onClick={() => onSelect({ kind: 'staff', id: s.id })}
+            >
+              <span>
+                {STAFF_ROLE_DEFS[s.role].icon} <strong>{s.name}</strong>
+              </span>
+              <span style={{ fontSize: 11, color: '#5a4e3f' }}>
+                {s.tasksCompleted} done
+              </span>
+            </button>
+          ))
+        )}
+      </div>
+    );
+  }
+
+  return (
+    <aside className="rct-window inspector-dock">
+      <div className={`rct-titlebar ${headerClass}`}>
+        <span>{title}</span>
+        <button className="rct-close-btn" onClick={onClose} aria-label="Close Inspector">
+          ✕
+        </button>
+      </div>
+      <div className="inspector-body">{content}</div>
+    </aside>
+  );
+}

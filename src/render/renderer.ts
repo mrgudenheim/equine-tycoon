@@ -1,0 +1,862 @@
+import { TOOL_DEFS } from '../sim/config';
+import type {
+  ActionResult,
+  BuildTool,
+  EdgeCoord,
+  FloatingEffect,
+  SelectionTarget,
+  TileCoord,
+  WorldState,
+} from '../sim/types';
+import { hasMaintenanceShed } from '../sim/systems/maintenance';
+import {
+  getEdge,
+  getEdgeDurability,
+  getTileCornerHeights,
+  isInBounds,
+} from '../sim/world/tileGrid';
+import type { CameraState } from './camera';
+import {
+  drawEdgeStructure,
+  drawGroundTile,
+  drawIslandSkirt,
+  drawTileObject,
+} from './drawPrimitives';
+import {
+  drawGuestSprite,
+  drawHorseSprite,
+  drawStaffSprite,
+  drawTestRiderSprite,
+  entityPosToIso,
+} from './entitySprites';
+import { getNextTrackCursor } from '../sim/world/raceTrackBuilder';
+import {
+  getEdgeVertices,
+  getEdgeVisualHeight,
+  getTilePolygon,
+  unrotateTile,
+  vertexToIso,
+  type ScreenPoint,
+} from './isoMath';
+
+export interface RenderOptions {
+  showGrid: boolean;
+  cutawayRoofs: boolean;
+  showFacilityOverlay: boolean;
+  showMaintenanceOverlay?: boolean;
+  activeTool: BuildTool;
+  zonePaintStaffId: string | null;
+  activeTrackBuildId?: string | null;
+  hoverTile: TileCoord | null;
+  hoverEdge: EdgeCoord | null;
+  hoverCheck: ActionResult | null;
+  selection: SelectionTarget;
+  floatingEffects?: FloatingEffect[];
+  timeSec: number;
+}
+
+/**
+ * Compute sunlit slope shading value (-22..+22) based on tile corner height differences in rotated view.
+ */
+function computeSlopeShade(
+  heights: number[][],
+  wx: number,
+  wy: number,
+  rotation: 0 | 1 | 2 | 3
+): number {
+  const raw = getTileCornerHeights(heights, wx, wy);
+  // Shift corners into current view orientation (top, right, bottom, left)
+  const top = raw[rotation % 4];
+  const right = raw[(rotation + 1) % 4];
+  const bottom = raw[(rotation + 2) % 4];
+  const left = raw[(rotation + 3) % 4];
+  // Light comes from upper-left: higher top/left = sunlit, higher bottom/right = shaded
+  const diff = (top - bottom) * 9 + (left - right) * 7;
+  return Math.max(-26, Math.min(26, diff));
+}
+
+function getEdgeForRotatedSide(
+  wx: number,
+  wy: number,
+  sideInRotView: 'backLeft' | 'backRight' | 'frontRight' | 'frontLeft',
+  rotation: 0 | 1 | 2 | 3
+): EdgeCoord {
+  // In rot 0:
+  //   backRight = North (h, x, y)
+  //   frontRight = East (v, x+1, y)
+  //   frontLeft = South (h, x, y+1)
+  //   backLeft = West (v, x, y)
+  // Actually let's check rotated vertex coords!
+  // With sx = (rvx - rvy)*32, sy = (rvx + rvy)*16:
+  //   corner (rx, ry) is TOP
+  //   corner (rx+1, ry) is RIGHT  -> edge from TOP to RIGHT is along rvy = ry (back-right)
+  //   corner (rx+1, ry+1) is BOTTOM -> edge from RIGHT to BOTTOM is along rvx = rx+1 (front-right)
+  //   corner (rx, ry+1) is LEFT -> edge from BOTTOM to LEFT is along rvy = ry+1 (front-left)
+  //   edge from LEFT to TOP is along rvx = rx (back-left)
+  const worldSides: EdgeCoord[] = [
+    { orientation: 'h', x: wx, y: wy },         // 0: N (between (x,y)-(x+1,y))
+    { orientation: 'v', x: wx + 1, y: wy },     // 1: E (between (x+1,y)-(x+1,y+1))
+    { orientation: 'h', x: wx, y: wy + 1 },     // 2: S (between (x,y+1)-(x+1,y+1))
+    { orientation: 'v', x: wx, y: wy },         // 3: W (between (x,y)-(x,y+1))
+  ];
+  const baseIdx =
+    sideInRotView === 'backRight'
+      ? 0
+      : sideInRotView === 'frontRight'
+        ? 1
+        : sideInRotView === 'frontLeft'
+          ? 2
+          : 3;
+  // Rotating the camera by `rotation` shifts which world edge occupies each view side
+  return worldSides[(baseIdx + rotation) % 4];
+}
+
+function drawEdgeCoord(
+  ctx: CanvasRenderingContext2D,
+  world: WorldState,
+  edge: EdgeCoord,
+  rotation: 0 | 1 | 2 | 3,
+  alpha = 1,
+  showMaintOverlay = false
+): void {
+  const edgeType = getEdge(world, edge);
+  if (edgeType === 'none') return;
+  const dur = getEdgeDurability(world, edge);
+  const [[vx1, vy1], [vx2, vy2]] = getEdgeVertices(edge);
+  const p1 = vertexToIso(vx1, vy1, world.heights[vy1][vx1], rotation, world.size);
+  const p2 = vertexToIso(vx2, vy2, world.heights[vy2][vx2], rotation, world.size);
+  drawEdgeStructure(ctx, p1, p2, edgeType, alpha, dur);
+
+  if (showMaintOverlay && dur < 58) {
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(p1.sx, p1.sy - 2);
+    ctx.lineTo(p2.sx, p2.sy - 2);
+    ctx.strokeStyle = dur <= 0 ? '#ff2e2e' : '#ffae2b';
+    ctx.lineWidth = dur <= 0 ? 5 : 3.5;
+    ctx.stroke();
+    ctx.restore();
+  }
+}
+
+function fillQuadOverlay(
+  ctx: CanvasRenderingContext2D,
+  quad: [ScreenPoint, ScreenPoint, ScreenPoint, ScreenPoint],
+  fill: string,
+  stroke?: string,
+  lineWidth = 2
+): void {
+  ctx.beginPath();
+  ctx.moveTo(quad[0].sx, quad[0].sy);
+  ctx.lineTo(quad[1].sx, quad[1].sy);
+  ctx.lineTo(quad[2].sx, quad[2].sy);
+  ctx.lineTo(quad[3].sx, quad[3].sy);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+  if (stroke) {
+    ctx.strokeStyle = stroke;
+    ctx.lineWidth = lineWidth;
+    ctx.stroke();
+  }
+}
+
+export function renderWorld(
+  ctx: CanvasRenderingContext2D,
+  viewportW: number,
+  viewportH: number,
+  world: WorldState,
+  cam: CameraState,
+  opts: RenderOptions
+): void {
+  const { size, heights, tiles } = world;
+  const rot = cam.rotation;
+
+  // Sky / backdrop gradient (responds smoothly to live weather!)
+  const bgGrad = ctx.createLinearGradient(0, 0, 0, viewportH);
+  if (world.weather === 'rainy') {
+    bgGrad.addColorStop(0, '#5a7387');
+    bgGrad.addColorStop(0.55, '#768d9e');
+    bgGrad.addColorStop(1, '#4c5e54');
+  } else if (world.weather === 'partly_cloudy') {
+    bgGrad.addColorStop(0, '#6d99b8');
+    bgGrad.addColorStop(0.55, '#96b9cc');
+    bgGrad.addColorStop(1, '#587560');
+  } else {
+    bgGrad.addColorStop(0, '#78a8c8');
+    bgGrad.addColorStop(0.55, '#9ec4d4');
+    bgGrad.addColorStop(1, '#5d7a64');
+  }
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, viewportW, viewportH);
+
+  ctx.save();
+  ctx.translate(viewportW / 2, viewportH / 2);
+  ctx.scale(cam.zoom, cam.zoom);
+  ctx.translate(-cam.x, -cam.y);
+
+  // PASS 1: Ground tiles + island skirts (back-to-front by rotated depth)
+  for (let depth = 0; depth <= (size - 1) * 2; depth++) {
+    const rxStart = Math.max(0, depth - (size - 1));
+    const rxEnd = Math.min(size - 1, depth);
+    for (let rx = rxStart; rx <= rxEnd; rx++) {
+      const ry = depth - rx;
+      const [wx, wy] = unrotateTile(rx, ry, rot, size);
+      const tile = tiles[wy][wx];
+      const quad = getTilePolygon(wx, wy, heights, rot, size);
+      const slopeShade = computeSlopeShade(heights, wx, wy, rot);
+      drawGroundTile(ctx, quad, tile.surface, wx, wy, slopeShade, opts.showGrid, opts.timeSec, {
+        grassHeight: tile.grassHeight,
+        grazingHealth: tile.grazingHealth,
+        manure: tile.manure,
+        footingQuality: tile.footingQuality,
+      });
+
+      // Maintenance Heatmap Overlay highlights overgrown grass, manure, worn turf, dirty stalls & wilted flowers
+      if (opts.showMaintenanceOverlay) {
+        let severity: 'none' | 'warn' | 'crit' = 'none';
+        if (tile.object?.type === 'stall' && (tile.object.cleanliness ?? 100) < 65) {
+          severity = (tile.object.cleanliness ?? 100) < 35 ? 'crit' : 'warn';
+        } else if (tile.object?.type === 'water_trough' && (tile.object.troughLevel ?? 100) < 48) {
+          severity = (tile.object.troughLevel ?? 100) < 20 ? 'crit' : 'warn';
+        } else if (tile.object?.type === 'flowers' && (tile.flowerWater ?? 100) < 48) {
+          severity = 'warn';
+        } else if (
+          tile.surface === 'grass' &&
+          ((tile.manure ?? 0) > 42 || (tile.grazingHealth ?? 100) < 52)
+        ) {
+          severity = (tile.manure ?? 0) > 70 || (tile.grazingHealth ?? 100) < 28 ? 'crit' : 'warn';
+        } else if (tile.surface === 'grass' && (tile.grassHeight ?? 20) > 65) {
+          severity = 'warn';
+        } else if (
+          (tile.surface === 'sand' ||
+            tile.surface === 'fiber_sand' ||
+            tile.surface === 'dirt' ||
+            tile.surface === 'track_dirt' ||
+            tile.surface === 'track_turf') &&
+          (tile.footingQuality ?? 100) < 65
+        ) {
+          severity = 'warn';
+        }
+        if (severity !== 'none') {
+          fillQuadOverlay(
+            ctx,
+            quad,
+            severity === 'crit' ? 'rgba(255, 55, 45, 0.38)' : 'rgba(255, 185, 45, 0.30)',
+            severity === 'crit' ? '#ff3b30' : '#ffb82e',
+            1.4
+          );
+        }
+      }
+
+      // Draw diorama earth skirt on the two front-most edges of the island
+      if (rx === size - 1) {
+        drawIslandSkirt(ctx, quad[1], quad[2], 24, true);
+      }
+      if (ry === size - 1) {
+        drawIslandSkirt(ctx, quad[3], quad[2], 24, false);
+      }
+    }
+  }
+
+  // PASS 1.5: Selection & Facility Region Highlights on Ground
+  if (opts.showFacilityOverlay) {
+    for (const p of world.pastures) {
+      for (const cell of p.tiles) {
+        const quad = getTilePolygon(cell.x, cell.y, heights, rot, size);
+        fillQuadOverlay(ctx, quad, 'rgba(72, 214, 118, 0.22)');
+      }
+    }
+    for (const b of world.barns) {
+      for (const cell of b.tiles) {
+        const quad = getTilePolygon(cell.x, cell.y, heights, rot, size);
+        fillQuadOverlay(
+          ctx,
+          quad,
+          b.enclosed ? 'rgba(245, 185, 66, 0.24)' : 'rgba(235, 110, 66, 0.25)'
+        );
+      }
+    }
+    for (const a of world.arenas ?? []) {
+      for (const cell of a.tiles) {
+        const quad = getTilePolygon(cell.x, cell.y, heights, rot, size);
+        fillQuadOverlay(
+          ctx,
+          quad,
+          a.kind === 'jumping' ? 'rgba(66, 155, 245, 0.18)' : 'rgba(186, 104, 245, 0.18)'
+        );
+      }
+    }
+  }
+
+  if (opts.selection) {
+    if (opts.selection.kind === 'tile') {
+      const { x, y } = opts.selection;
+      if (isInBounds(x, y, size)) {
+        const quad = getTilePolygon(x, y, heights, rot, size);
+        fillQuadOverlay(ctx, quad, 'rgba(255, 240, 120, 0.26)', '#ffe95c', 2.2);
+      }
+    } else if (opts.selection.kind === 'barn') {
+      const selectedId = opts.selection.id;
+      const barn = world.barns.find((b) => b.id === selectedId);
+      if (barn) {
+        for (const cell of barn.tiles) {
+          const quad = getTilePolygon(cell.x, cell.y, heights, rot, size);
+          fillQuadOverlay(ctx, quad, 'rgba(255, 198, 70, 0.28)', '#ffd24d', 1.6);
+        }
+      }
+    } else if (opts.selection.kind === 'pasture') {
+      const selectedId = opts.selection.id;
+      const pasture = world.pastures.find((p) => p.id === selectedId);
+      if (pasture) {
+        for (const cell of pasture.tiles) {
+          const quad = getTilePolygon(cell.x, cell.y, heights, rot, size);
+          fillQuadOverlay(ctx, quad, 'rgba(85, 230, 130, 0.28)', '#62f08d', 1.6);
+        }
+      }
+    } else if (opts.selection.kind === 'arena') {
+      const selectedId = opts.selection.id;
+      const arena = world.arenas?.find((a) => a.id === selectedId);
+      if (arena) {
+        for (const cell of arena.tiles) {
+          const quad = getTilePolygon(cell.x, cell.y, heights, rot, size);
+          fillQuadOverlay(ctx, quad, 'rgba(72, 168, 255, 0.25)', '#57b4ff', 1.6);
+        }
+      }
+    } else if (opts.selection.kind === 'trail') {
+      const selectedId = opts.selection.id;
+      const trail = world.trails?.find((t) => t.id === selectedId);
+      if (trail) {
+        for (const cell of trail.tiles) {
+          const quad = getTilePolygon(cell.x, cell.y, heights, rot, size);
+          fillQuadOverlay(ctx, quad, 'rgba(140, 224, 96, 0.3)', '#78e05c', 1.6);
+        }
+      }
+    } else if (opts.selection.kind === 'track') {
+      const selectedId = opts.selection.id;
+      const track = world.raceTracks?.find((t) => t.id === selectedId);
+      if (track) {
+        for (const p of track.pieces) {
+          for (const cell of p.tiles) {
+            const quad = getTilePolygon(cell.x, cell.y, heights, rot, size);
+            fillQuadOverlay(ctx, quad, 'rgba(255, 200, 72, 0.26)', '#ffc947', 1.8);
+          }
+        }
+      }
+    }
+  }
+
+  // Group test riders & guests by tile for clean depth sorting
+  const ridersByTile = new Map<string, typeof world.testRiders>();
+  for (const r of world.testRiders ?? []) {
+    const tx = Math.max(0, Math.min(size - 1, Math.floor(r.x)));
+    const ty = Math.max(0, Math.min(size - 1, Math.floor(r.y)));
+    const k = `${tx},${ty}`;
+    const arr = ridersByTile.get(k);
+    if (arr) arr.push(r);
+    else ridersByTile.set(k, [r]);
+  }
+  const guestsByTile = new Map<string, typeof world.guests>();
+  for (const g of world.guests ?? []) {
+    const tx = Math.max(0, Math.min(size - 1, Math.floor(g.x)));
+    const ty = Math.max(0, Math.min(size - 1, Math.floor(g.y)));
+    const k = `${tx},${ty}`;
+    const arr = guestsByTile.get(k);
+    if (arr) arr.push(g);
+    else guestsByTile.set(k, [g]);
+  }
+
+  // Staff Work Zone Overlay (when painting a staff zone or inspecting a staff member)
+  const activeZoneStaffId =
+    opts.activeTool === 'zone_paint'
+      ? opts.zonePaintStaffId
+      : opts.selection?.kind === 'staff'
+        ? opts.selection.id
+        : null;
+  if (activeZoneStaffId) {
+    const staffer = world.staff.find((s) => s.id === activeZoneStaffId);
+    if (staffer) {
+      for (const key of staffer.workZone) {
+        const [xs, ys] = key.split(',');
+        const zx = Number(xs);
+        const zy = Number(ys);
+        if (!isInBounds(zx, zy, size)) continue;
+        const quad = getTilePolygon(zx, zy, heights, rot, size);
+        fillQuadOverlay(ctx, quad, `${staffer.zoneColor}44`, staffer.zoneColor, 1.8);
+      }
+    }
+  }
+
+  // Group horses and staff by their current integer tile for clean isometric depth sorting
+  const horsesByTile = new Map<string, typeof world.horses>();
+  for (const h of world.horses) {
+    const tx = Math.max(0, Math.min(size - 1, Math.floor(h.x)));
+    const ty = Math.max(0, Math.min(size - 1, Math.floor(h.y)));
+    const k = `${tx},${ty}`;
+    const arr = horsesByTile.get(k);
+    if (arr) arr.push(h);
+    else horsesByTile.set(k, [h]);
+  }
+  const staffByTile = new Map<string, typeof world.staff>();
+  for (const s of world.staff) {
+    const tx = Math.max(0, Math.min(size - 1, Math.floor(s.x)));
+    const ty = Math.max(0, Math.min(size - 1, Math.floor(s.y)));
+    const k = `${tx},${ty}`;
+    const arr = staffByTile.get(k);
+    if (arr) arr.push(s);
+    else staffByTile.set(k, [s]);
+  }
+
+  // PASS 2: Back border edges -> Tile objects -> Front edges (exact isometric painter's order!)
+  const interiorBarnTools = new Set<BuildTool>([
+    'bulldoze',
+    'obj_stall',
+    'obj_hay_bin',
+    'obj_tack_rack',
+    'obj_wash_bay',
+  ]);
+  const autoCutaway =
+    opts.cutawayRoofs ||
+    Boolean(opts.showMaintenanceOverlay) ||
+    interiorBarnTools.has(opts.activeTool);
+  const estateHasTractor = hasMaintenanceShed(world);
+
+  for (let depth = 0; depth <= (size - 1) * 2; depth++) {
+    const rxStart = Math.max(0, depth - (size - 1));
+    const rxEnd = Math.min(size - 1, depth);
+    for (let rx = rxStart; rx <= rxEnd; rx++) {
+      const ry = depth - rx;
+      const [wx, wy] = unrotateTile(rx, ry, rot, size);
+
+      // Far outer border back edges (drawn once before tile interior)
+      if (ry === 0) {
+        const backRight = getEdgeForRotatedSide(wx, wy, 'backRight', rot);
+        drawEdgeCoord(ctx, world, backRight, rot, 1, Boolean(opts.showMaintenanceOverlay));
+      }
+      if (rx === 0) {
+        const backLeft = getEdgeForRotatedSide(wx, wy, 'backLeft', rot);
+        drawEdgeCoord(ctx, world, backLeft, rot, 1, Boolean(opts.showMaintenanceOverlay));
+      }
+
+      // Tile interior object
+      const tile = tiles[wy][wx];
+      if (tile.object) {
+        const quad = getTilePolygon(wx, wy, heights, rot, size);
+        const cx = (quad[0].sx + quad[2].sx) * 0.5;
+        const cy = (quad[0].sy + quad[2].sy) * 0.5;
+        drawTileObject(ctx, cx, cy, tile.object.type, 1, {
+          troughLevel: tile.object.troughLevel,
+          flowerWater: tile.flowerWater,
+        });
+        // Dirty stall bedding tint when cleanliness drops
+        if (tile.object.type === 'stall' && (tile.object.cleanliness ?? 100) < 65) {
+          const dirtAlpha = Math.min(0.45, ((65 - (tile.object.cleanliness ?? 65)) / 65) * 0.45);
+          ctx.fillStyle = `rgba(72, 48, 22, ${dirtAlpha.toFixed(2)})`;
+          ctx.beginPath();
+          ctx.ellipse(cx, cy + 1, 14, 7, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      // Horses & Staff standing on this tile (occluded cleanly behind front fences/walls!)
+      const cellKey = `${wx},${wy}`;
+      const cellHorses = horsesByTile.get(cellKey);
+      if (cellHorses) {
+        for (const h of cellHorses) {
+          const pt = entityPosToIso(h.x, h.y, world, rot);
+          const isSel = opts.selection?.kind === 'horse' && opts.selection.id === h.id;
+          drawHorseSprite(ctx, pt.sx, pt.sy, h, rot, isSel);
+        }
+      }
+      const cellStaff = staffByTile.get(cellKey);
+      if (cellStaff) {
+        for (const s of cellStaff) {
+          const pt = entityPosToIso(s.x, s.y, world, rot);
+          const isSel = opts.selection?.kind === 'staff' && opts.selection.id === s.id;
+          drawStaffSprite(ctx, pt.sx, pt.sy, s, isSel, estateHasTractor);
+        }
+      }
+      const cellRiders = ridersByTile.get(cellKey);
+      if (cellRiders) {
+        for (const r of cellRiders) {
+          const pt = entityPosToIso(r.x, r.y, world, rot);
+          drawTestRiderSprite(ctx, pt.sx, pt.sy, r, rot);
+        }
+      }
+      const cellGuests = guestsByTile.get(cellKey);
+      if (cellGuests) {
+        for (const g of cellGuests) {
+          const pt = entityPosToIso(g.x, g.y, world, rot);
+          const isSel = opts.selection?.kind === 'guest' && opts.selection.id === g.id;
+          drawGuestSprite(ctx, pt.sx, pt.sy, g, isSel);
+        }
+      }
+
+      // Front edges (owned by this tile, standing in front of this tile's object & behind next tiles!)
+      const frontRight = getEdgeForRotatedSide(wx, wy, 'frontRight', rot);
+      const frontLeft = getEdgeForRotatedSide(wx, wy, 'frontLeft', rot);
+      drawEdgeCoord(ctx, world, frontRight, rot, 1, Boolean(opts.showMaintenanceOverlay));
+      drawEdgeCoord(ctx, world, frontLeft, rot, 1, Boolean(opts.showMaintenanceOverlay));
+    }
+  }
+
+  // PASS 3: Auto-generated Barn Roofs (drawn cleanly over enclosed barns unless Cutaway is active)
+  if (!autoCutaway) {
+    for (const barn of world.barns) {
+      if (!barn.enclosed) continue;
+      // Draw shingled roof tiles lifted by 30px above barn floor in depth order
+      const sorted = [...barn.tiles].sort((a, b) => {
+        const qa = getTilePolygon(a.x, a.y, heights, rot, size);
+        const qb = getTilePolygon(b.x, b.y, heights, rot, size);
+        return qa[0].sy - qb[0].sy;
+      });
+      for (const cell of sorted) {
+        const quad = getTilePolygon(cell.x, cell.y, heights, rot, size);
+        const roofH = 30;
+        ctx.beginPath();
+        ctx.moveTo(quad[0].sx, quad[0].sy - roofH - 3);
+        ctx.lineTo(quad[1].sx, quad[1].sy - roofH - 1);
+        ctx.lineTo(quad[2].sx, quad[2].sy - roofH + 1);
+        ctx.lineTo(quad[3].sx, quad[3].sy - roofH - 1);
+        ctx.closePath();
+        ctx.fillStyle = (cell.x + cell.y) % 2 === 0 ? '#5c4131' : '#533a2c';
+        ctx.fill();
+        ctx.strokeStyle = '#38251a';
+        ctx.lineWidth = 1;
+        ctx.stroke();
+      }
+    }
+  }
+
+  // PASS 4: Live Build Ghost Preview
+  const def = TOOL_DEFS[opts.activeTool];
+  const valid = opts.hoverCheck?.ok ?? true;
+  if (opts.activeTool !== 'inspect') {
+    if ((def.target === 'edge' || (def.target === 'either' && opts.hoverEdge)) && opts.hoverEdge) {
+      const [[vx1, vy1], [vx2, vy2]] = getEdgeVertices(opts.hoverEdge);
+      const p1 = vertexToIso(vx1, vy1, heights[vy1][vx1], rot, size);
+      const p2 = vertexToIso(vx2, vy2, heights[vy2][vx2], rot, size);
+
+      if (def.edge && valid) {
+        drawEdgeStructure(ctx, p1, p2, def.edge, 0.72);
+      } else if (opts.activeTool === 'bulldoze' && valid) {
+        const existing = getEdge(world, opts.hoverEdge);
+        const h = Math.max(12, getEdgeVisualHeight(existing));
+        fillQuadOverlay(
+          ctx,
+          [
+            p1,
+            p2,
+            { sx: p2.sx, sy: p2.sy - h },
+            { sx: p1.sx, sy: p1.sy - h },
+          ],
+          'rgba(255, 77, 77, 0.42)',
+          '#ff5252',
+          2.2
+        );
+      }
+      ctx.beginPath();
+      ctx.moveTo(p1.sx, p1.sy);
+      ctx.lineTo(p2.sx, p2.sy);
+      ctx.strokeStyle =
+        opts.activeTool === 'bulldoze'
+          ? valid
+            ? '#ff5252'
+            : '#ff9e9e'
+          : valid
+            ? '#45f57a'
+            : '#ff4d4d';
+      ctx.lineWidth = 4;
+      ctx.stroke();
+    } else if (opts.hoverTile && isInBounds(opts.hoverTile.x, opts.hoverTile.y, size)) {
+      const { x, y } = opts.hoverTile;
+      const quad = getTilePolygon(x, y, heights, rot, size);
+      const isBulldozeValid = opts.activeTool === 'bulldoze' && valid;
+      fillQuadOverlay(
+        ctx,
+        quad,
+        isBulldozeValid
+          ? 'rgba(255, 110, 70, 0.38)'
+          : valid
+            ? 'rgba(72, 245, 124, 0.32)'
+            : 'rgba(255, 77, 77, 0.36)',
+        isBulldozeValid ? '#ff6a45' : valid ? '#45f57a' : '#ff4d4d',
+        2.4
+      );
+      if (def.object && valid) {
+        const cx = (quad[0].sx + quad[2].sx) * 0.5;
+        const cy = (quad[0].sy + quad[2].sy) * 0.5;
+        drawTileObject(ctx, cx, cy, def.object, 0.7);
+      }
+    }
+  } else if (opts.hoverTile && isInBounds(opts.hoverTile.x, opts.hoverTile.y, size)) {
+    const quad = getTilePolygon(opts.hoverTile.x, opts.hoverTile.y, heights, rot, size);
+    fillQuadOverlay(ctx, quad, 'rgba(255, 255, 255, 0.14)', 'rgba(255,255,255,0.65)', 1.5);
+  }
+
+  // PASS 5: Floating Facility Labels when Facility Overlay is active
+  if (opts.showFacilityOverlay) {
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 11px "Segoe UI", sans-serif';
+    for (const b of world.barns) {
+      if (b.tiles.length === 0) continue;
+      let sx = 0;
+      let sy = 0;
+      for (const c of b.tiles) {
+        const q = getTilePolygon(c.x, c.y, heights, rot, size);
+        sx += (q[0].sx + q[2].sx) * 0.5;
+        sy += (q[0].sy + q[2].sy) * 0.5;
+      }
+      sx /= b.tiles.length;
+      sy = sy / b.tiles.length - 38;
+      drawPillLabel(
+        ctx,
+        sx,
+        sy,
+        `${b.name} (${b.stallCount} stalls${b.enclosed ? '' : ' • Open'})`,
+        b.enclosed ? '#5e2c15' : '#8a3519'
+      );
+    }
+    for (const p of world.pastures) {
+      if (p.tiles.length === 0) continue;
+      let sx = 0;
+      let sy = 0;
+      for (const c of p.tiles) {
+        const q = getTilePolygon(c.x, c.y, heights, rot, size);
+        sx += (q[0].sx + q[2].sx) * 0.5;
+        sy += (q[0].sy + q[2].sy) * 0.5;
+      }
+      sx /= p.tiles.length;
+      sy = sy / p.tiles.length - 16;
+      drawPillLabel(
+        ctx,
+        sx,
+        sy,
+        `${p.name} (Cap: ${p.capacity}${p.allowGuestTreats ? '' : ' · No Treats'})`,
+        '#1f5c30'
+      );
+    }
+    for (const a of world.arenas ?? []) {
+      if (a.tiles.length === 0) continue;
+      let sx = 0;
+      let sy = 0;
+      for (const c of a.tiles) {
+        const q = getTilePolygon(c.x, c.y, heights, rot, size);
+        sx += (q[0].sx + q[2].sx) * 0.5;
+        sy += (q[0].sy + q[2].sy) * 0.5;
+      }
+      sx /= a.tiles.length;
+      sy = sy / a.tiles.length - 18;
+      drawPillLabel(
+        ctx,
+        sx,
+        sy,
+        `${a.name} (Exc ${a.ratings.excitement.toFixed(1)} · Safe ${a.ratings.safety.toFixed(1)})`,
+        a.kind === 'jumping' ? '#1f4f82' : '#5c3178'
+      );
+    }
+    for (const tr of world.trails ?? []) {
+      const q = getTilePolygon(tr.trailhead.x, tr.trailhead.y, heights, rot, size);
+      const sx = (q[0].sx + q[2].sx) * 0.5;
+      const sy = (q[0].sy + q[2].sy) * 0.5 - 28;
+      drawPillLabel(
+        ctx,
+        sx,
+        sy,
+        `${tr.name} (Scenic ${tr.ratings.scenic.toFixed(1)})`,
+        '#3d5c26'
+      );
+    }
+    for (const xc of world.xcCourses ?? []) {
+      const q = getTilePolygon(xc.startBox.x, xc.startBox.y, heights, rot, size);
+      const sx = (q[0].sx + q[2].sx) * 0.5;
+      const sy = (q[0].sy + q[2].sy) * 0.5 - 28;
+      drawPillLabel(
+        ctx,
+        sx,
+        sy,
+        `${xc.name} (${xc.obstacles.length} jumps · Chal ${xc.ratings.challenge.toFixed(1)})`,
+        '#783f1a'
+      );
+    }
+    for (const rt of world.raceTracks ?? []) {
+      if (rt.pieces.length === 0) continue;
+      const p0 = rt.pieces[0];
+      const q = getTilePolygon(p0.x, p0.y, heights, rot, size);
+      const sx = (q[0].sx + q[2].sx) * 0.5;
+      const sy = (q[0].sy + q[2].sy) * 0.5 - 30;
+      drawPillLabel(
+        ctx,
+        sx,
+        sy,
+        `${rt.name} (${rt.isClosedCircuit ? `Thrill ${rt.ratings.thrill.toFixed(1)}` : 'Building...'})`,
+        '#7a2e24'
+      );
+    }
+  }
+
+  // PASS 5.5: Race Track Start/Finish Arches, Live Builder Cursor & Numbered Course Markers
+  for (const rt of world.raceTracks ?? []) {
+    for (const p of rt.pieces) {
+      if (p.type === 'start_gate' || p.type === 'finish_line') {
+        const q = getTilePolygon(p.x, p.y, heights, rot, size);
+        const cx = (q[0].sx + q[2].sx) * 0.5;
+        const cy = (q[0].sy + q[2].sy) * 0.5;
+        ctx.save();
+        ctx.strokeStyle = p.type === 'start_gate' ? '#f5eedb' : '#1c1c1c';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(cx - 14, cy);
+        ctx.lineTo(cx - 14, cy - 22);
+        ctx.lineTo(cx + 14, cy - 22);
+        ctx.lineTo(cx + 14, cy);
+        ctx.stroke();
+        ctx.fillStyle = p.type === 'start_gate' ? '#2c6b3b' : '#ffffff';
+        ctx.fillRect(cx - 14, cy - 25, 28, 7);
+        ctx.fillStyle = p.type === 'start_gate' ? '#fff' : '#111';
+        ctx.font = 'bold 8px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(p.type === 'start_gate' ? 'START' : 'FINISH', cx, cy - 19);
+        ctx.restore();
+      }
+    }
+
+    // Pulsing cursor showing where the next directional Race Track piece snaps!
+    if (opts.activeTrackBuildId === rt.id && !rt.isClosedCircuit) {
+      const cur = getNextTrackCursor(rt);
+      if (isInBounds(cur.x, cur.y, size)) {
+        const quad = getTilePolygon(cur.x, cur.y, heights, rot, size);
+        const pulse = 0.4 + Math.sin(opts.timeSec * 6) * 0.2;
+        fillQuadOverlay(
+          ctx,
+          quad,
+          `rgba(255, 215, 64, ${pulse.toFixed(2)})`,
+          '#ffd740',
+          2.6
+        );
+      }
+    }
+  }
+
+  // Dashed XC route + numbered jump sequence badges when Overlay is ON or Course is selected
+  for (const a of world.arenas ?? []) {
+    if (a.kind !== 'jumping' || a.jumpSequence.length === 0) continue;
+    const showNums = opts.showFacilityOverlay || (opts.selection?.kind === 'arena' && opts.selection.id === a.id);
+    if (!showNums) continue;
+    a.jumpSequence.forEach((c, idx) => {
+      const q = getTilePolygon(c.x, c.y, heights, rot, size);
+      const cx = (q[0].sx + q[2].sx) * 0.5;
+      const cy = (q[0].sy + q[2].sy) * 0.5 - 22;
+      drawNumberBadge(ctx, cx, cy, `${idx + 1}`, '#1f4f82');
+    });
+  }
+  for (const xc of world.xcCourses ?? []) {
+    if (xc.obstacles.length === 0) continue;
+    const showNums = opts.showFacilityOverlay || (opts.selection?.kind === 'xc' && opts.selection.id === xc.id);
+    if (!showNums) continue;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(255, 198, 70, 0.72)';
+    ctx.lineWidth = 2;
+    ctx.setLineDash([5, 4]);
+    ctx.beginPath();
+    xc.route.forEach((c, i) => {
+      const q = getTilePolygon(c.x, c.y, heights, rot, size);
+      const cx = (q[0].sx + q[2].sx) * 0.5;
+      const cy = (q[0].sy + q[2].sy) * 0.5;
+      if (i === 0) ctx.moveTo(cx, cy);
+      else ctx.lineTo(cx, cy);
+    });
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.restore();
+    xc.obstacles.forEach((c, idx) => {
+      const q = getTilePolygon(c.x, c.y, heights, rot, size);
+      const cx = (q[0].sx + q[2].sx) * 0.5;
+      const cy = (q[0].sy + q[2].sy) * 0.5 - 22;
+      drawNumberBadge(ctx, cx, cy, `${idx + 1}`, '#8c3b16');
+    });
+  }
+
+  // PASS 6: Floating Treat / Heart Animations
+  if (opts.floatingEffects && opts.floatingEffects.length > 0) {
+    const nowMs = opts.timeSec * 1000;
+    ctx.textAlign = 'center';
+    ctx.font = 'bold 12px "Segoe UI", sans-serif';
+    for (const fx of opts.floatingEffects) {
+      const age = (nowMs - fx.createdAtMs) / 1800;
+      if (age < 0 || age > 1) continue;
+      const pt = entityPosToIso(fx.x, fx.y, world, rot);
+      const lift = 28 + age * 26;
+      ctx.save();
+      ctx.globalAlpha = Math.max(0, 1 - age * age);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = 'rgba(28, 20, 14, 0.85)';
+      ctx.strokeText(fx.text, pt.sx, pt.sy - lift);
+      ctx.fillStyle = fx.color;
+      ctx.fillText(fx.text, pt.sx, pt.sy - lift);
+      ctx.restore();
+    }
+  }
+
+  ctx.restore();
+
+  // Screen-space subtle Rain Weather Effect
+  if (world.weather === 'rainy') {
+    ctx.save();
+    ctx.strokeStyle = 'rgba(210, 232, 248, 0.32)';
+    ctx.lineWidth = 1.1;
+    const dropCount = 75;
+    for (let i = 0; i < dropCount; i++) {
+      const rx = ((i * 197 + opts.timeSec * 140) % (viewportW + 80)) - 40;
+      const ry = ((i * 131 + opts.timeSec * 520) % (viewportH + 60)) - 30;
+      ctx.beginPath();
+      ctx.moveTo(rx, ry);
+      ctx.lineTo(rx - 5, ry + 14);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+}
+
+function drawNumberBadge(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  num: string,
+  bg: string
+): void {
+  ctx.save();
+  ctx.fillStyle = bg;
+  ctx.strokeStyle = '#fff9eb';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(x, y, 8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 10px sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(num, x, y + 3.5);
+  ctx.restore();
+}
+
+function drawPillLabel(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  text: string,
+  bg: string
+): void {
+  const padX = 7;
+  const w = ctx.measureText(text).width + padX * 2;
+  const h = 19;
+  ctx.fillStyle = bg;
+  ctx.strokeStyle = '#f2e8cf';
+  ctx.lineWidth = 1.2;
+  ctx.beginPath();
+  ctx.roundRect(x - w / 2, y - h / 2, w, h, 4);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#fff9eb';
+  ctx.fillText(text, x, y + 4);
+}

@@ -2,6 +2,8 @@
 
 **Equine Tycoon** is a browser-based isometric equestrian center builder and management simulation built with TypeScript, HTML5 Canvas 2D, React 19, and procedural Web Audio. Design custom barns, pastures, arenas, woodland bridle trails, cross-country courses, and directional race tracks—then buy, breed, feed, train, and race horses while managing staff, groundskeeping, boarders, and visitors.
 
+![Equine Tycoon gameplay screenshot](docs/screenshot.png)
+
 ---
 
 ## Features

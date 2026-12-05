@@ -103,3 +103,10 @@ While running `npm run dev` (or from a deployed build), open `/trailer.html` (e.
     ├── trailer/                 # Showcase estate, procedural soundtrack & trailer director
     └── ui/                      # HUD, BuildToolbar, Inspector, Track Builder, Modals & CSS theme
 ```
+
+---
+
+## License
+
+Licensed under the [MIT-0 (MIT No Attribution)](LICENSE) license.
+

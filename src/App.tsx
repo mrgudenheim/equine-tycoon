@@ -95,6 +95,7 @@ import {
 } from './sim/world/raceTrackBuilder';
 import { createInitialWorld as _unusedInit } from './sim/world/tileGrid';
 import { findTrailAtTile, findXcAtTile } from './sim/world/trailAndXcBuilder';
+import { createShowcaseEstate } from './trailer/showcaseWorld';
 import { BuildToolbar } from './ui/BuildToolbar';
 import { EventsModal } from './ui/EventsModal';
 import { FeedRoomModal } from './ui/FeedRoomModal';
@@ -113,8 +114,18 @@ function createFreshEstate(scenario: ScenarioId = 'riding_school'): WorldState {
   return createScenarioWorld(scenario);
 }
 
+function createInitialAppWorld(): WorldState {
+  if (typeof window !== 'undefined') {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('showcase') === '1') {
+      return createShowcaseEstate().world;
+    }
+  }
+  return createFreshEstate();
+}
+
 export function App() {
-  const worldRef = useRef<WorldState>(createFreshEstate());
+  const worldRef = useRef<WorldState>(createInitialAppWorld());
   const camRef = useRef<CameraState>(createInitialCamera(worldRef.current.size));
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
 

@@ -10,7 +10,13 @@ import {
   setHorseDesiredShoe,
   vetExamineListing,
 } from '../entities/horseSim';
-import { hireStaff, paintStaffZoneTile } from '../entities/staffSim';
+import {
+  awardStaffSkillXp,
+  getStaffSkillProgress,
+  hireStaff,
+  paintStaffZoneTile,
+  STAFF_XP_PER_LEVEL,
+} from '../entities/staffSim';
 import { deserializeWorld, serializeWorld } from '../persistence/serializer';
 import { findPath } from '../systems/pathfinding';
 import { stepSimulation } from '../systems/simulation';
@@ -252,5 +258,37 @@ describe('Phase 2: Horse genetics, market, pathfinding & staff AI', () => {
     expect(observedLeadRope).toBe(true);
     expect(arrivedInPasture).toBe(true);
     expect(caretaker.activityLog.some((l) => l.includes('Led'))).toBe(true);
+  });
+
+  it('levels staff skill up on the job with a modest 10% loyalty raise and caps at 5 stars', () => {
+    const world = createInitialWorld(24);
+    expect(hireStaff(world, 'caretaker', 1).ok).toBe(true);
+    const worker = world.staff[0];
+    const startWage = worker.monthlyWage;
+    expect(worker.skill).toBe(1);
+    expect(getStaffSkillProgress(worker)).toEqual({
+      current: 0,
+      needed: STAFF_XP_PER_LEVEL[1],
+      isMax: false,
+    });
+
+    // Complete 15 tasks -> promotes from ★1 to ★2 with +10% loyalty raise
+    let promoted = false;
+    for (let i = 0; i < STAFF_XP_PER_LEVEL[1]; i++) {
+      if (awardStaffSkillXp(world, worker, 1)) promoted = true;
+    }
+    expect(promoted).toBe(true);
+    expect(worker.skill).toBe(2);
+    expect(worker.monthlyWage).toBe(Math.round(startWage * 1.1));
+    expect(worker.skillXp).toBe(0);
+
+    // Promote all the way to ★5 and verify max cap
+    awardStaffSkillXp(world, worker, STAFF_XP_PER_LEVEL[2]);
+    awardStaffSkillXp(world, worker, STAFF_XP_PER_LEVEL[3]);
+    awardStaffSkillXp(world, worker, STAFF_XP_PER_LEVEL[4]);
+    expect(worker.skill).toBe(5);
+    expect(getStaffSkillProgress(worker).isMax).toBe(true);
+    expect(awardStaffSkillXp(world, worker, 10)).toBe(false);
+    expect(worker.skill).toBe(5);
   });
 });

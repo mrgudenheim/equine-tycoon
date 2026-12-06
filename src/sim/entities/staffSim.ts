@@ -158,6 +158,57 @@ function isTileInZone(member: StaffMember, tile: TileCoord): boolean {
   return member.workZone.includes(`${tile.x},${tile.y}`);
 }
 
+export const STAFF_XP_PER_LEVEL: Record<number, number> = {
+  1: 15,
+  2: 25,
+  3: 40,
+  4: 60,
+};
+
+export function getStaffSkillProgress(member: StaffMember): {
+  current: number;
+  needed: number;
+  isMax: boolean;
+} {
+  if (member.skill >= 5) {
+    return { current: 0, needed: 0, isMax: true };
+  }
+  const needed = STAFF_XP_PER_LEVEL[member.skill] ?? 60;
+  return {
+    current: member.skillXp ?? 0,
+    needed,
+    isMax: false,
+  };
+}
+
+/**
+ * Grant on-the-job skill XP after completing a real task and promote up to ★5
+ * with a modest 10% loyalty raise (cheaper than hiring a brand-new higher tier!).
+ */
+export function awardStaffSkillXp(world: WorldState, member: StaffMember, xp = 1): boolean {
+  if (member.skill >= 5) return false;
+  member.skillXp = (member.skillXp ?? 0) + xp;
+  const needed = STAFF_XP_PER_LEVEL[member.skill] ?? 60;
+  if (member.skillXp >= needed) {
+    member.skillXp -= needed;
+    member.skill = Math.min(5, member.skill + 1);
+    member.monthlyWage = Math.round(member.monthlyWage * 1.1);
+    const def = STAFF_ROLE_DEFS[member.role];
+    logStaffActivity(
+      member,
+      `Promoted to ★${member.skill} Skill! (Loyalty wage: $${member.monthlyWage}/mo)`
+    );
+    pushNews(
+      world,
+      `⭐ ${member.name} (${def.label}) leveled up to ★${member.skill} Skill!`,
+      'good'
+    );
+    recomputeEstateRating(world);
+    return true;
+  }
+  return false;
+}
+
 function logStaffActivity(member: StaffMember, entry: string): void {
   member.activityLog.unshift(entry);
   if (member.activityLog.length > 10) {
@@ -680,6 +731,7 @@ function pickNextTask(world: WorldState, member: StaffMember): StaffTask | null 
 }
 
 function completeTask(world: WorldState, member: StaffMember, task: StaffTask): void {
+  const beforeTasks = member.tasksCompleted;
   const horse = task.targetHorseId
     ? world.horses.find((h) => h.id === task.targetHorseId)
     : undefined;
@@ -954,6 +1006,10 @@ function completeTask(world: WorldState, member: StaffMember, task: StaffTask): 
     }
     case 'patrol':
       break;
+  }
+
+  if (member.tasksCompleted > beforeTasks) {
+    awardStaffSkillXp(world, member, 1);
   }
 }
 

@@ -7,6 +7,7 @@ import {
   TREAT_DEFS,
 } from '../sim/config';
 import { getAllStallTiles, getPastureHorseCount, isStallOccupied } from '../sim/entities/horseSim';
+import { getStaffSkillProgress } from '../sim/entities/staffSim';
 import {
   cloneFeedPlan,
   getVetDietRecommendation,
@@ -874,6 +875,7 @@ function StaffInspector({
   onFire: () => void;
 }) {
   const def = STAFF_ROLE_DEFS[member.role];
+  const skillProg = getStaffSkillProgress(member);
   const duties = member.duties ?? DEFAULT_GROUNDSKEEPER_DUTIES;
   const dutyLabels: { key: keyof GroundskeeperDuties; label: string }[] = [
     { key: 'mowGrass', label: 'Mow Overgrown Grass' },
@@ -910,6 +912,12 @@ function StaffInspector({
         </span>
         <span className="kv-label">Tasks Done</span>
         <span className="kv-value">{member.tasksCompleted}</span>
+        <span className="kv-label">Skill Progress</span>
+        <span className="kv-value">
+          {skillProg.isMax
+            ? '★★★★★ Max Skill'
+            : `${skillProg.current} / ${skillProg.needed} tasks → ★${member.skill + 1}`}
+        </span>
         <span className="kv-label">Work Zone</span>
         <span className="kv-value">
           {member.workZone.length === 0 ? 'Whole Estate' : `${member.workZone.length} tiles`}

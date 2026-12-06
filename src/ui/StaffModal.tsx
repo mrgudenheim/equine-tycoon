@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { DEFAULT_GROUNDSKEEPER_DUTIES, STAFF_ROLE_DEFS } from '../sim/config';
+import { getStaffSkillProgress } from '../sim/entities/staffSim';
 import { hasMaintenanceShed } from '../sim/systems/maintenance';
 import type { GroundskeeperDuties, StaffRole, WorldState } from '../sim/types';
 
@@ -105,7 +106,7 @@ export function StaffModal({
                 <strong>+{trainerStatGain}</strong> stats/schooling &amp;{' '}
                 <strong>+{trainerHappyBonus}</strong> student happiness.{' '}
                 <span style={{ color: '#6b5a3e' }}>
-                  (Higher skill tiers raise upfront hire fee &amp; monthly wages.)
+                  (Staff also level up on the job to ★5 with a modest 10% loyalty raise!)
                 </span>
               </div>
             );
@@ -174,6 +175,12 @@ export function StaffModal({
                       </div>
                       <span style={{ fontSize: 11, color: '#5a4e3f' }}>
                         Tasks: <strong>{s.tasksCompleted}</strong>
+                        {(() => {
+                          const prog = getStaffSkillProgress(s);
+                          return prog.isMax
+                            ? ' · ★5 Max'
+                            : ` · ★${s.skill + 1}: ${prog.current}/${prog.needed}`;
+                        })()}
                       </span>
                     </div>
 

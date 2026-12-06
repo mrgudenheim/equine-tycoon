@@ -556,6 +556,8 @@ export interface StaffMember {
   path: TileCoord[];
   currentTask: StaffTask | null;
   tasksCompleted: number;
+  /** Completed tasks accumulated toward the next skill star */
+  skillXp?: number;
   /** Tile keys "x,y" restricting this staff member's zone; empty = whole estate */
   workZone: string[];
   zoneColor: string;

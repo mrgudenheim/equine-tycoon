@@ -135,6 +135,10 @@ export function stepMaintenance(world: WorldState, stepFactor: number): void {
         tile.object.troughLevel = clamp100(
           (tile.object.troughLevel ?? 100) - 0.055 * drinkingMult * snowChillMult * stepFactor
         );
+      } else if (tile.object?.type === 'tack_rack') {
+        // Daily leather dust & routine tack use wears condition slowly when horses are stabled
+        const useRate = world.horses.length > 0 ? 0.032 : 0.008;
+        tile.object.tackCondition = clamp100((tile.object.tackCondition ?? 100) - useRate * stepFactor);
       } else if (tile.object?.type === 'flowers') {
         const heatMult = season === 'Summer' ? 1.5 : season === 'Winter' ? 0.4 : 1.0;
         tile.flowerWater = clamp100((tile.flowerWater ?? 100) - 0.045 * heatMult * stepFactor);

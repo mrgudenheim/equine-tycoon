@@ -422,6 +422,7 @@ export function applyTileTool(
       facing,
       cleanliness: def.object === 'stall' ? 100 : undefined,
       troughLevel: def.object === 'water_trough' ? 100 : undefined,
+      tackCondition: def.object === 'tack_rack' ? 100 : undefined,
     };
     if (def.object === 'flowers') tile.flowerWater = 100;
     if (def.object === 'trailhead' && tile.surface !== 'wood_bridge') {

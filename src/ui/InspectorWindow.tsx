@@ -395,6 +395,23 @@ function BarnInspector({
       <RatingBar label="Comfort" value={barn.ratings.comfort} />
       <RatingBar label="Cleanliness" value={barn.ratings.cleanliness} />
       <RatingBar label="Prestige" value={barn.ratings.prestige} />
+      {barn.hasTackRack && (
+        <>
+          <RatingBar label="🪑 Tack Care" value={barn.tackCondition ?? 100} />
+          <div
+            style={{
+              fontSize: 11,
+              marginBottom: 6,
+              color: (barn.tackCondition ?? 100) >= 50 ? '#246b34' : '#a6382d',
+              fontWeight: 600,
+            }}
+          >
+            {(barn.tackCondition ?? 100) >= 50
+              ? '✓ Clean tack: +20% training speed · +$8 lesson value · +2% comp. score'
+              : '⚠ Dirty tack (<50%): bonuses paused until a Caretaker cleans & oils it'}
+          </div>
+        </>
+      )}
 
       <button className="rct-btn" style={{ width: '100%', marginTop: 4 }} onClick={onQuickRepair}>
         🔧 Quick Repair Worn Walls

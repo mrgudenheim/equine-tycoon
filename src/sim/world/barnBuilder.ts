@@ -1,5 +1,5 @@
 import { DEFAULT_FEED_PLAN } from '../config';
-import type { BarnFacility, TileCoord, WorldState } from '../types';
+import type { BarnFacility, Horse, TileCoord, WorldState } from '../types';
 import { getEdge, getTileEdges, isBarnEdge, isInBounds } from './tileGrid';
 
 const DIRS: [number, number, number][] = [
@@ -58,6 +58,8 @@ export function recomputeBarns(world: WorldState): BarnFacility[] {
       let cleanlinessSum = 0;
       let hasHayBin = false;
       let hasTackRack = false;
+      let tackRackCount = 0;
+      let tackConditionSum = 0;
       let hasWashBay = false;
       const countedEdges = new Set<string>();
 
@@ -71,6 +73,8 @@ export function recomputeBarns(world: WorldState): BarnFacility[] {
             hasHayBin = true;
           } else if (tile.object.type === 'tack_rack') {
             hasTackRack = true;
+            tackRackCount++;
+            tackConditionSum += tile.object.tackCondition ?? 100;
           } else if (tile.object.type === 'wash_bay') {
             hasWashBay = true;
           }
@@ -111,6 +115,14 @@ export function recomputeBarns(world: WorldState): BarnFacility[] {
         warnings.push('Add a Hay & Feed Bin to raise comfort.');
       }
 
+      const tackCondition =
+        tackRackCount > 0 ? Math.round(tackConditionSum / tackRackCount) : 100;
+      if (hasTackRack && tackCondition < 50) {
+        warnings.push(
+          'Tack & saddles need cleaning/oiling — Caretakers will polish tack to restore training, lesson & competition bonuses.'
+        );
+      }
+
       const comfort = Math.min(
         100,
         35 +
@@ -120,13 +132,16 @@ export function recomputeBarns(world: WorldState): BarnFacility[] {
           (hasWashBay ? 10 : 0)
       );
       const cleanliness = stallCount > 0 ? Math.round(cleanlinessSum / stallCount) : 100;
+      const tackPrestige = hasTackRack
+        ? Math.round(14 * Math.max(0.25, tackCondition / 100))
+        : 0;
       const prestige = Math.min(
         100,
         20 +
           (enclosed ? 20 : 0) +
           (doorCount > 0 ? 10 : 0) +
           Math.min(16, windowCount * 4) +
-          (hasTackRack ? 14 : 0) +
+          tackPrestige +
           (hasWashBay ? 14 : 0) +
           Math.min(10, stallCount * 2)
       );
@@ -157,6 +172,7 @@ export function recomputeBarns(world: WorldState): BarnFacility[] {
         windowCount,
         hasHayBin,
         hasTackRack,
+        tackCondition: hasTackRack ? tackCondition : undefined,
         hasWashBay,
         ratings: { comfort, cleanliness, prestige },
         defaultFeedPlan: matchedPrev?.defaultFeedPlan
@@ -184,4 +200,52 @@ export function findBarnAtTile(world: WorldState, x: number, y: number): BarnFac
     if (barn.tiles.some((t) => t.x === x && t.y === y)) return barn;
   }
   return null;
+}
+
+/** True if the horse's stabled barn has a clean, maintained Tack & Saddle Rack (>= 50%). */
+export function hasCleanTackForHorse(world: WorldState, horse: Horse | undefined): boolean {
+  if (!horse?.assignedStall) return false;
+  const barn = findBarnAtTile(world, horse.assignedStall.x, horse.assignedStall.y);
+  if (!barn || !barn.hasTackRack) return false;
+  return (barn.tackCondition ?? 100) >= 50;
+}
+
+/** True if any operational barn on the estate currently has a clean Tack & Saddle Rack (>= 50%). */
+export function hasCleanEstateTack(world: WorldState): boolean {
+  return world.barns.some((b) => b.hasTackRack && (b.tackCondition ?? 100) >= 50);
+}
+
+/** True if the estate has at least one Tack Rack, and all of them are currently dirty (< 50%). */
+export function hasOnlyDirtyEstateTack(world: WorldState): boolean {
+  const tackBarns = world.barns.filter((b) => b.hasTackRack);
+  return tackBarns.length > 0 && tackBarns.every((b) => (b.tackCondition ?? 100) < 50);
+}
+
+/** Wear down tack condition across a specific barn (or the best clean tack barn on the estate). */
+export function wearBarnTack(
+  world: WorldState,
+  barn: BarnFacility | null,
+  amount: number
+): void {
+  const target =
+    barn && barn.hasTackRack
+      ? barn
+      : world.barns.find((b) => b.hasTackRack && (b.tackCondition ?? 100) >= 50) ??
+        world.barns.find((b) => b.hasTackRack) ??
+        null;
+  if (!target) return;
+
+  let count = 0;
+  let sum = 0;
+  for (const cell of target.tiles) {
+    const obj = world.tiles[cell.y]?.[cell.x]?.object;
+    if (obj?.type === 'tack_rack') {
+      obj.tackCondition = Math.max(0, Math.min(100, (obj.tackCondition ?? 100) - amount));
+      count++;
+      sum += obj.tackCondition;
+    }
+  }
+  if (count > 0) {
+    target.tackCondition = Math.round(sum / count);
+  }
 }

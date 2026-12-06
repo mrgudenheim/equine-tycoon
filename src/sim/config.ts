@@ -287,7 +287,8 @@ export const TOOL_DEFS: Record<BuildTool, ToolDefinition> = {
     category: 'barn',
     cost: 120,
     target: 'tile',
-    description: 'Organizes saddles and bridles — increases barn prestige.',
+    description:
+      'Saddles & bridles (+14 Barn Prestige, +20% Trainer schooling/lesson speed, +$8 lesson value & +2% competition score while clean — Caretakers oil & clean tack).',
     icon: '🪑',
     object: 'tack_rack',
   },

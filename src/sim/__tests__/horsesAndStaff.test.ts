@@ -18,9 +18,16 @@ import {
   STAFF_XP_PER_LEVEL,
 } from '../entities/staffSim';
 import { deserializeWorld, serializeWorld } from '../persistence/serializer';
+import { scoreHorseForDiscipline } from '../systems/competitions';
 import { findPath } from '../systems/pathfinding';
 import { stepSimulation } from '../systems/simulation';
 import type { HorseGenetics } from '../types';
+import {
+  hasCleanEstateTack,
+  hasCleanTackForHorse,
+  recomputeBarns,
+  wearBarnTack,
+} from '../world/barnBuilder';
 import { applyEdgeTool, applyTileTool } from '../world/buildActions';
 import { createInitialWorld } from '../world/tileGrid';
 
@@ -290,5 +297,58 @@ describe('Phase 2: Horse genetics, market, pathfinding & staff AI', () => {
     expect(getStaffSkillProgress(worker).isMax).toBe(true);
     expect(awardStaffSkillXp(world, worker, 10)).toBe(false);
     expect(worker.skill).toBe(5);
+  });
+
+  it('grants clean Tack Rack bonuses (+2% comp score, faster training) and Caretakers clean dirty tack', () => {
+    const world = createInitialWorld(24);
+    buildBarnAndPasture(world);
+    // Place Tack & Saddle Rack inside barn (13, 11)
+    expect(applyTileTool(world, 'obj_tack_rack', 13, 11).ok).toBe(true);
+    refreshHorseMarket(world);
+    expect(buyMarketHorse(world, world.market[0].id).ok).toBe(true);
+    const horse = world.horses[0];
+
+    expect(world.barns[0].hasTackRack).toBe(true);
+    expect(world.barns[0].tackCondition).toBe(100);
+    expect(hasCleanTackForHorse(world, horse)).toBe(true);
+    expect(hasCleanEstateTack(world)).toBe(true);
+    const cleanPrestige = world.barns[0].ratings.prestige;
+
+    // Clean tack grants +2% competition score bonus
+    const baseScore = scoreHorseForDiscipline(horse, 'dressage', 100, false, () => 0.5);
+    const tackScore = scoreHorseForDiscipline(horse, 'dressage', 100, true, () => 0.5);
+    expect(tackScore).toBeGreaterThan(baseScore);
+
+    // Wear tack down below 50%: bonuses pause and barn prestige drops
+    wearBarnTack(world, world.barns[0], 70);
+    recomputeBarns(world);
+    expect(world.barns[0].tackCondition).toBe(30);
+    expect(hasCleanTackForHorse(world, horse)).toBe(false);
+    expect(hasCleanEstateTack(world)).toBe(false);
+    expect(world.barns[0].ratings.prestige).toBeLessThan(cleanPrestige);
+
+    // Hire a Caretaker nearby and let them automatically clean & oil the dirty tack back to 100%
+    expect(hireStaff(world, 'caretaker', 3).ok).toBe(true);
+    const caretaker = world.staff[0];
+    caretaker.x = 12.5;
+    caretaker.y = 11.5;
+    // Keep horse happily turned out in pasture during daytime so Caretaker goes straight to clean_tack
+    const pasture = world.pastures[0];
+    horse.x = pasture.tiles[0].x + 0.5;
+    horse.y = pasture.tiles[0].y + 0.5;
+    horse.needs.hunger = 100;
+    horse.needs.thirst = 100;
+    horse.needs.grooming = 100;
+    world.clock.tickInDay = 60;
+    world.clock.speed = 1;
+
+    for (let t = 0; t < 160; t++) {
+      stepSimulation(world);
+      if ((world.tiles[11][13].object?.tackCondition ?? 0) >= 95) break;
+    }
+
+    expect(world.tiles[11][13].object?.tackCondition).toBeGreaterThanOrEqual(95);
+    expect(caretaker.activityLog.some((l) => l.includes('Cleaned & oiled tack'))).toBe(true);
+    expect(hasCleanTackForHorse(world, horse)).toBe(true);
   });
 });

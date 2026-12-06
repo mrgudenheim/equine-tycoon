@@ -511,7 +511,13 @@ export function drawTileObject(
   cy: number,
   type: TileObjectType,
   alpha = 1,
-  meta?: { troughLevel?: number; flowerWater?: number; biome?: BiomeId; tileSeed?: number }
+  meta?: {
+    troughLevel?: number;
+    tackCondition?: number;
+    flowerWater?: number;
+    biome?: BiomeId;
+    tileSeed?: number;
+  }
 ): void {
   if (type === 'none') return;
   ctx.save();
@@ -601,6 +607,8 @@ export function drawTileObject(
     }
 
     case 'tack_rack': {
+      const tackCond = meta?.tackCondition ?? 100;
+      const isDirty = tackCond < 50;
       // Wooden saddle horse + leather saddle
       ctx.strokeStyle = '#5c391c';
       ctx.lineWidth = 2.5;
@@ -612,14 +620,26 @@ export function drawTileObject(
       ctx.moveTo(cx - 10, cy - 10);
       ctx.lineTo(cx + 10, cy - 10);
       ctx.stroke();
-      // Leather saddle draped over top
-      ctx.fillStyle = '#5e2c15';
+      // Leather saddle draped over top (rich oiled chestnut when clean, dusty muted brown when neglected)
+      ctx.fillStyle = isDirty ? '#7a6856' : '#5e2c15';
       ctx.beginPath();
       ctx.ellipse(cx, cy - 12, 9, 5, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = '#331609';
+      ctx.strokeStyle = isDirty ? '#4f4338' : '#331609';
       ctx.lineWidth = 1;
       ctx.stroke();
+      if (isDirty) {
+        // Subtle dusty specks on neglected tack
+        ctx.fillStyle = 'rgba(220, 210, 192, 0.75)';
+        ctx.fillRect(cx - 4, cy - 13, 2, 1.5);
+        ctx.fillRect(cx + 2, cy - 11, 2, 1.5);
+      } else {
+        // Subtle oiled leather highlight sheen
+        ctx.fillStyle = 'rgba(255, 224, 182, 0.35)';
+        ctx.beginPath();
+        ctx.ellipse(cx - 2, cy - 13.5, 4, 1.4, -0.15, 0, Math.PI * 2);
+        ctx.fill();
+      }
       break;
     }
 

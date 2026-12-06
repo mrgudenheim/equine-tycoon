@@ -9,6 +9,11 @@ import type {
   WorldState,
 } from '../types';
 import { formatDayStamp } from '../world/buildActions';
+import {
+  hasCleanEstateTack,
+  hasOnlyDirtyEstateTack,
+  wearBarnTack,
+} from '../world/barnBuilder';
 
 const GUEST_FIRST = [
   'Emma', 'Lucas', 'Maya', 'Noah', 'Chloe', 'Ethan', 'Zoe', 'Jack',
@@ -308,10 +313,12 @@ function beginMainActivity(world: WorldState, guest: Guest): void {
     const arena = world.arenas?.find((a) => a.id === guest.targetCourseId);
     const trainer = world.staff.find((s) => s.role === 'trainer');
     const fee = world.pricing.lessonFee;
+    const cleanTackBonus = hasCleanEstateTack(world) ? 8 : 0;
     const fair =
       35 +
       (trainer ? trainer.skill * 11 : 0) +
-      (arena ? Math.round(arena.ratings.excitement * 4) : 0);
+      (arena ? Math.round(arena.ratings.excitement * 4) : 0) +
+      cleanTackBonus;
     if (fee > fair + 22 || guest.cash < fee) {
       addGuestThought(world, guest, `Riding lessons ($${fee}) feel overpriced here.`, 'warn');
       guest.happiness = Math.max(20, guest.happiness - 16);
@@ -323,6 +330,10 @@ function beginMainActivity(world: WorldState, guest: Guest): void {
     guest.paidMainActivity = true;
     world.cash += fee;
     recordIncome(world, 'lessonFees', fee);
+    wearBarnTack(world, null, 6);
+    if (hasOnlyDirtyEstateTack(world)) {
+      addGuestThought(world, guest, 'The lesson saddles could use a good cleaning.', 'warn');
+    }
     guest.activityLabel = `Taking lesson at ${arena?.name ?? 'arena'}`;
 
     // Check horse temperament & arena footing quality for authentic RCT feedback!

@@ -230,6 +230,8 @@ export function renderWorld(
         let severity: 'none' | 'warn' | 'crit' = 'none';
         if (tile.object?.type === 'stall' && (tile.object.cleanliness ?? 100) < 65) {
           severity = (tile.object.cleanliness ?? 100) < 35 ? 'crit' : 'warn';
+        } else if (tile.object?.type === 'tack_rack' && (tile.object.tackCondition ?? 100) < 65) {
+          severity = (tile.object.tackCondition ?? 100) < 35 ? 'crit' : 'warn';
         } else if (tile.object?.type === 'water_trough' && (tile.object.troughLevel ?? 100) < 48) {
           severity = (tile.object.troughLevel ?? 100) < 20 ? 'crit' : 'warn';
         } else if (tile.object?.type === 'flowers' && (tile.flowerWater ?? 100) < 48) {
@@ -459,6 +461,7 @@ export function renderWorld(
         const cy = (quad[0].sy + quad[2].sy) * 0.5;
         drawTileObject(ctx, cx, cy, tile.object.type, 1, {
           troughLevel: tile.object.troughLevel,
+          tackCondition: tile.object.tackCondition,
           flowerWater: tile.flowerWater,
           biome,
           tileSeed: wx * 13 + wy * 7,

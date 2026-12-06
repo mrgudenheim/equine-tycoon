@@ -9,6 +9,7 @@ import type {
   Horse,
   WorldState,
 } from '../types';
+import { findBarnAtTile, hasCleanTackForHorse, wearBarnTack } from '../world/barnBuilder';
 import { formatDayStamp, pushNews, recomputeEstateRating } from '../world/buildActions';
 import { recordExpense, recordIncome } from './economy';
 import { resolveHorseFeedPlan } from './nutrition';
@@ -120,10 +121,12 @@ export function computeCompetitionStrainRisk(
   return Math.min(0.65, risk);
 }
 
-function scoreHorseForDiscipline(
+export function scoreHorseForDiscipline(
   horse: Horse,
   discipline: CompetitionDiscipline,
-  footingQuality: number
+  footingQuality: number,
+  hasCleanTack = false,
+  rng: () => number = Math.random
 ): number {
   let base = 50;
   if (discipline === 'dressage') {
@@ -145,9 +148,16 @@ function scoreHorseForDiscipline(
   const welfareBonus = ((horse.needs.happiness + horse.needs.energy) / 200) * 8;
   const bondBonus = (horse.bond / 100) * 4;
   const footingPenalty = footingQuality < 60 ? -5 : 0;
-  const variance = Math.random() * 10 - 4;
+  const variance = rng() * 10 - 4;
+  const tackMult = hasCleanTack ? 1.02 : 1.0;
 
-  return Math.max(10, Math.min(100, Math.round((base + shoeBonus + welfareBonus + bondBonus + footingPenalty + variance) * 10) / 10));
+  return Math.max(
+    10,
+    Math.min(
+      100,
+      Math.round((base + shoeBonus + welfareBonus + bondBonus + footingPenalty + variance) * tackMult * 10) / 10
+    )
+  );
 }
 
 export interface HostEventResult extends ActionResult {
@@ -217,17 +227,22 @@ export function hostCompetition(
         'warn'
       );
     }
+    const cleanTack = hasCleanTackForHorse(world, h);
     entries.push({
       horseName: h.name,
       horseId: h.id,
       owner: h.isBoarded ? `${h.ownerName} (Boarded)` : world.estateName,
-      score: scoreHorseForDiscipline(h, discipline, course.footingQuality),
+      score: scoreHorseForDiscipline(h, discipline, course.footingQuality, cleanTack),
       place: 0,
       prize: 0,
       injured: strained,
     });
-    // Event exertion
+    // Event exertion & competition tack wear
     h.needs.energy = Math.max(18, h.needs.energy - 20);
+    const horseBarn = h.assignedStall
+      ? findBarnAtTile(world, h.assignedStall.x, h.assignedStall.y)
+      : null;
+    wearBarnTack(world, horseBarn, 10);
   }
 
   for (let i = 0; i < 4; i++) {

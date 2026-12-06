@@ -77,6 +77,7 @@ export interface TileObject {
   facing: Rotation;
   cleanliness?: number; // 0-100 for stalls
   troughLevel?: number; // 0-100 for water troughs
+  tackCondition?: number; // 0-100 for tack & saddle racks
 }
 
 export interface WorldTile {
@@ -108,6 +109,7 @@ export interface BarnFacility {
   windowCount: number;
   hasHayBin: boolean;
   hasTackRack: boolean;
+  tackCondition?: number; // 0-100 average across barn tack racks
   hasWashBay: boolean;
   ratings: {
     comfort: number;
@@ -512,6 +514,7 @@ export interface GroundskeeperDuties {
 
 export type StaffTaskKind =
   | 'muck_stall'
+  | 'clean_tack'
   | 'feed_horse'
   | 'water_horse'
   | 'groom_horse'

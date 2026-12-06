@@ -24,7 +24,13 @@ import { consumeFeedForHorse, resolveHorseFeedPlan } from '../systems/nutrition'
 import { findPath } from '../systems/pathfinding';
 import { recomputeArenas } from '../world/arenaBuilder';
 import { pushNews, recomputeEstateRating } from '../world/buildActions';
-import { findBarnAtTile, recomputeBarns } from '../world/barnBuilder';
+import {
+  findBarnAtTile,
+  hasCleanEstateTack,
+  hasCleanTackForHorse,
+  recomputeBarns,
+  wearBarnTack,
+} from '../world/barnBuilder';
 import { recomputePastures } from '../world/pastureBuilder';
 import { recomputeRaceTrackRatings } from '../world/raceTrackBuilder';
 import {
@@ -374,6 +380,32 @@ function pickNextTask(world: WorldState, member: StaffMember): StaffTask | null 
       }
     }
     if (bestHorseTask) return bestHorseTask.task;
+
+    // 3. Clean & oil worn/dirty barn Tack & Saddle Racks (< 68%)
+    let dirtiestTack: { tile: TileCoord; cond: number } | null = null;
+    for (let y = 0; y < world.size; y++) {
+      for (let x = 0; x < world.size; x++) {
+        const obj = world.tiles[y][x].object;
+        if (obj?.type !== 'tack_rack') continue;
+        const cond = obj.tackCondition ?? 100;
+        const coord = { x, y };
+        if (cond < 68 && isTileInZone(member, coord)) {
+          if (isTargetClaimed(world, member.id, 'clean_tack', coord)) continue;
+          if (!dirtiestTack || cond < dirtiestTack.cond) {
+            dirtiestTack = { tile: coord, cond };
+          }
+        }
+      }
+    }
+    if (dirtiestTack) {
+      return {
+        kind: 'clean_tack',
+        targetTile: dirtiestTack.tile,
+        label: `Cleaning & oiling tack (${dirtiestTack.tile.x}, ${dirtiestTack.tile.y})`,
+        workRemaining: baseWork,
+        workTotal: baseWork,
+      };
+    }
   } else if (member.role === 'vet') {
     // 1. Sick or strained horses
     for (const h of world.horses) {
@@ -635,13 +667,17 @@ function pickNextTask(world: WorldState, member: StaffMember): StaffTask | null 
       };
       if (!isTileInZone(member, gt)) continue;
       if (isTargetClaimed(world, member.id, 'teach_lesson', gt)) continue;
+      // Well-kept barn tack speeds up lesson prep by 20%
+      const lessonWork = hasCleanEstateTack(world)
+        ? Math.max(4, Math.round(baseWork * 0.8))
+        : baseWork;
       return {
         kind: 'teach_lesson',
         targetTile: gt,
         targetGuestId: g.id,
         label: `Coaching lesson for ${g.name}`,
-        workRemaining: baseWork,
-        workTotal: baseWork,
+        workRemaining: lessonWork,
+        workTotal: lessonWork,
       };
     }
 
@@ -666,6 +702,10 @@ function pickNextTask(world: WorldState, member: StaffMember): StaffTask | null 
         if (isTileInZone(member, arenaCenter)) {
           const ht = horseTile(trainable);
           const canEscort = findPath(world, ht, arenaCenter) !== null;
+          // Clean, oiled tack in the horse's barn speeds up Trainer schooling by 20%
+          const schoolWork = hasCleanTackForHorse(world, trainable)
+            ? Math.max(5, Math.round((baseWork + 6) * 0.8))
+            : baseWork + 6;
           if (canEscort) {
             return {
               kind: 'school_horse',
@@ -676,8 +716,8 @@ function pickNextTask(world: WorldState, member: StaffMember): StaffTask | null 
               escortDestKind: 'arena',
               escortVenueName: arena.name,
               label: `Fetching ${trainable.name} for schooling`,
-              workRemaining: baseWork + 6,
-              workTotal: baseWork + 6,
+              workRemaining: schoolWork,
+              workTotal: schoolWork,
             };
           }
           return {
@@ -687,8 +727,8 @@ function pickNextTask(world: WorldState, member: StaffMember): StaffTask | null 
             escortPhase: 'work',
             escortVenueName: arena.name,
             label: `Schooling ${trainable.name} in ${arena.name}`,
-            workRemaining: baseWork + 6,
-            workTotal: baseWork + 6,
+            workRemaining: schoolWork,
+            workTotal: schoolWork,
           };
         }
       }
@@ -743,6 +783,20 @@ function completeTask(world: WorldState, member: StaffMember, task: StaffTask): 
         obj.cleanliness = 100;
         recomputeBarns(world);
         logStaffActivity(member, `Mucked stall (${task.targetTile.x}, ${task.targetTile.y})`);
+        member.tasksCompleted++;
+      }
+      break;
+    }
+    case 'clean_tack': {
+      const obj = world.tiles[task.targetTile.y]?.[task.targetTile.x]?.object;
+      if (obj && obj.type === 'tack_rack') {
+        obj.tackCondition = 100;
+        recomputeBarns(world);
+        recomputeEstateRating(world);
+        logStaffActivity(
+          member,
+          `Cleaned & oiled tack (${task.targetTile.x}, ${task.targetTile.y})`
+        );
         member.tasksCompleted++;
       }
       break;
@@ -921,6 +975,7 @@ function completeTask(world: WorldState, member: StaffMember, task: StaffTask): 
       if (guest) {
         guest.happiness = Math.min(100, guest.happiness + 6 + member.skill * 2);
       }
+      wearBarnTack(world, null, 7);
       logStaffActivity(member, `Coached riding lesson`);
       member.tasksCompleted++;
       break;
@@ -972,6 +1027,10 @@ function completeTask(world: WorldState, member: StaffMember, task: StaffTask): 
           );
         }
 
+        const horseBarn = horse.assignedStall
+          ? findBarnAtTile(world, horse.assignedStall.x, horse.assignedStall.y)
+          : null;
+        wearBarnTack(world, horseBarn, 7);
         logStaffActivity(member, `Schooled ${horse.name} (+${gain} stats)`);
         member.tasksCompleted++;
       }

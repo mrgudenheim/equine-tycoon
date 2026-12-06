@@ -424,11 +424,8 @@ export function FinanceModal({
 
           {tab === 'boarding' && (
             <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                <strong>Active Boarding Contracts ({world.boardingContracts?.length ?? 0})</strong>
-                <button className="rct-btn" onClick={onRefreshInquiries}>
-                  🔄 Refresh Inquiries
-                </button>
+              <div style={{ fontWeight: 700, marginBottom: 8 }}>
+                Active Boarding Contracts ({world.boardingContracts?.length ?? 0})
               </div>
 
               {(world.boardingContracts?.length ?? 0) === 0 ? (
@@ -471,8 +468,22 @@ export function FinanceModal({
                 </div>
               )}
 
-              <div style={{ fontWeight: 700, marginBottom: 8 }}>
-                Prospective Boarder Inquiries ({world.boardingInquiries?.length ?? 0})
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 8,
+                  marginBottom: 8,
+                }}
+              >
+                <strong>
+                  Prospective Boarder Inquiries ({world.boardingInquiries?.length ?? 0})
+                </strong>
+                <button className="rct-btn" onClick={onRefreshInquiries}>
+                  🔄 Refresh Inquiries
+                </button>
               </div>
               <div className="listing-grid">
                 {(world.boardingInquiries ?? []).map((inq) => {

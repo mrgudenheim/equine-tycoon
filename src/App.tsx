@@ -174,7 +174,7 @@ export function App() {
   const [mobileDrawer, setMobileDrawer] = useState<MobileDrawerKind>('none');
   const [showGrid, setShowGrid] = useState(true);
   const [cutawayRoofs, setCutawayRoofs] = useState(false);
-  const [showFacilityOverlay, setShowFacilityOverlay] = useState(true);
+  const [showFacilityOverlay, setShowFacilityOverlay] = useState(false);
   const [showMaintenanceOverlay, setShowMaintenanceOverlay] = useState(false);
   const [selection, setSelection] = useState<SelectionTarget>(null);
   const [showOverview, setShowOverview] = useState(

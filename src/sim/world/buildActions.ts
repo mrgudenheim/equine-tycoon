@@ -27,7 +27,6 @@ import {
   isInBounds,
   isTileCliff,
   isTileFlat,
-  relaxHeightsAround,
   setEdge,
 } from './tileGrid';
 import { recomputeCrossCountry, recomputeTrails } from './trailAndXcBuilder';
@@ -180,6 +179,13 @@ export function canApplyTileTool(
     if (def.surface === 'wood_bridge') {
       if (tile.surface !== 'water') {
         return { ok: false, cost: def.cost, reason: 'Trail Wood Bridge must be placed on Water' };
+      }
+      if (isTileCliff(world.heights, x, y)) {
+        return {
+          ok: false,
+          cost: def.cost,
+          reason: 'Cannot build a Wood Bridge across a sheer waterfall',
+        };
       }
       if (world.cash < def.cost) return { ok: false, cost: def.cost, reason: 'Insufficient funds' };
       return { ok: true, cost: def.cost };
@@ -400,29 +406,7 @@ export function applyTileTool(
 
   if (def.surface) {
     tile.surface = def.surface;
-    if (def.surface === 'water') {
-      // Flatten tile to its min corner height for clean water basin
-      const minH = Math.min(
-        world.heights[y][x],
-        world.heights[y][x + 1],
-        world.heights[y + 1][x + 1],
-        world.heights[y + 1][x]
-      );
-      world.heights[y][x] = minH;
-      world.heights[y][x + 1] = minH;
-      world.heights[y + 1][x + 1] = minH;
-      world.heights[y + 1][x] = minH;
-      relaxHeightsAround(
-        world.heights,
-        [
-          [x, y],
-          [x + 1, y],
-          [x + 1, y + 1],
-          [x, y + 1],
-        ],
-        'both'
-      );
-    }
+    // Preserve sloped & cliff elevations when painting Water so players can craft custom streams & waterfalls!
     world.cash -= check.cost;
     recordExpense(world, 'constructionAndRepairs', check.cost);
     finalizeFacilityRefresh(world, prevBarns, prevPastures);

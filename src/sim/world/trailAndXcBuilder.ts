@@ -6,7 +6,7 @@ import type {
   TrailCourse,
   WorldState,
 } from '../types';
-import { getTileAvgHeight, isInBounds } from './tileGrid';
+import { getTileAvgHeight, isInBounds, isTileWaterfall } from './tileGrid';
 
 const DIRS4: [number, number][] = [
   [0, -1],
@@ -48,6 +48,7 @@ function evaluateSceneryAround(world: WorldState, cells: TileCoord[]): {
 } {
   let trees = 0;
   let water = 0;
+  let waterfalls = 0;
   let flowers = 0;
   let muckPenalty = 0;
   const seen = new Set<string>();
@@ -68,7 +69,10 @@ function evaluateSceneryAround(world: WorldState, cells: TileCoord[]): {
         if (seen.has(k)) continue;
         seen.add(k);
         const t = world.tiles[ny][nx];
-        if (t.surface === 'water') water++;
+        if (t.surface === 'water') {
+          water++;
+          if (isTileWaterfall(world.heights, t)) waterfalls++;
+        }
         if (
           t.object?.type === 'tree_oak' ||
           t.object?.type === 'tree_pine' ||
@@ -90,6 +94,7 @@ function evaluateSceneryAround(world: WorldState, cells: TileCoord[]): {
     3.5 +
     Math.min(2.6, trees * 0.22) +
     Math.min(1.8, water * 0.25) +
+    Math.min(1.1, waterfalls * 0.55) +
     Math.min(1.2, flowers * 0.35) +
     Math.min(1.4, elevationGain * 0.7) -
     Math.min(2.0, muckPenalty * 0.5);

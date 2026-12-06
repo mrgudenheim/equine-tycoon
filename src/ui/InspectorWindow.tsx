@@ -1167,17 +1167,25 @@ export function InspectorWindow({
       headerClass = 'slate';
       const flat = isTileFlat(world.heights, tile.x, tile.y);
       const cliff = isTileCliff(world.heights, tile.x, tile.y);
+      const isWaterfall = tile.surface === 'water' && cliff;
+      const isStream = tile.surface === 'water' && !flat && !cliff;
       const avgElev = getTileAvgHeight(world.heights, tile.x, tile.y);
       content = (
         <>
           <div className="kv-grid">
             <span className="kv-label">Surface</span>
             <span className="kv-value">
-              {cliff && tile.surface !== 'water' ? '⛰️ Sheer Rock Cliff' : tile.surface.replace('_', ' ')}
+              {isWaterfall
+                ? '💦 Waterfall'
+                : isStream
+                  ? '🌊 Flowing Stream'
+                  : cliff
+                    ? '⛰️ Sheer Rock Cliff'
+                    : tile.surface.replace('_', ' ')}
             </span>
             <span className="kv-label">Elevation</span>
             <span className="kv-value">
-              {avgElev.toFixed(1)} {flat ? '(Flat)' : cliff ? '(Sheer Cliff)' : '(Sloped)'}
+              {avgElev.toFixed(1)} {flat ? '(Flat)' : cliff ? '(Sheer Drop)' : '(Sloped)'}
             </span>
             <span className="kv-label">Object</span>
             <span className="kv-value">
@@ -1221,9 +1229,19 @@ export function InspectorWindow({
             </>
           )}
           </div>
+          {isWaterfall && (
+            <div className="vet-tip-box" style={{ marginTop: 8 }}>
+              💦 Scenic waterfall! Routing Bridle Trails or Cross-Country courses nearby earns a scenic bonus.
+            </div>
+          )}
+          {isStream && (
+            <div className="vet-tip-box" style={{ marginTop: 8 }}>
+              🌊 Flowing hillside stream — span it with a <strong>Trail Wood Bridge</strong> to cross!
+            </div>
+          )}
           {cliff && tile.surface !== 'water' && (
             <div className="vet-tip-box" style={{ marginTop: 8 }}>
-              ⛰️ Too steep to walk or build on. Use <strong>Lower</strong> or <strong>Flatten Terrain</strong> to carve a passable ramp.
+              ⛰️ Too steep to walk or build on. Use <strong>Lower</strong> or <strong>Flatten Terrain</strong> to carve a passable ramp, or paint <strong>Water</strong> to make a waterfall!
             </div>
           )}
         </>

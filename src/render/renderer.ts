@@ -13,8 +13,8 @@ import { canTileGrowGrass, getGroundskeeperTractorSet } from '../sim/systems/mai
 import {
   getEdge,
   getEdgeDurability,
+  getTileHeightSpan,
   isInBounds,
-  isTileCliff,
 } from '../sim/world/tileGrid';
 import type { CameraState } from './camera';
 import {
@@ -291,7 +291,8 @@ export function renderWorld(
         wx = ry; wy = maxIdx - rx;
       }
       const tile = tiles[wy][wx];
-      const tileIsCliff = isTileCliff(heights, wx, wy);
+      const tileSpan = getTileHeightSpan(heights, wx, wy);
+      const tileIsCliff = tileSpan >= 2;
       fillTilePolygon(wx, wy, heights, rot, size, scratchQuad);
       const slopeShade = computeSlopeShade(heights, wx, wy, rot);
       drawGroundTile(
@@ -307,7 +308,7 @@ export function renderWorld(
         biome,
         isSnowy,
         true,
-        tileIsCliff
+        tileSpan
       );
 
       if (!tileIsCliff && canTileGrowGrass(tile) && (tile.grassHeight ?? 20) > 58) {

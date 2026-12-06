@@ -7,7 +7,7 @@ import { stepMaintenance } from '../systems/maintenance';
 import { getFeedUnitPrice } from '../systems/nutrition';
 import { findPath } from '../systems/pathfinding';
 import { applyEdgeTool, applyTileTool } from '../world/buildActions';
-import { isTileCliff } from '../world/tileGrid';
+import { isTileCliff, isTileStream, isTileWaterfall } from '../world/tileGrid';
 
 describe('6 Playable Biomes: Terrain, Gameplay Modifiers & Persistence', () => {
   it('generates valid terrain, entrance lane, water & save/load preservation for all 6 biomes', () => {
@@ -176,5 +176,53 @@ describe('6 Playable Biomes: Terrain, Gameplay Modifiers & Persistence', () => {
       expect(applyTileTool(w, 'obj_bench', cliffTile!.x, cliffTile!.y).ok).toBe(false);
       expect(findPath(w, { x: 18, y: 18 }, cliffTile!)).toBeNull();
     }
+  });
+
+  it('generates procedural waterfalls & streams and supports custom player-painted waterfalls', () => {
+    for (const wfBiome of ['alpine', 'autumn', 'coastal'] as const) {
+      const w = createScenarioWorld('sandbox', wfBiome, 777);
+      let wfCount = 0;
+      for (let y = 0; y < w.size; y++) {
+        for (let x = 0; x < w.size; x++) {
+          if (isTileWaterfall(w.heights, w.tiles[y][x])) wfCount++;
+        }
+      }
+      expect(wfCount).toBeGreaterThan(0);
+    }
+
+    // Player can paint Water directly onto a rock cliff to create a custom waterfall,
+    // and Trail Wood Bridges are blocked on sheer waterfalls while allowed on gentle streams!
+    const alpine = createScenarioWorld('sandbox', 'alpine', 777);
+    let dryCliff: { x: number; y: number } | null = null;
+    let gentleSlope: { x: number; y: number } | null = null;
+    for (let y = 2; y < alpine.size - 2; y++) {
+      for (let x = 2; x < alpine.size - 2; x++) {
+        const t = alpine.tiles[y][x];
+        if (t.surface !== 'water' && t.object === null) {
+          if (!dryCliff && isTileCliff(alpine.heights, x, y)) dryCliff = { x, y };
+          if (!gentleSlope && !isTileCliff(alpine.heights, x, y)) {
+            const h0 = alpine.heights[y][x];
+            const h1 = alpine.heights[y][x + 1];
+            const h2 = alpine.heights[y + 1][x + 1];
+            const h3 = alpine.heights[y + 1][x];
+            if (Math.max(h0, h1, h2, h3) - Math.min(h0, h1, h2, h3) === 1) {
+              gentleSlope = { x, y };
+            }
+          }
+        }
+      }
+    }
+    expect(dryCliff).not.toBeNull();
+    expect(gentleSlope).not.toBeNull();
+
+    // Paint custom waterfall on cliff -> preserves cliff elevation & blocks wood bridge
+    expect(applyTileTool(alpine, 'surface_water', dryCliff!.x, dryCliff!.y).ok).toBe(true);
+    expect(isTileWaterfall(alpine.heights, alpine.tiles[dryCliff!.y][dryCliff!.x])).toBe(true);
+    expect(applyTileTool(alpine, 'surface_wood_bridge', dryCliff!.x, dryCliff!.y).ok).toBe(false);
+
+    // Paint custom stream on gentle slope -> preserves slope & allows wood bridge!
+    expect(applyTileTool(alpine, 'surface_water', gentleSlope!.x, gentleSlope!.y).ok).toBe(true);
+    expect(isTileStream(alpine.heights, alpine.tiles[gentleSlope!.y][gentleSlope!.x])).toBe(true);
+    expect(applyTileTool(alpine, 'surface_wood_bridge', gentleSlope!.x, gentleSlope!.y).ok).toBe(true);
   });
 });

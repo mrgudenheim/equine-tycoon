@@ -182,7 +182,8 @@ const BIOME_CLIFF_PALETTE: Record<
 
 /**
  * Draw a single isometric ground tile diamond with slope-based sunlit shading & procedural texture details.
- * Steep cliff tiles (elevation span >= 2) render automatically as biome-styled stratified rock cliff faces.
+ * Steep cliff tiles (heightSpan >= 2) render automatically as biome-styled rock cliffs (or animated
+ * waterfalls when surface === 'water'), and gentle sloped water tiles (heightSpan === 1) render as flowing streams.
  */
 export function drawGroundTile(
   ctx: CanvasRenderingContext2D,
@@ -197,9 +198,108 @@ export function drawGroundTile(
   biome: BiomeId = 'meadow',
   isSnowy = false,
   skipTallGrass = false,
-  isCliff = false
+  heightSpan = 0
 ): void {
-  if (isCliff && surface !== 'water') {
+  const bDef = BIOME_DEFS[biome] ?? BIOME_DEFS.meadow;
+
+  // 💦 Animated Waterfall (water cascading down a steep cliff face, heightSpan >= 2)
+  if (surface === 'water' && heightSpan >= 2) {
+    const cliffPal = BIOME_CLIFF_PALETTE[biome] ?? BIOME_CLIFF_PALETTE.meadow;
+    // Wet dark rock backing along the outer flanks of the cascade
+    ctx.beginPath();
+    ctx.moveTo(quad[0].sx, quad[0].sy);
+    ctx.lineTo(quad[1].sx, quad[1].sy);
+    ctx.lineTo(quad[2].sx, quad[2].sy);
+    ctx.lineTo(quad[3].sx, quad[3].sy);
+    ctx.closePath();
+    ctx.fillStyle = shadeHex(cliffPal.base, slopeShade - 14);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(26, 38, 48, 0.42)';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+
+    // Sort 4 corners into upper lip (2 smallest sy) & lower plunge edge (2 largest sy), left-to-right
+    const sorted = [quad[0], quad[1], quad[2], quad[3]].sort((a, b) => a.sy - b.sy);
+    const topL = sorted[0].sx <= sorted[1].sx ? sorted[0] : sorted[1];
+    const topR = sorted[0].sx <= sorted[1].sx ? sorted[1] : sorted[0];
+    const botL = sorted[2].sx <= sorted[3].sx ? sorted[2] : sorted[3];
+    const botR = sorted[2].sx <= sorted[3].sx ? sorted[3] : sorted[2];
+
+    const lerpPt = (a: ScreenPoint, b: ScreenPoint, t: number): [number, number] => [
+      a.sx + (b.sx - a.sx) * t,
+      a.sy + (b.sy - a.sy) * t,
+    ];
+
+    // Inner rushing water curtain (12%..88% across the rock chute)
+    const [wtL_x, wtL_y] = lerpPt(topL, topR, 0.12);
+    const [wtR_x, wtR_y] = lerpPt(topL, topR, 0.88);
+    const [wbR_x, wbR_y] = lerpPt(botL, botR, 0.88);
+    const [wbL_x, wbL_y] = lerpPt(botL, botR, 0.12);
+
+    ctx.beginPath();
+    ctx.moveTo(wtL_x, wtL_y);
+    ctx.lineTo(wtR_x, wtR_y);
+    ctx.lineTo(wbR_x, wbR_y);
+    ctx.lineTo(wbL_x, wbL_y);
+    ctx.closePath();
+    ctx.fillStyle = shadeHex(bDef.waterHex, 16);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(220, 246, 255, 0.28)';
+    ctx.fill();
+
+    // Animated vertical falling whitewater foam streaks (single batched stroke)
+    ctx.strokeStyle = 'rgba(242, 252, 255, 0.82)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    const seedPhase = (wx * 0.31 + wy * 0.17) % 1;
+    for (let i = 0; i < 4; i++) {
+      const u = 0.22 + i * 0.19;
+      const sxTop = topL.sx + (topR.sx - topL.sx) * u;
+      const syTop = topL.sy + (topR.sy - topL.sy) * u;
+      const sxBot = botL.sx + (botR.sx - botL.sx) * u;
+      const syBot = botL.sy + (botR.sy - botL.sy) * u;
+      const phase = (timeSec * 2.1 + seedPhase + i * 0.29) % 1;
+      const p0 = Math.max(0.02, phase - 0.24);
+      const p1 = Math.min(0.96, phase + 0.12);
+      if (p1 > p0) {
+        ctx.moveTo(sxTop + (sxBot - sxTop) * p0, syTop + (syBot - syTop) * p0);
+        ctx.lineTo(sxTop + (sxBot - sxTop) * p1, syTop + (syBot - syTop) * p1);
+      }
+      // Second staggered streak per lane for continuous cascading flow
+      const phase2 = (phase + 0.52) % 1;
+      const q0 = Math.max(0.02, phase2 - 0.18);
+      const q1 = Math.min(0.96, phase2 + 0.1);
+      if (q1 > q0) {
+        ctx.moveTo(sxTop + (sxBot - sxTop) * q0, syTop + (syBot - syTop) * q0);
+        ctx.lineTo(sxTop + (sxBot - sxTop) * q1, syTop + (syBot - syTop) * q1);
+      }
+    }
+    ctx.stroke();
+
+    // Foaming crest lip at the top edge
+    ctx.strokeStyle = 'rgba(245, 252, 255, 0.88)';
+    ctx.lineWidth = 2.0;
+    ctx.beginPath();
+    ctx.moveTo(wtL_x, wtL_y);
+    ctx.lineTo(wtR_x, wtR_y);
+    ctx.stroke();
+
+    // Bubbling splash mist along the bottom plunge edge
+    ctx.fillStyle = 'rgba(242, 252, 255, 0.72)';
+    ctx.beginPath();
+    for (let i = 0; i < 3; i++) {
+      const u = 0.26 + i * 0.24;
+      const mx = botL.sx + (botR.sx - botL.sx) * u;
+      const my = botL.sy + (botR.sy - botL.sy) * u;
+      const pulse = 2.2 + Math.sin(timeSec * 5.2 + i * 2.1 + wx) * 0.9;
+      ctx.moveTo(mx + pulse * 1.6, my);
+      ctx.ellipse(mx, my - 0.5, pulse * 1.6, pulse * 0.85, 0, 0, Math.PI * 2);
+    }
+    ctx.fill();
+    return;
+  }
+
+  if (heightSpan >= 2 && surface !== 'water') {
     const cliffPal = BIOME_CLIFF_PALETTE[biome] ?? BIOME_CLIFF_PALETTE.meadow;
     const checker = (wx + wy) % 2 === 0 ? 3 : -3;
     const rockFill = shadeHex(cliffPal.base, slopeShade + checker);
@@ -259,7 +359,6 @@ export function drawGroundTile(
   }
 
   const checker = (wx + wy) % 2 === 0 ? 4 : -4;
-  const bDef = BIOME_DEFS[biome] ?? BIOME_DEFS.meadow;
   const base =
     surface === 'grass'
       ? bDef.grassHex
@@ -271,7 +370,10 @@ export function drawGroundTile(
   const overgrownShade = surface === 'grass' && (wear?.grassHeight ?? 20) > 80 ? -7 : 0;
   const fill =
     surface === 'water'
-      ? shadeHex(base, Math.round(Math.sin(timeSec * 2 + wx * 0.7 + wy * 0.5) * 7))
+      ? shadeHex(
+          base,
+          (heightSpan === 1 ? 10 : 0) + Math.round(Math.sin(timeSec * 2 + wx * 0.7 + wy * 0.5) * 7)
+        )
       : shadeHex(
           base,
           slopeShade + overgrownShade + (surface === 'grass' ? checker : Math.round(checker * 0.5))
@@ -368,13 +470,40 @@ export function drawGroundTile(
 
   // Surface texture accents
   if (surface === 'water') {
-    const wave = Math.sin(timeSec * 2.5 + wx + wy * 1.3) * 3;
-    ctx.strokeStyle = 'rgba(220, 245, 255, 0.45)';
-    ctx.lineWidth = 1.2;
-    ctx.beginPath();
-    ctx.moveTo(cx - 10 + wave, cy - 2);
-    ctx.quadraticCurveTo(cx + wave, cy - 5, cx + 10 + wave, cy - 2);
-    ctx.stroke();
+    if (heightSpan === 1) {
+      // 🌊 Flowing stream / downhill rapids: animated directional whitewater current lines
+      const sorted = [quad[0], quad[1], quad[2], quad[3]].sort((a, b) => a.sy - b.sy);
+      const topL = sorted[0].sx <= sorted[1].sx ? sorted[0] : sorted[1];
+      const topR = sorted[0].sx <= sorted[1].sx ? sorted[1] : sorted[0];
+      const botL = sorted[2].sx <= sorted[3].sx ? sorted[2] : sorted[3];
+      const botR = sorted[2].sx <= sorted[3].sx ? sorted[3] : sorted[2];
+      ctx.strokeStyle = 'rgba(235, 250, 255, 0.72)';
+      ctx.lineWidth = 1.3;
+      ctx.beginPath();
+      for (let i = 0; i < 3; i++) {
+        const u = 0.28 + i * 0.22;
+        const sxTop = topL.sx + (topR.sx - topL.sx) * u;
+        const syTop = topL.sy + (topR.sy - topL.sy) * u;
+        const sxBot = botL.sx + (botR.sx - botL.sx) * u;
+        const syBot = botL.sy + (botR.sy - botL.sy) * u;
+        const phase = (timeSec * 1.65 + (wx * 0.23 + wy * 0.19) + i * 0.34) % 1;
+        const p0 = Math.max(0.08, phase - 0.2);
+        const p1 = Math.min(0.92, phase + 0.14);
+        if (p1 > p0) {
+          ctx.moveTo(sxTop + (sxBot - sxTop) * p0, syTop + (syBot - syTop) * p0);
+          ctx.lineTo(sxTop + (sxBot - sxTop) * p1, syTop + (syBot - syTop) * p1);
+        }
+      }
+      ctx.stroke();
+    } else {
+      const wave = Math.sin(timeSec * 2.5 + wx + wy * 1.3) * 3;
+      ctx.strokeStyle = 'rgba(220, 245, 255, 0.45)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(cx - 10 + wave, cy - 2);
+      ctx.quadraticCurveTo(cx + wave, cy - 5, cx + 10 + wave, cy - 2);
+      ctx.stroke();
+    }
   } else if (surface === 'path_cobble') {
     ctx.strokeStyle = 'rgba(65, 62, 58, 0.35)';
     ctx.lineWidth = 1;

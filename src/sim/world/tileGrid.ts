@@ -151,6 +151,26 @@ export function isTileCliff(heights: number[][], x: number, y: number): boolean 
   return getTileHeightSpan(heights, x, y) >= 2;
 }
 
+/**
+ * Returns true when a water tile cascades down a steep cliff face (span >= 2) as a waterfall.
+ */
+export function isTileWaterfall(
+  heights: number[][],
+  tile: { x: number; y: number; surface: string }
+): boolean {
+  return tile.surface === 'water' && getTileHeightSpan(heights, tile.x, tile.y) >= 2;
+}
+
+/**
+ * Returns true when a water tile flows down a gentle slope (span === 1) as a stream / rapids.
+ */
+export function isTileStream(
+  heights: number[][],
+  tile: { x: number; y: number; surface: string }
+): boolean {
+  return tile.surface === 'water' && getTileHeightSpan(heights, tile.x, tile.y) === 1;
+}
+
 export function isBarnEdge(edge: EdgeType): boolean {
   return edge === 'barn_wall' || edge === 'barn_window' || edge === 'barn_door';
 }
@@ -610,6 +630,201 @@ export function createInitialWorld(
         ? 2
         : 3;
   relaxHeightsAround(heights, protectedVerts, 'down', borderMaxStep);
+
+  // Carve procedural waterfalls (water on steep cliff faces) & meandering downhill streams!
+  const DIRS4: [number, number][] = [
+    [0, 1],
+    [1, 0],
+    [0, -1],
+    [-1, 0],
+  ];
+
+  const carveDownhillStream = (
+    startX: number,
+    startY: number,
+    maxLen: number,
+    targetWater: [number, number] | null
+  ) => {
+    let cx = startX;
+    let cy = startY;
+    const visited = new Set<number>([cy * size + cx]);
+    tiles[cy][cx].surface = 'water';
+
+    for (let step = 0; step < maxLen; step++) {
+      const curAvg = getTileAvgHeight(heights, cx, cy);
+      let best: { x: number; y: number; score: number; hitWater: boolean } | null = null;
+      for (const [dx, dy] of DIRS4) {
+        const nx = cx + dx;
+        const ny = cy + dy;
+        if (nx <= 1 || ny <= 1 || nx >= size - 2 || ny >= size - 2) continue;
+        if (isProtectedCoreTile(nx, ny, 0)) continue;
+        const key = ny * size + nx;
+        if (visited.has(key)) continue;
+
+        const nTile = tiles[ny][nx];
+        if (nTile.surface === 'water') {
+          // Connect seamlessly into existing pond/cove/creek!
+          best = { x: nx, y: ny, score: -9999, hitWater: true };
+          break;
+        }
+        const nAvg = getTileAvgHeight(heights, nx, ny);
+        if (nAvg > curAvg + 0.25) continue; // Water only flows downhill or level
+        const distTarget = targetWater
+          ? Math.hypot(nx - targetWater[0], ny - targetWater[1]) * 0.22
+          : 0;
+        // Prefer gentle downhill flow and smooth meander over sharp zigzags
+        const score = nAvg * 1.8 + distTarget + rand() * 0.75;
+        if (!best || score < best.score) {
+          best = { x: nx, y: ny, score, hitWater: false };
+        }
+      }
+      if (!best) break;
+      if (best.hitWater) break;
+      cx = best.x;
+      cy = best.y;
+      visited.add(cy * size + cx);
+      tiles[cy][cx].surface = 'water';
+    }
+
+    // Add a small natural plunge/collecting pool at the stream terminus if it didn't join a pond
+    const termAvg = getTileAvgHeight(heights, cx, cy);
+    if (termAvg <= 1.5) {
+      let poolAdded = 0;
+      for (const [dx, dy] of DIRS4) {
+        if (poolAdded >= 1) break;
+        const nx = cx + dx;
+        const ny = cy + dy;
+        if (nx <= 1 || ny <= 1 || nx >= size - 2 || ny >= size - 2) continue;
+        if (isProtectedCoreTile(nx, ny, 0) || isTileCliff(heights, nx, ny)) continue;
+        if (tiles[ny][nx].surface !== 'water' && getTileAvgHeight(heights, nx, ny) <= termAvg + 0.1) {
+          tiles[ny][nx].surface = 'water';
+          poolAdded++;
+        }
+      }
+    }
+  };
+
+  const mainWaterTarget: [number, number] | null =
+    waterCoords.length > 0 ? waterCoords[Math.floor(waterCoords.length / 2)] : null;
+
+  const wantsWaterfall =
+    biome === 'alpine' ||
+    biome === 'autumn' ||
+    biome === 'coastal' ||
+    (biome === 'desert' && rand() < 0.45);
+
+  if (wantsWaterfall) {
+    interface CliffCandidate {
+      x: number;
+      y: number;
+      upX: number;
+      upY: number;
+      downX: number;
+      downY: number;
+      score: number;
+    }
+    const candidates: CliffCandidate[] = [];
+    for (let y = 2; y < size - 2; y++) {
+      for (let x = 2; x < size - 2; x++) {
+        if (tiles[y][x].surface === 'water' || isProtectedCoreTile(x, y, 0)) continue;
+        if (!isTileCliff(heights, x, y)) continue;
+        const avgH = getTileAvgHeight(heights, x, y);
+        let bestUp: { x: number; y: number; h: number } | null = null;
+        let bestDown: { x: number; y: number; h: number } | null = null;
+        for (const [dx, dy] of DIRS4) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 1 || ny < 1 || nx >= size - 1 || ny >= size - 1) continue;
+          const nh = getTileAvgHeight(heights, nx, ny);
+          if (nh > avgH + 0.35 && (!bestUp || nh > bestUp.h)) {
+            bestUp = { x: nx, y: ny, h: nh };
+          }
+          if (
+            nh < avgH - 0.35 &&
+            !isProtectedCoreTile(nx, ny, 0) &&
+            (!bestDown || nh < bestDown.h)
+          ) {
+            bestDown = { x: nx, y: ny, h: nh };
+          }
+        }
+        if (!bestUp || !bestDown) continue;
+        // Prefer front-facing slopes (visible right on default camera!) with high drop
+        const frontFacing =
+          heights[y][x] > heights[y + 1][x + 1] || heights[y][x + 1] > heights[y + 1][x] ? 2.5 : 0;
+        const spanBonus = getTileHeightSpan(heights, x, y) * 1.4;
+        candidates.push({
+          x,
+          y,
+          upX: bestUp.x,
+          upY: bestUp.y,
+          downX: bestDown.x,
+          downY: bestDown.y,
+          score: frontFacing + spanBonus + rand() * 2.2,
+        });
+      }
+    }
+
+    if (candidates.length > 0) {
+      candidates.sort((a, b) => b.score - a.score);
+      const pick = candidates[Math.min(candidates.length - 1, Math.floor(rand() * Math.min(4, candidates.length)))];
+      // Highland spring pool above the cliff lip
+      tiles[pick.upY][pick.upX].surface = 'water';
+      for (const [dx, dy] of DIRS4) {
+        const sx = pick.upX + dx;
+        const sy = pick.upY + dy;
+        if (
+          sx >= 1 &&
+          sy >= 1 &&
+          sx < size - 1 &&
+          sy < size - 1 &&
+          !isProtectedCoreTile(sx, sy, 0) &&
+          !isTileCliff(heights, sx, sy) &&
+          getTileMinHeight(heights, sx, sy) >= getTileMinHeight(heights, pick.upX, pick.upY)
+        ) {
+          tiles[sy][sx].surface = 'water';
+          break;
+        }
+      }
+      // Steep waterfall drop tile (preserving cliff elevation!)
+      tiles[pick.y][pick.x].surface = 'water';
+      // Optional 2nd adjacent cliff tile for a fuller alpine/coastal waterfall
+      if (biome === 'alpine' || biome === 'coastal') {
+        for (const [dx, dy] of DIRS4) {
+          const wx = pick.x + dx;
+          const wy = pick.y + dy;
+          if (
+            wx >= 2 &&
+            wy >= 2 &&
+            wx < size - 2 &&
+            wy < size - 2 &&
+            !isProtectedCoreTile(wx, wy, 0) &&
+            isTileCliff(heights, wx, wy)
+          ) {
+            tiles[wy][wx].surface = 'water';
+            break;
+          }
+        }
+      }
+      // Flowing stream & plunge pool below the waterfall
+      carveDownhillStream(pick.downX, pick.downY, biome === 'desert' ? 4 : 11, mainWaterTarget);
+    }
+  } else if (biome === 'meadow') {
+    // Carve a gentle meandering meadow stream flowing off the countryside hillside
+    const slopeCandidates: { x: number; y: number; score: number }[] = [];
+    for (let y = 2; y < size - 2; y++) {
+      for (let x = 2; x < size - 2; x++) {
+        if (tiles[y][x].surface === 'water' || isProtectedCoreTile(x, y, 0)) continue;
+        if (getTileHeightSpan(heights, x, y) === 1 && getTileAvgHeight(heights, x, y) >= 1.5) {
+          slopeCandidates.push({ x, y, score: rand() });
+        }
+      }
+    }
+    if (slopeCandidates.length > 0) {
+      slopeCandidates.sort((a, b) => b.score - a.score);
+      const start = slopeCandidates[0];
+      carveDownhillStream(start.x, start.y, 10, mainWaterTarget);
+    }
+  }
 
   // Entrance gravel path leading into the estate from the south edge
   for (let y = size - 1; y >= midX - 2; y--) {

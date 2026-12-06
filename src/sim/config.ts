@@ -1036,6 +1036,7 @@ export interface BiomeDefinition {
   skySunny: [string, string, string];
   skyCloudy: [string, string, string];
   skyRainy: [string, string, string];
+  skySnowy: [string, string, string];
   /** Gameplay modifiers */
   grassGrowthMult: number;
   grazingRecoveryMult: number;
@@ -1043,6 +1044,7 @@ export interface BiomeDefinition {
   hoofWearMult: number;
   woodFenceWearMult: number;
   rainChanceMult: number;
+  winterSnowChance: number;
   winterHaySpikeMult: number;
   scenicTrailBonus: number;
 }
@@ -1062,12 +1064,14 @@ export const BIOME_DEFS: Record<BiomeId, BiomeDefinition> = {
     skySunny: ['#78a8c8', '#9ec4d4', '#5d7a64'],
     skyCloudy: ['#6d99b8', '#96b9cc', '#587560'],
     skyRainy: ['#5a7387', '#768d9e', '#4c5e54'],
+    skySnowy: ['#7f95ab', '#c4d5e3', '#9db0bd'],
     grassGrowthMult: 1.0,
     grazingRecoveryMult: 1.0,
     thirstDecayMult: 1.0,
     hoofWearMult: 1.0,
     woodFenceWearMult: 1.0,
     rainChanceMult: 1.0,
+    winterSnowChance: 0.42,
     winterHaySpikeMult: 1.0,
     scenicTrailBonus: 0,
   },
@@ -1085,12 +1089,14 @@ export const BIOME_DEFS: Record<BiomeId, BiomeDefinition> = {
     skySunny: ['#64a0d1', '#95c5e0', '#4f7a62'],
     skyCloudy: ['#638eb0', '#8fb2c7', '#4c6d59'],
     skyRainy: ['#506b80', '#6d8596', '#42594e'],
+    skySnowy: ['#7c94ab', '#c2d3e2', '#97abbc'],
     grassGrowthMult: 1.45,
     grazingRecoveryMult: 1.4,
     thirstDecayMult: 1.0,
     hoofWearMult: 0.95,
     woodFenceWearMult: 1.0,
     rainChanceMult: 1.0,
+    winterSnowChance: 0.34,
     winterHaySpikeMult: 0.95,
     scenicTrailBonus: 0.3,
   },
@@ -1108,12 +1114,14 @@ export const BIOME_DEFS: Record<BiomeId, BiomeDefinition> = {
     skySunny: ['#63a8db', '#e6c38c', '#9c6e46'],
     skyCloudy: ['#7b9eb8', '#cfb898', '#856447'],
     skyRainy: ['#667885', '#8c8a82', '#695745'],
+    skySnowy: ['#889eb3', '#d4d9de', '#b0a69b'],
     grassGrowthMult: 0.45,
     grazingRecoveryMult: 0.5,
     thirstDecayMult: 1.35,
     hoofWearMult: 1.1,
     woodFenceWearMult: 0.85,
     rainChanceMult: 0.2,
+    winterSnowChance: 0.06,
     winterHaySpikeMult: 0.9,
     scenicTrailBonus: 0.4,
   },
@@ -1131,12 +1139,14 @@ export const BIOME_DEFS: Record<BiomeId, BiomeDefinition> = {
     skySunny: ['#5d92c4', '#a8cadb', '#526b66'],
     skyCloudy: ['#617d96', '#94abb8', '#4c5f5d'],
     skyRainy: ['#4a5e70', '#6b7e8c', '#3d4d4d'],
+    skySnowy: ['#6e89a6', '#c9dceb', '#9eb4c4'],
     grassGrowthMult: 0.7,
     grazingRecoveryMult: 0.85,
     thirstDecayMult: 0.95,
     hoofWearMult: 1.25,
     woodFenceWearMult: 1.0,
     rainChanceMult: 1.35,
+    winterSnowChance: 0.65,
     winterHaySpikeMult: 1.2,
     scenicTrailBonus: 0.7,
   },
@@ -1154,12 +1164,14 @@ export const BIOME_DEFS: Record<BiomeId, BiomeDefinition> = {
     skySunny: ['#56a5d4', '#9ed6e3', '#5a8a7e'],
     skyCloudy: ['#608fad', '#94b8c7', '#53756f'],
     skyRainy: ['#4b6a7d', '#6d8a99', '#445e5b'],
+    skySnowy: ['#7994ab', '#c1d5e3', '#92adb8'],
     grassGrowthMult: 0.9,
     grazingRecoveryMult: 0.95,
     thirstDecayMult: 1.0,
     hoofWearMult: 0.95,
     woodFenceWearMult: 1.45,
     rainChanceMult: 1.3,
+    winterSnowChance: 0.12,
     winterHaySpikeMult: 0.78,
     scenicTrailBonus: 0.8,
   },
@@ -1177,12 +1189,14 @@ export const BIOME_DEFS: Record<BiomeId, BiomeDefinition> = {
     skySunny: ['#7899bd', '#d9ba8f', '#6b6e49'],
     skyCloudy: ['#6e859c', '#b8a892', '#5b5e44'],
     skyRainy: ['#556473', '#7f8382', '#4a4d3d'],
+    skySnowy: ['#7b8fa3', '#c4d1de', '#9aa8b3'],
     grassGrowthMult: 0.85,
     grazingRecoveryMult: 1.0,
     thirstDecayMult: 1.0,
     hoofWearMult: 1.0,
     woodFenceWearMult: 1.0,
     rainChanceMult: 1.05,
+    winterSnowChance: 0.45,
     winterHaySpikeMult: 0.88,
     scenicTrailBonus: 0.9,
   },

@@ -406,9 +406,11 @@ function beginMainActivity(world: WorldState, guest: Guest): void {
     }
   }
 
-  // Rainy weather dampens outdoor joy slightly
+  // Rainy or snowy weather dampens outdoor joy slightly
   if (world.weather === 'rainy') {
     guest.happiness = Math.max(25, guest.happiness - 5);
+  } else if (world.weather === 'snowy') {
+    guest.happiness = Math.max(30, guest.happiness - 2);
   }
 }
 
@@ -418,8 +420,9 @@ export function stepGuests(world: WorldState, stepFactor: number): void {
   // Spawn new guests if estate is open
   if (world.estateOpen) {
     const maxGuests = Math.min(26, 3 + Math.floor(world.estateRating / 38));
-    const rainPenalty = world.weather === 'rainy' ? 0.55 : 1.0;
-    const spawnChance = 0.022 * rainPenalty * stepFactor;
+    const weatherMult =
+      world.weather === 'rainy' ? 0.55 : world.weather === 'snowy' ? 0.65 : 1.0;
+    const spawnChance = 0.022 * weatherMult * stepFactor;
     if (world.guests.length < maxGuests && Math.random() < spawnChance) {
       spawnGuest(world);
     }

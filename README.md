@@ -38,7 +38,7 @@
 - **Directional Race Track Builder**: Snap Dirt or Turf track pieces (`Straight`, `Wide/Sharp Curves`, `Finish Arch`) into closed circuits linked to **Spectator Grandstands**, and toggle **Live Test Rides / Gallops** on any venue.
 
 ### Guests, Boarding, Economy, Competitions & Scenarios
-- **Visitors, Boarding & Finances**: 4 visitor archetypes (`Trail Rider`, `Lesson Student`, `Horse Boarder`, `Spectator`) with live Visitor Thoughts, tiered monthly boarding contracts, dynamic weather (`Sunny`, `Partly Cloudy`, `Rainy`), pricing sliders, bank loans, a **Projected Recurring Monthly Budget**, and browseable **Past Monthly Statements**.
+- **Visitors, Boarding & Finances**: 4 visitor archetypes (`Trail Rider`, `Lesson Student`, `Horse Boarder`, `Spectator`) with live Visitor Thoughts, tiered monthly boarding contracts, dynamic weather (`Sunny`, `Partly Cloudy`, `Rainy`, `Snowy` in Winter), pricing sliders, bank loans, a **Projected Recurring Monthly Budget**, and browseable **Past Monthly Statements**.
 - **Competitions & Race Days**: Host Dressage Classics, Show Jumping Grand Prix, Cross-Country Trials, and Derby Race Days across 3 tiers to earn purses, spectator revenue, and permanent **Competition Ribbons** (+10% market value each).
 - **4 Playable Modes × 6 Biomes**: `Meadowbrook Riding School`, `Emerald Eventing Estate`, `Grand Derby Downs`, and `Freeform Sandbox` in any biome, plus procedural Web Audio SFX and browser `localStorage` Save/Load.
 
@@ -73,7 +73,7 @@ npm run dev
 # Run TypeScript typechecking
 npm run typecheck
 
-# Run the Vitest unit & integration test suite (39 tests across 10 suites)
+# Run the Vitest unit & integration test suite (43 tests across 11 suites)
 npm run test
 
 # Build the static production bundle into dist/

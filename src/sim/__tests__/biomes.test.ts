@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { BIOME_ORDER } from '../config';
 import { createScenarioWorld } from '../persistence/scenarios';
 import { deserializeWorld, serializeWorld } from '../persistence/serializer';
+import { rollDailyWeather } from '../systems/economy';
 import { stepMaintenance } from '../systems/maintenance';
 import { getFeedUnitPrice } from '../systems/nutrition';
 import { applyEdgeTool, applyTileTool } from '../world/buildActions';
@@ -101,5 +102,39 @@ describe('6 Playable Biomes: Terrain, Gameplay Modifiers & Persistence', () => {
     expect(desert.tiles[ty][tx].object?.type).toBe('rock_outcrop');
     expect(applyTileTool(desert, 'bulldoze', tx, ty).ok).toBe(true);
     expect(desert.tiles[ty][tx].object).toBeNull();
+  });
+
+  it('rolls winter snow per biome, chills standard water troughs faster, and persists snowy weather', () => {
+    const alpine = createScenarioWorld('sandbox', 'alpine');
+    const desert = createScenarioWorld('sandbox', 'desert');
+
+    // Winter (January): r = 0.50 snows in Alpine (65% chance) but not Desert (6% chance)
+    alpine.clock.month = 1;
+    desert.clock.month = 1;
+    expect(rollDailyWeather(alpine, () => 0.5)).toBe('snowy');
+    expect(rollDailyWeather(desert, () => 0.5)).not.toBe('snowy');
+
+    // Summer (July): never snows even in Alpine
+    alpine.clock.month = 7;
+    expect(rollDailyWeather(alpine, () => 0.01)).not.toBe('snowy');
+
+    // Save/load preserves snowy weather
+    alpine.clock.month = 1;
+    alpine.weather = 'snowy';
+    const restored = deserializeWorld(serializeWorld(alpine));
+    expect(restored.weather).toBe('snowy');
+
+    // Standard water trough drains/chills faster in snowy weather than sunny weather
+    const sunnyWorld = createScenarioWorld('sandbox', 'meadow');
+    const snowyWorld = createScenarioWorld('sandbox', 'meadow');
+    sunnyWorld.weather = 'sunny';
+    snowyWorld.weather = 'snowy';
+    sunnyWorld.tiles[10][10].object = { type: 'water_trough', facing: 0, troughLevel: 100 };
+    snowyWorld.tiles[10][10].object = { type: 'water_trough', facing: 0, troughLevel: 100 };
+    stepMaintenance(sunnyWorld, 50);
+    stepMaintenance(snowyWorld, 50);
+    expect(snowyWorld.tiles[10][10].object!.troughLevel!).toBeLessThan(
+      sunnyWorld.tiles[10][10].object!.troughLevel!
+    );
   });
 });

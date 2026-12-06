@@ -647,8 +647,22 @@ export function stepHorses(world: WorldState, stepFactor: number): void {
     const turnoutBonus = pasture ? 10 : -8;
     const stallBonus = stall ? 6 : -6;
     const bondBonus = (horse.bond ?? 0) * 0.08;
+    // In winter snow, Run-In Shelters or Barn Stalls keep horses comfortable
+    const snowComfortAdj =
+      world.weather === 'snowy' && pasture
+        ? pasture.shelterCount > 0
+          ? 3
+          : stall
+            ? 0
+            : -5
+        : 0;
     const targetHappy = clamp100(
-      careAvg * 0.78 + horse.needs.health * 0.22 + turnoutBonus + stallBonus + bondBonus
+      careAvg * 0.78 +
+        horse.needs.health * 0.22 +
+        turnoutBonus +
+        stallBonus +
+        bondBonus +
+        snowComfortAdj
     );
     horse.needs.happiness = clamp100(
       horse.needs.happiness + (targetHappy - horse.needs.happiness) * 0.03 * stepFactor

@@ -713,7 +713,7 @@ export interface BoardingInquiry {
   notes: string;
 }
 
-export type WeatherType = 'sunny' | 'partly_cloudy' | 'rainy';
+export type WeatherType = 'sunny' | 'partly_cloudy' | 'rainy' | 'snowy';
 
 export interface EstatePricing {
   gateEntry: number;

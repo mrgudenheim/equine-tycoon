@@ -119,18 +119,45 @@ export function rollDailyWeather(
   world: WorldState,
   rng: () => number = Math.random
 ): WeatherType {
-  const season = getSeasonInfo(world.clock.month).season;
-  const biomeDef = BIOME_DEFS[world.biome ?? 'meadow'] ?? BIOME_DEFS.meadow;
+  const month = world.clock.month;
+  const season = getSeasonInfo(month).season;
+  const biome = world.biome ?? 'meadow';
+  const biomeDef = BIOME_DEFS[biome] ?? BIOME_DEFS.meadow;
   const r = rng();
+
+  // Winter snow chance (plus occasional late-Nov / early-Mar mountain flurries in Alpine Highlands)
+  const snowProb =
+    season === 'Winter'
+      ? biomeDef.winterSnowChance
+      : biome === 'alpine' && (month === 11 || month === 3)
+        ? 0.22
+        : 0;
+
   const baseRain =
-    season === 'Summer' ? 0.12 : season === 'Spring' || season === 'Autumn' ? 0.28 : 0.28;
+    season === 'Summer' ? 0.12 : season === 'Spring' || season === 'Autumn' ? 0.28 : 0.24;
   const baseCloudy =
-    season === 'Summer' ? 0.2 : season === 'Spring' || season === 'Autumn' ? 0.27 : 0.37;
-  const rainProb = Math.min(0.65, baseRain * biomeDef.rainChanceMult);
+    season === 'Summer' ? 0.2 : season === 'Spring' || season === 'Autumn' ? 0.27 : 0.34;
+  const rainProb = Math.min(0.65, baseRain * biomeDef.rainChanceMult) * (1 - snowProb * 0.65);
   const cloudyProb = Math.min(0.45, baseCloudy * (biomeDef.rainChanceMult < 0.5 ? 0.6 : 1));
-  const next: WeatherType =
-    r < rainProb ? 'rainy' : r < rainProb + cloudyProb ? 'partly_cloudy' : 'sunny';
-  if (next === 'rainy' && world.weather !== 'rainy') {
+
+  let next: WeatherType;
+  if (r < snowProb) {
+    next = 'snowy';
+  } else if (r < snowProb + rainProb) {
+    next = 'rainy';
+  } else if (r < snowProb + rainProb + cloudyProb) {
+    next = 'partly_cloudy';
+  } else {
+    next = 'sunny';
+  }
+
+  if (next === 'snowy' && world.weather !== 'snowy') {
+    pushNews(
+      world,
+      'Snowfall has dusted the estate — Heated Auto-Waterers and Run-In Shelters keep horses cozy!',
+      'info'
+    );
+  } else if (next === 'rainy' && world.weather !== 'rainy') {
     pushNews(
       world,
       'Rain showers have moved in — outdoor dirt footing wears faster today!',

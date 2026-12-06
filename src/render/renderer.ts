@@ -178,11 +178,13 @@ export function renderWorld(
   // Sky / backdrop gradient (responds smoothly to both biome & live weather!)
   const bgGrad = ctx.createLinearGradient(0, 0, 0, viewportH);
   const skyStops =
-    world.weather === 'rainy'
-      ? biomeDef.skyRainy
-      : world.weather === 'partly_cloudy'
-        ? biomeDef.skyCloudy
-        : biomeDef.skySunny;
+    world.weather === 'snowy'
+      ? biomeDef.skySnowy
+      : world.weather === 'rainy'
+        ? biomeDef.skyRainy
+        : world.weather === 'partly_cloudy'
+          ? biomeDef.skyCloudy
+          : biomeDef.skySunny;
   bgGrad.addColorStop(0, skyStops[0]);
   bgGrad.addColorStop(0.55, skyStops[1]);
   bgGrad.addColorStop(1, skyStops[2]);
@@ -219,7 +221,8 @@ export function renderWorld(
           manure: tile.manure,
           footingQuality: tile.footingQuality,
         },
-        biome
+        biome,
+        world.weather === 'snowy'
       );
 
       // Maintenance Heatmap Overlay highlights overgrown grass, manure, worn turf, dirty stalls & wilted flowers
@@ -542,7 +545,11 @@ export function renderWorld(
         ctx.closePath();
         ctx.fillStyle = (cell.x + cell.y) % 2 === 0 ? '#5c4131' : '#533a2c';
         ctx.fill();
-        ctx.strokeStyle = '#38251a';
+        if (world.weather === 'snowy') {
+          ctx.fillStyle = (cell.x + cell.y) % 2 === 0 ? 'rgba(242, 248, 255, 0.72)' : 'rgba(228, 238, 248, 0.68)';
+          ctx.fill();
+        }
+        ctx.strokeStyle = world.weather === 'snowy' ? '#9cb2c4' : '#38251a';
         ctx.lineWidth = 1;
         ctx.stroke();
       }
@@ -821,7 +828,7 @@ export function renderWorld(
 
   ctx.restore();
 
-  // Screen-space subtle Rain Weather Effect
+  // Screen-space subtle Rain or Snow Weather Effect
   if (world.weather === 'rainy') {
     ctx.save();
     ctx.strokeStyle = 'rgba(210, 232, 248, 0.32)';
@@ -834,6 +841,24 @@ export function renderWorld(
       ctx.moveTo(rx, ry);
       ctx.lineTo(rx - 5, ry + 14);
       ctx.stroke();
+    }
+    ctx.restore();
+  } else if (world.weather === 'snowy') {
+    ctx.save();
+    const flakeCount = 85;
+    for (let i = 0; i < flakeCount; i++) {
+      const speed = 34 + (i % 4) * 14;
+      const radius = 1.3 + (i % 3) * 0.75;
+      const sway = Math.sin(opts.timeSec * (1.2 + (i % 5) * 0.25) + i * 1.7) * 18;
+      const sx =
+        (((i * 173 + opts.timeSec * 16 + sway) % (viewportW + 60)) + (viewportW + 60)) %
+          (viewportW + 60) -
+        30;
+      const sy = ((i * 109 + opts.timeSec * speed) % (viewportH + 40)) - 20;
+      ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 255, 255, 0.82)' : 'rgba(224, 240, 255, 0.68)';
+      ctx.beginPath();
+      ctx.arc(sx, sy, radius, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.restore();
   }

@@ -78,7 +78,13 @@ export function TopBar({
   const dateStr = `${monthName} ${world.clock.day}, Yr ${world.clock.year}`;
   const shortDateStr = `${monthName} ${world.clock.day}`;
   const weatherIcon =
-    world.weather === 'rainy' ? '🌧️' : world.weather === 'partly_cloudy' ? '⛅' : '☀️';
+    world.weather === 'snowy'
+      ? '❄️'
+      : world.weather === 'rainy'
+        ? '🌧️'
+        : world.weather === 'partly_cloudy'
+          ? '⛅'
+          : '☀️';
 
   if (isCompact) {
     const nextSpeed: Record<0 | 1 | 2 | 4, 0 | 1 | 2 | 4> = { 0: 1, 1: 2, 2: 4, 4: 0 };

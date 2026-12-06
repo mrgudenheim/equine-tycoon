@@ -130,8 +130,10 @@ export function stepMaintenance(world: WorldState, stepFactor: number): void {
       if (tile.object?.type === 'water_trough') {
         const pid = pastureTileSet.get(key);
         const drinkingMult = pid && activePastureIds.has(pid) ? 1.8 : 0.6;
+        // Cold snowfall chills/freezes standard troughs faster (Heated Auto-Waterers stay frost-free!)
+        const snowChillMult = world.weather === 'snowy' ? 1.6 : 1.0;
         tile.object.troughLevel = clamp100(
-          (tile.object.troughLevel ?? 100) - 0.055 * drinkingMult * stepFactor
+          (tile.object.troughLevel ?? 100) - 0.055 * drinkingMult * snowChillMult * stepFactor
         );
       } else if (tile.object?.type === 'flowers') {
         const heatMult = season === 'Summer' ? 1.5 : season === 'Winter' ? 0.4 : 1.0;

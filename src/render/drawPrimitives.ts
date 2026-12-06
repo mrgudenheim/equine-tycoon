@@ -38,7 +38,8 @@ export function drawGroundTile(
   showGrid: boolean,
   timeSec: number,
   wear?: { grassHeight?: number; grazingHealth?: number; manure?: number; footingQuality?: number },
-  biome: BiomeId = 'meadow'
+  biome: BiomeId = 'meadow',
+  isSnowy = false
 ): void {
   const checker = (wx + wy) % 2 === 0 ? 4 : -4;
   const bDef = BIOME_DEFS[biome] ?? BIOME_DEFS.meadow;
@@ -63,6 +64,13 @@ export function drawGroundTile(
   ctx.closePath();
   ctx.fillStyle = fill;
   ctx.fill();
+
+  // Soft frosted winter snow dusting across outdoor grass, dirt & bridle trails
+  if (isSnowy && (surface === 'grass' || surface === 'dirt' || surface === 'bridle_trail')) {
+    const snowAlpha = surface === 'grass' ? 0.56 : 0.32;
+    ctx.fillStyle = `rgba(242, 248, 255, ${snowAlpha})`;
+    ctx.fill();
+  }
 
   const cx = (quad[0].sx + quad[2].sx) * 0.5;
   const cy = (quad[0].sy + quad[2].sy) * 0.5;

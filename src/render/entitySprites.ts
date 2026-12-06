@@ -239,10 +239,11 @@ export function drawHorseSprite(
 
   ctx.restore();
 
-  // Floating status alert icon if horse needs attention (unflipped!)
+  // Floating status alert icon if horse needs attention or is on stall rest (unflipped!)
   if (scale === 1) {
     let alertIcon: string | null = null;
     if (horse.condition !== 'healthy') alertIcon = '🩹';
+    else if ((horse.restDaysRemaining ?? 0) > 0) alertIcon = '🛌';
     else if (horse.needs.hunger < 32 || horse.needs.thirst < 32) alertIcon = '🌾';
     else if (horse.needs.hooves < 32) alertIcon = '🔨';
 
@@ -412,8 +413,12 @@ export function drawStaffSprite(
   ctx.arc(0, -22, 3.3, Math.PI, 0);
   ctx.fill();
 
-  // Active work progress bar when performing a task
-  if (
+  // Resting / injury recovery icon above staffer recovering from a riding tumble
+  if ((member.restDaysRemaining ?? 0) > 0) {
+    ctx.font = '11px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('🩹', 0, -28);
+  } else if (
     member.currentTask &&
     member.currentTask.kind !== 'patrol' &&
     member.path.length === 0 &&

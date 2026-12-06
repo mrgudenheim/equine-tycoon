@@ -42,7 +42,7 @@ export function EventsModal({
   const tierDef = COMPETITION_TIER_DEFS[tier];
 
   const eligibleHorses = world.horses.filter(
-    (h) => h.ageYears >= 3 && h.condition === 'healthy'
+    (h) => h.ageYears >= 3 && h.condition === 'healthy' && (h.restDaysRemaining ?? 0) === 0
   );
 
   const toggleHorse = (id: string) => {
@@ -227,6 +227,11 @@ export function EventsModal({
                             ? '🥉'
                             : `#${e.place}`}{' '}
                       <strong>{e.horseName}</strong> ({e.owner})
+                      {e.injured && (
+                        <span style={{ marginLeft: 6, color: '#a6382d', fontWeight: 700, fontSize: 11 }}>
+                          🩹 Minor Strain
+                        </span>
+                      )}
                     </span>
                     <span>
                       Score <strong>{e.score.toFixed(1)}</strong>

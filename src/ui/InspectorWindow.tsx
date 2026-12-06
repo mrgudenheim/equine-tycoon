@@ -587,6 +587,19 @@ function HorseInspector({
 
       {vetTip && <div className="vet-tip-box">🩺 {vetTip}</div>}
 
+      {(horse.restDaysRemaining ?? 0) > 0 && (
+        <div
+          className="vet-tip-box"
+          style={{ background: '#f8e6d4', borderColor: '#b8622a', color: '#6b2c0c' }}
+        >
+          🛌 <strong>Stall Rest Recovery:</strong> {horse.restDaysRemaining}{' '}
+          {horse.restDaysRemaining === 1 ? 'day' : 'days'} remaining
+          {horse.condition !== 'healthy'
+            ? ' (needs Vet/Farrier treatment first)'
+            : ' (cleared to work once rested)'}
+        </div>
+      )}
+
       {(() => {
         const handler = horse.leadByStaffId
           ? world.staff.find((s) => s.id === horse.leadByStaffId)
@@ -885,8 +898,15 @@ function StaffInspector({
 
       <div className="kv-grid">
         <span className="kv-label">Activity</span>
-        <span className="kv-value">
-          {member.currentTask ? member.currentTask.label : 'Idle'}
+        <span
+          className="kv-value"
+          style={{ color: (member.restDaysRemaining ?? 0) > 0 ? '#a6382d' : undefined }}
+        >
+          {(member.restDaysRemaining ?? 0) > 0
+            ? `🩹 Recovering from tumble (${member.restDaysRemaining}d rest)`
+            : member.currentTask
+              ? member.currentTask.label
+              : 'Idle'}
         </span>
         <span className="kv-label">Tasks Done</span>
         <span className="kv-value">{member.tasksCompleted}</span>

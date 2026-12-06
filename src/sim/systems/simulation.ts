@@ -46,9 +46,27 @@ export function stepSimulation(world: WorldState): void {
     world.clock.tickInDay -= TICKS_PER_DAY;
     world.clock.day += 1;
     world.totalDaysElapsed += 1;
-    // Reset daily treat counter, roll daily weather & evaluate boarding contracts
+    // Reset daily treat counter, tick stall rest & rider recovery, roll daily weather & evaluate boarding contracts
     for (const h of world.horses) {
       h.treatsToday = 0;
+      if ((h.restDaysRemaining ?? 0) > 0 && h.condition === 'healthy') {
+        h.restDaysRemaining = Math.max(0, (h.restDaysRemaining ?? 0) - 1);
+        if (h.restDaysRemaining === 0) {
+          pushNews(
+            world,
+            `✅ ${h.name} completed stall rest and is cleared to return to work!`,
+            'good'
+          );
+        }
+      }
+    }
+    for (const s of world.staff) {
+      if ((s.restDaysRemaining ?? 0) > 0) {
+        s.restDaysRemaining = Math.max(0, (s.restDaysRemaining ?? 0) - 1);
+        if (s.restDaysRemaining === 0) {
+          pushNews(world, `✅ ${s.name} has recovered from their tumble and is back on duty!`, 'good');
+        }
+      }
     }
     rollDailyWeather(world);
     stepBoardingContractsDaily(world);

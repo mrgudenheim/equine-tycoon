@@ -388,10 +388,11 @@ export function stepHorses(world: WorldState, stepFactor: number): void {
     const atStall =
       stall !== null && curTileX === stall.x && curTileY === stall.y;
 
-    // Determine whether horse wants to be in pasture or stall right now
+    // Determine whether horse wants to be in pasture or stall right now (injured or on stall rest -> stay in stall!)
+    const needsStallRest = horse.condition !== 'healthy' || (horse.restDaysRemaining ?? 0) > 0;
     const wantsPasture =
       pasture !== null &&
-      (stall === null || (isTurnoutHours && horse.needs.energy > 28 && horse.condition === 'healthy'));
+      (stall === null || (isTurnoutHours && horse.needs.energy > 28 && !needsStallRest));
 
     if (horse.leadByStaffId) {
       // Escorted by a Caretaker or Trainer — staffSim smoothly drives movement along the lead rope

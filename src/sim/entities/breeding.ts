@@ -173,7 +173,9 @@ export function startBreeding(
   if (dam.sex !== 'mare') return { ok: false, cost: 0, reason: 'Dam must be a Mare' };
   if (dam.ageYears < 3) return { ok: false, cost: 0, reason: 'Mare must be an adult (3+ yrs)' };
   if (dam.pregnancy) return { ok: false, cost: 0, reason: `${dam.name} is already expecting a foal!` };
-  if (dam.condition !== 'healthy') return { ok: false, cost: 0, reason: 'Mare must be healthy to breed' };
+  if (dam.condition !== 'healthy' || (dam.restDaysRemaining ?? 0) > 0) {
+    return { ok: false, cost: 0, reason: 'Mare must be healthy and cleared from stall rest to breed' };
+  }
 
   let sireName = '';
   let sireBreed: HorseBreed = dam.breed;

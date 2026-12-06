@@ -20,7 +20,7 @@ import type {
 } from '../types';
 import { recordExpense } from '../systems/economy';
 import { hasMaintenanceShed } from '../systems/maintenance';
-import { consumeFeedForHorse } from '../systems/nutrition';
+import { consumeFeedForHorse, resolveHorseFeedPlan } from '../systems/nutrition';
 import { findPath } from '../systems/pathfinding';
 import { recomputeArenas } from '../world/arenaBuilder';
 import { pushNews, recomputeEstateRating } from '../world/buildActions';
@@ -600,6 +600,7 @@ function pickNextTask(world: WorldState, member: StaffMember): StaffTask | null 
       const trainable = world.horses.find(
         (h) =>
           h.condition === 'healthy' &&
+          (h.restDaysRemaining ?? 0) === 0 &&
           !h.leadByStaffId &&
           h.needs.energy > 42 &&
           (h.stats.grace < h.potentials.grace ||
@@ -735,11 +736,22 @@ function completeTask(world: WorldState, member: StaffMember, task: StaffTask): 
         const medCost = 35;
         world.cash = Math.max(0, world.cash - medCost);
         recordExpense(world, 'vetAndFarrier', medCost);
+        const wasStrain = horse.condition === 'minor_strain';
+        const hasJoint = resolveHorseFeedPlan(world, horse).supplements.includes('joint');
+        const restDays = wasStrain ? (hasJoint ? 1 : 2) : 1;
         horse.condition = 'healthy';
+        horse.restDaysRemaining = Math.max(horse.restDaysRemaining ?? 0, restDays);
         horse.needs.health = Math.min(100, horse.needs.health + 35);
         horse.healthTraitRevealed = true;
-        logStaffActivity(member, `Treated ${horse.name} (-$${medCost} supplies)`);
-        pushNews(world, `${member.name} successfully treated ${horse.name}!`, 'good');
+        logStaffActivity(
+          member,
+          `Treated ${horse.name} (-$${medCost} supplies · ${horse.restDaysRemaining}d stall rest)`
+        );
+        pushNews(
+          world,
+          `${member.name} treated ${horse.name}! Needs ${horse.restDaysRemaining}d stall rest to recover.`,
+          'good'
+        );
         member.tasksCompleted++;
       }
       break;
@@ -766,7 +778,12 @@ function completeTask(world: WorldState, member: StaffMember, task: StaffTask): 
         horse.needs.hooves = 100;
         if (horse.condition === 'sore_hooves') {
           horse.condition = 'healthy';
-          pushNews(world, `${member.name} cured ${horse.name}'s sore hooves!`, 'good');
+          horse.restDaysRemaining = Math.max(horse.restDaysRemaining ?? 0, 1);
+          pushNews(
+            world,
+            `${member.name} cured ${horse.name}'s sore hooves (1d stall rest).`,
+            'good'
+          );
         }
         logStaffActivity(
           member,
@@ -863,10 +880,46 @@ function completeTask(world: WorldState, member: StaffMember, task: StaffTask): 
         horse.stats.agility = Math.min(horse.potentials.agility, horse.stats.agility + gain);
         horse.stats.stamina = Math.min(horse.potentials.stamina, horse.stats.stamina + Math.ceil(gain * 0.7));
         horse.stats.speed = Math.min(horse.potentials.speed, horse.stats.speed + Math.ceil(gain * 0.7));
+        const energyBefore = horse.needs.energy;
         horse.needs.energy = Math.max(15, horse.needs.energy - 14);
         if (horse.leadByStaffId === member.id) {
           horse.leadByStaffId = null;
         }
+
+        // Preventable strain / rider tumble check on rutted footing, unsafe arenas, or hot/tired mounts
+        const arena = (world.arenas ?? []).find((a) => a.name === task.escortVenueName) ?? world.arenas?.[0];
+        let strainRisk = 0;
+        if (arena && arena.avgFootingQuality < 55) strainRisk += 0.1;
+        if (arena && arena.ratings.safety < 5.5) strainRisk += 0.08;
+        if (energyBefore < 35) strainRisk += 0.1;
+        if (strainRisk > 0) {
+          const hasJoint = resolveHorseFeedPlan(world, horse).supplements.includes('joint');
+          if (hasJoint) strainRisk *= 0.45;
+          if (Math.random() < strainRisk) {
+            const restDays = hasJoint ? 1 : 2;
+            horse.condition = 'minor_strain';
+            horse.restDaysRemaining = restDays;
+            pushNews(
+              world,
+              `🩹 ${horse.name} pulled a minor strain during schooling — drag arena footing and call a Vet!`,
+              'warn'
+            );
+          }
+        }
+
+        const riderRisk =
+          (horse.effectiveTemperament < 38 ? 0.07 : 0) +
+          (arena && arena.ratings.safety < 5.0 ? 0.06 : 0);
+        if (riderRisk > 0 && Math.random() < riderRisk) {
+          member.restDaysRemaining = 2;
+          logStaffActivity(member, `Took a minor tumble schooling ${horse.name} (2d rest)`);
+          pushNews(
+            world,
+            `🩹 Trainer ${member.name} took a minor tumble schooling ${horse.name} and needs 2 days of rest!`,
+            'warn'
+          );
+        }
+
         logStaffActivity(member, `Schooled ${horse.name} (+${gain} stats)`);
         member.tasksCompleted++;
       }
@@ -906,6 +959,19 @@ function completeTask(world: WorldState, member: StaffMember, task: StaffTask): 
 
 export function stepStaff(world: WorldState, stepFactor: number): void {
   for (const member of world.staff) {
+    // Staff recovering from a riding tumble rest off-duty until cleared
+    if ((member.restDaysRemaining ?? 0) > 0) {
+      if (member.currentTask) {
+        for (const h of world.horses) {
+          if (h.leadByStaffId === member.id) h.leadByStaffId = null;
+        }
+        member.currentTask = null;
+        member.path = [];
+      }
+      member.animPhase += 0.04 * stepFactor;
+      continue;
+    }
+
     if (!member.currentTask) {
       const next = pickNextTask(world, member);
       if (!next) continue;

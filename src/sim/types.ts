@@ -430,6 +430,8 @@ export interface Horse {
   transitWaitTicks?: number;
   /** Brief showcase pause at a competition venue before returning to stall/pasture */
   competitionHoldTicks?: number;
+  /** Mandatory stall-rest recovery days after injury/illness treatment */
+  restDaysRemaining?: number;
   /** Staff ID currently leading this horse on a lead rope */
   leadByStaffId?: string | null;
 }
@@ -457,6 +459,7 @@ export interface CompetitionResultEntry {
   score: number;
   place: number;
   prize: number;
+  injured?: boolean;
 }
 
 export interface CompetitionRecord {
@@ -558,6 +561,8 @@ export interface StaffMember {
   zoneColor: string;
   animPhase: number;
   activityLog: string[];
+  /** Recovery rest days after a minor riding tumble/bump */
+  restDaysRemaining?: number;
   duties?: GroundskeeperDuties;
 }
 

@@ -283,6 +283,20 @@ function beginMainActivity(world: WorldState, guest: Guest): void {
     world.cash += fee;
     recordIncome(world, 'trailTickets', fee);
     guest.activityLabel = `Riding ${trail?.name ?? 'trail'}`;
+    if (trail && trail.ratings.safety < 6.0 && Math.random() < 0.1) {
+      addGuestThought(
+        world,
+        guest,
+        'Took a minor bump on that steep trail — resting on a bench to catch my breath!',
+        'warn'
+      );
+      guest.happiness = Math.max(25, guest.happiness - 14);
+      guest.energy = Math.max(15, guest.energy - 35);
+      guest.state = 'resting';
+      guest.activityLabel = 'Resting after a trail bump';
+      guest.activityTicksRemaining = 28;
+      return;
+    }
     if (trail && trail.ratings.scenic >= 6.5) {
       addGuestThought(world, guest, `${trail.name} was gorgeous and peaceful!`, 'good');
       guest.happiness = Math.min(100, guest.happiness + 16);
@@ -313,6 +327,24 @@ function beginMainActivity(world: WorldState, guest: Guest): void {
 
     // Check horse temperament & arena footing quality for authentic RCT feedback!
     const schoolHorse = world.horses.find((h) => !h.isBoarded && h.condition === 'healthy') ?? world.horses[0];
+    if (
+      ((schoolHorse && schoolHorse.effectiveTemperament < 38) ||
+        (arena && (arena.avgFootingQuality < 55 || arena.ratings.safety < 5.5))) &&
+      Math.random() < 0.1
+    ) {
+      addGuestThought(
+        world,
+        guest,
+        `Took a small tumble during my lesson — sitting out on a bench to recover!`,
+        'warn'
+      );
+      guest.happiness = Math.max(25, guest.happiness - 14);
+      guest.energy = Math.max(15, guest.energy - 35);
+      guest.state = 'resting';
+      guest.activityLabel = 'Resting after a riding tumble';
+      guest.activityTicksRemaining = 28;
+      return;
+    }
     if (schoolHorse && schoolHorse.effectiveTemperament < 42) {
       addGuestThought(
         world,

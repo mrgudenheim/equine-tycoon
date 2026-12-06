@@ -43,7 +43,13 @@ export function HorseMarketModal({
   const [selectedSireKey, setSelectedSireKey] = useState<string>('');
 
   const eligibleMares = world.horses.filter(
-    (h) => !h.isBoarded && h.sex === 'mare' && h.ageYears >= 3 && !h.pregnancy && h.condition === 'healthy'
+    (h) =>
+      !h.isBoarded &&
+      h.sex === 'mare' &&
+      h.ageYears >= 3 &&
+      !h.pregnancy &&
+      h.condition === 'healthy' &&
+      (h.restDaysRemaining ?? 0) === 0
   );
   const ownedStallions = world.horses.filter(
     (h) => !h.isBoarded && h.sex === 'stallion' && h.ageYears >= 3 && h.condition === 'healthy'
@@ -360,7 +366,12 @@ export function HorseMarketModal({
                             }}
                           >
                             {formatTrait(h.condition)}
-                          </strong>{' '}
+                          </strong>
+                          {(h.restDaysRemaining ?? 0) > 0 && (
+                            <span style={{ color: '#9c4d14', fontWeight: 700 }}>
+                              {' '}· 🛌 {h.restDaysRemaining}d Rest
+                            </span>
+                          )}{' '}
                           · Happy {Math.round(h.needs.happiness)}%
                         </div>
                       </div>

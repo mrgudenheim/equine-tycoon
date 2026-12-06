@@ -148,7 +148,15 @@ export function StaffModal({
 
                     <div className="entity-card-sub" style={{ marginTop: 5 }}>
                       Status:{' '}
-                      <strong>{s.currentTask ? s.currentTask.label : 'Looking for work'}</strong>
+                      <strong
+                        style={{ color: (s.restDaysRemaining ?? 0) > 0 ? '#a6382d' : undefined }}
+                      >
+                        {(s.restDaysRemaining ?? 0) > 0
+                          ? `🩹 Recovering from tumble (${s.restDaysRemaining}d rest)`
+                          : s.currentTask
+                            ? s.currentTask.label
+                            : 'Looking for work'}
+                      </strong>
                     </div>
                     <div className="entity-card-sub">
                       Work Zone:{' '}

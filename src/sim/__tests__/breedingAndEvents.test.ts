@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { TICKS_PER_DAY } from '../config';
 import {
   GESTATION_DAYS,
   previewBreedingOutcomes,
@@ -8,7 +9,11 @@ import {
 import { buyMarketHorse } from '../entities/horseSim';
 import { hireStaff } from '../entities/staffSim';
 import { createScenarioWorld, evaluateScenarioProgress } from '../persistence/scenarios';
-import { getEligibleCourses, hostCompetition } from '../systems/competitions';
+import {
+  computeCompetitionStrainRisk,
+  getEligibleCourses,
+  hostCompetition,
+} from '../systems/competitions';
 import { stepSimulation } from '../systems/simulation';
 import { applyTileTool } from '../world/buildActions';
 import { addTrackPiece, createRaceTrack } from '../world/raceTrackBuilder';
@@ -187,5 +192,45 @@ describe('Phase 5: Breeding, Pedigrees, Competitions & Scenarios', () => {
     expect(reachedStartGate).toBe(true);
     expect(returnedToStall).toBe(true);
     expect(trainer.activityLog.some((l) => l.includes('Emerald Turf Track'))).toBe(true);
+  });
+
+  it('computes preventable strain risk, enforces stall rest & clears horse and trainer recovery daily', () => {
+    const world = createScenarioWorld('derby_downs');
+    expect(applyTileTool(world, 'barn_floor', 11, 16).ok).toBe(true);
+    expect(applyTileTool(world, 'obj_stall', 11, 16).ok).toBe(true);
+    world.market[0].horse.sex = 'mare';
+    expect(buyMarketHorse(world, world.market[0].id).ok).toBe(true);
+    expect(hireStaff(world, 'trainer', 3).ok).toBe(true);
+
+    const horse = world.horses[0];
+    const trainer = world.staff[0];
+
+    // Safe footing + rested horse = 0% injury risk
+    expect(computeCompetitionStrainRisk(world, horse, 'jumping', 95, 8.5, 90)).toBe(0);
+
+    // Poor footing + low safety + tired horse creates real risk, reduced by Joint Glucosamine
+    const riskNoSupp = computeCompetitionStrainRisk(world, horse, 'jumping', 35, 5.0, 35);
+    expect(riskNoSupp).toBeGreaterThan(0.2);
+    horse.feedPlanOverride = { forage: 'grass_hay', grain: 'none', supplements: ['joint'] };
+    const riskWithJoint = computeCompetitionStrainRisk(world, horse, 'jumping', 35, 5.0, 35);
+    expect(riskWithJoint).toBeLessThan(riskNoSupp);
+
+    // Horse on stall rest is blocked from breeding; Trainer resting takes no tasks
+    horse.condition = 'healthy';
+    horse.restDaysRemaining = 2;
+    trainer.restDaysRemaining = 1;
+    expect(startBreeding(world, horse.id, { kind: 'stud', studId: world.studDirectory[0].id }).ok).toBe(false);
+
+    // Advance 1 full day -> Trainer recovers to 0d rest, Horse ticks from 2d -> 1d
+    world.clock.speed = 1;
+    world.clock.tickInDay = TICKS_PER_DAY - 1;
+    stepSimulation(world);
+    expect(trainer.restDaysRemaining).toBe(0);
+    expect(horse.restDaysRemaining).toBe(1);
+
+    // Advance 1 more day -> Horse clears stall rest completely!
+    world.clock.tickInDay = TICKS_PER_DAY - 1;
+    stepSimulation(world);
+    expect(horse.restDaysRemaining).toBe(0);
   });
 });

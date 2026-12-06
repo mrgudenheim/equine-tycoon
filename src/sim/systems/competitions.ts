@@ -11,6 +11,7 @@ import type {
 } from '../types';
 import { formatDayStamp, pushNews, recomputeEstateRating } from '../world/buildActions';
 import { recordExpense, recordIncome } from './economy';
+import { resolveHorseFeedPlan } from './nutrition';
 
 const RIVAL_HORSES = [
   ['Duchess Aria', 'Ashford Stables'],
@@ -27,6 +28,7 @@ export interface EligibleCourseOption {
   ratingSummary: string;
   linkedGrandstands: number;
   footingQuality: number;
+  safetyRating: number;
 }
 
 export function getEligibleCourses(
@@ -42,6 +44,7 @@ export function getEligibleCourses(
         ratingSummary: `Accuracy ${a.ratings.difficulty.toFixed(1)} · Flow ${a.ratings.flow.toFixed(1)}`,
         linkedGrandstands: a.linkedGrandstands,
         footingQuality: a.avgFootingQuality,
+        safetyRating: a.ratings.safety,
       }));
   }
   if (discipline === 'jumping') {
@@ -53,6 +56,7 @@ export function getEligibleCourses(
         ratingSummary: `${a.jumpSequence.length} jumps · Exc ${a.ratings.excitement.toFixed(1)}`,
         linkedGrandstands: a.linkedGrandstands,
         footingQuality: a.avgFootingQuality,
+        safetyRating: a.ratings.safety,
       }));
   }
   if (discipline === 'xc') {
@@ -64,6 +68,7 @@ export function getEligibleCourses(
         ratingSummary: `${c.obstacles.length} obstacles · Chal ${c.ratings.challenge.toFixed(1)}`,
         linkedGrandstands: 0,
         footingQuality: 90,
+        safetyRating: c.ratings.safety,
       }));
   }
   return (world.raceTracks ?? [])
@@ -74,7 +79,39 @@ export function getEligibleCourses(
       ratingSummary: `Thrill ${t.ratings.thrill.toFixed(1)} · Prestige ${t.ratings.prestige.toFixed(1)}`,
       linkedGrandstands: t.linkedGrandstands,
       footingQuality: t.avgFootingQuality,
+      safetyRating: t.ratings.safety,
     }));
+}
+
+/**
+ * Compute preventable minor-strain risk (0..0.65) for a horse competing on a venue.
+ * Well-maintained footing, safe courses, rested horses, Joint Glucosamine & proper shoes keep risk at 0%.
+ */
+export function computeCompetitionStrainRisk(
+  world: WorldState,
+  horse: Horse,
+  discipline: CompetitionDiscipline,
+  footingQuality: number,
+  safetyRating: number,
+  energyBefore: number
+): number {
+  let risk = 0;
+  if (footingQuality < 40) risk += 0.24;
+  else if (footingQuality < 60) risk += 0.14;
+  if (safetyRating < 5.5) risk += 0.14;
+  if (energyBefore < 45) risk += 0.16;
+  if (risk <= 0) return 0;
+
+  const plan = resolveHorseFeedPlan(world, horse);
+  if (plan.supplements.includes('joint')) risk *= 0.45;
+  if (
+    horse.shoeType === 'steel' ||
+    ((discipline === 'jumping' || discipline === 'xc') && horse.shoeType === 'studded_jump')
+  ) {
+    risk *= 0.75;
+  }
+  if (horse.healthTrait === 'robust') risk *= 0.65;
+  return Math.min(0.65, risk);
 }
 
 function scoreHorseForDiscipline(
@@ -130,11 +167,11 @@ export function hostCompetition(
     return { ok: false, cost: tierDef.hostCost, reason: 'Insufficient funds to host event' };
   }
 
-  // Validate entered estate horses (adult, healthy, owned or boarded)
+  // Validate entered estate horses (adult, healthy, not on stall rest)
   const validEntered: Horse[] = [];
   for (const hid of enteredHorseIds.slice(0, 2)) {
     const h = world.horses.find((x) => x.id === hid);
-    if (h && h.ageYears >= 3 && h.condition === 'healthy') {
+    if (h && h.ageYears >= 3 && h.condition === 'healthy' && (h.restDaysRemaining ?? 0) === 0) {
       validEntered.push(h);
     }
   }
@@ -152,6 +189,28 @@ export function hostCompetition(
   // Build entrant pool (entered horses + 4 named AI rivals)
   const entries: CompetitionResultEntry[] = [];
   for (const h of validEntered) {
+    const energyBefore = h.needs.energy;
+    const strainRisk = computeCompetitionStrainRisk(
+      world,
+      h,
+      discipline,
+      course.footingQuality,
+      course.safetyRating,
+      energyBefore
+    );
+    let strained = false;
+    if (strainRisk > 0 && Math.random() < strainRisk) {
+      strained = true;
+      const hasJoint = resolveHorseFeedPlan(world, h).supplements.includes('joint');
+      const restDays = hasJoint ? 2 : 3;
+      h.condition = 'minor_strain';
+      h.restDaysRemaining = restDays;
+      pushNews(
+        world,
+        `🩹 ${h.name} pulled a minor strain on ${course.name} — needs a Vet and ${restDays}d stall rest!`,
+        'warn'
+      );
+    }
     entries.push({
       horseName: h.name,
       horseId: h.id,
@@ -159,6 +218,7 @@ export function hostCompetition(
       score: scoreHorseForDiscipline(h, discipline, course.footingQuality),
       place: 0,
       prize: 0,
+      injured: strained,
     });
     // Event exertion
     h.needs.energy = Math.max(18, h.needs.energy - 20);

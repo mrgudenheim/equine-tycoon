@@ -227,29 +227,46 @@ describe('6 Playable Biomes: Terrain, Gameplay Modifiers & Persistence', () => {
     expect(applyTileTool(alpine, 'surface_wood_bridge', gentleSlope!.x, gentleSlope!.y).ok).toBe(true);
   });
 
-  it('propagates stream flow across flat 1-tile channels connected to sloped water while keeping 2x3 ponds calm', () => {
+  it('propagates stream flow across interior channels & bends while keeping flat endpoints and ponds calm', () => {
     const world = createScenarioWorld('sandbox', 'meadow', 4219);
-    // Build a clean test stream in the flat center:
-    // (12, 12) sloped down to the right -> flat channel (13, 12), (14, 12) -> 2x3 pond at x=15..17, y=12..13
+    // Flat springhead (11,12) -> sloped (12,12) -> flat bend (13,12) -> flat (13,13) -> flat (14,13) -> 2x3 pond (15..17, 13..14)
+    world.heights[12][11] = 2;
+    world.heights[13][11] = 2;
     world.heights[12][12] = 2;
     world.heights[13][12] = 2;
-    for (let x = 12; x <= 14; x++) {
-      world.tiles[12][x].surface = 'water';
-    }
-    for (let y = 12; y <= 13; y++) {
+    world.tiles[12][11].surface = 'water'; // flat 1-neighbor first tile (springhead)
+    world.tiles[12][12].surface = 'water'; // sloped downhill East (+x)
+    world.tiles[12][13].surface = 'water'; // flat 90° bend: West(3) -> South(2)
+    world.tiles[13][13].surface = 'water'; // flat 90° bend: North(0) -> East(1)
+    world.tiles[13][14].surface = 'water'; // flat straight: West(3) -> East(1) into pond
+    for (let y = 13; y <= 14; y++) {
       for (let x = 15; x <= 17; x++) {
         world.tiles[y][x].surface = 'water';
       }
     }
 
     const field = getWaterFlowField(world);
-    // Sloped upstream tile AND both flat single-tile channel tiles flow East (+x) toward the pond
-    for (const x of [12, 13, 14]) {
-      expect(isFlowingStreamTile(world, x, 12)).toBe(true);
-      expect(field.dirX[12 * world.size + x]).toBeGreaterThan(0.5);
-    }
+    // Flat first tile (1 neighbor) stays calm!
+    expect(isFlowingStreamTile(world, 11, 12)).toBe(false);
+
+    // Interior channel tiles & 90° bends connect exact upstream -> downstream water edges
+    const bend1 = 12 * world.size + 13;
+    expect(isFlowingStreamTile(world, 13, 12)).toBe(true);
+    expect(field.inDir[bend1]).toBe(3);  // enters from West (12,12)
+    expect(field.outDir[bend1]).toBe(2); // exits to South (13,13)
+
+    const bend2 = 13 * world.size + 13;
+    expect(isFlowingStreamTile(world, 13, 13)).toBe(true);
+    expect(field.inDir[bend2]).toBe(0);  // enters from North (13,12)
+    expect(field.outDir[bend2]).toBe(1); // exits to East (14,13)
+
+    const intoPond = 13 * world.size + 14;
+    expect(isFlowingStreamTile(world, 14, 13)).toBe(true);
+    expect(field.inDir[intoPond]).toBe(3);  // enters from West (13,13)
+    expect(field.outDir[intoPond]).toBe(1); // exits to East (15,13 pond)
+
     // All 6 tiles of the 2x3 pond stay calm (kind === 0)
-    for (let y = 12; y <= 13; y++) {
+    for (let y = 13; y <= 14; y++) {
       for (let x = 15; x <= 17; x++) {
         expect(isFlowingStreamTile(world, x, y)).toBe(false);
         expect(field.kind[y * world.size + x]).toBe(0);

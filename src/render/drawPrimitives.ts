@@ -200,8 +200,8 @@ export function drawGroundTile(
   skipTallGrass = false,
   heightSpan = 0,
   waterFlowKind = 0,
-  waterFlowDx = 0,
-  waterFlowDy = 0,
+  waterInDir = -1,
+  waterOutDir = -1,
   cameraRotation: 0 | 1 | 2 | 3 = 0
 ): void {
   const bDef = BIOME_DEFS[biome] ?? BIOME_DEFS.meadow;
@@ -475,64 +475,53 @@ export function drawGroundTile(
 
   // Surface texture accents
   if (surface === 'water') {
-    if (heightSpan === 1 || waterFlowKind === 1) {
-      // 🌊 Flowing stream (both sloped rapids AND connected flat 1-tile channels):
-      // Convert world-space flow vector into exact rotated isometric screen-space direction
-      let ux = 0;
-      let uy = 1;
-      if (waterFlowDx !== 0 || waterFlowDy !== 0) {
-        let rdx: number;
-        let rdy: number;
-        if (cameraRotation === 0) {
-          rdx = waterFlowDx;
-          rdy = waterFlowDy;
-        } else if (cameraRotation === 1) {
-          rdx = waterFlowDy;
-          rdy = -waterFlowDx;
-        } else if (cameraRotation === 2) {
-          rdx = -waterFlowDx;
-          rdy = -waterFlowDy;
-        } else {
-          rdx = -waterFlowDy;
-          rdy = waterFlowDx;
-        }
-        const sdx = (rdx - rdy) * 32;
-        const sdy = (rdx + rdy) * 16;
-        const len = Math.hypot(sdx, sdy);
-        if (len > 1e-4) {
-          ux = sdx / len;
-          uy = sdy / len;
-        }
-      } else if (heightSpan === 1) {
-        const sorted = [quad[0], quad[1], quad[2], quad[3]].sort((a, b) => a.sy - b.sy);
-        const topX = (sorted[0].sx + sorted[1].sx) * 0.5;
-        const topY = (sorted[0].sy + sorted[1].sy) * 0.5;
-        const botX = (sorted[2].sx + sorted[3].sx) * 0.5;
-        const botY = (sorted[2].sy + sorted[3].sy) * 0.5;
-        const len = Math.hypot(botX - topX, botY - topY) || 1;
-        ux = (botX - topX) / len;
-        uy = (botY - topY) / len;
-      }
+    if ((heightSpan === 1 || waterFlowKind === 1) && waterInDir >= 0 && waterOutDir >= 0) {
+      // 🌊 Flowing stream: draw animated current streaks curving smoothly along the quadratic Bézier
+      // from the exact upstream water edge midpoint through (cx, cy) to the downstream water edge midpoint!
+      const inSide = (waterInDir - cameraRotation + 4) & 3;
+      const outSide = (waterOutDir - cameraRotation + 4) & 3;
+      const inA = quad[inSide];
+      const inB = quad[(inSide + 1) & 3];
+      const outA = quad[outSide];
+      const outB = quad[(outSide + 1) & 3];
 
-      const px = -uy;
-      const py = ux;
+      const p0x = (inA.sx + inB.sx) * 0.5;
+      const p0y = (inA.sy + inB.sy) * 0.5;
+      const p1x = cx;
+      const p1y = cy;
+      const p2x = (outA.sx + outB.sx) * 0.5;
+      const p2y = (outA.sy + outB.sy) * 0.5;
+
       const isRapids = heightSpan === 1;
-      const speed = isRapids ? 1.75 : 1.25;
-      const spanPx = 22;
-      ctx.strokeStyle = isRapids ? 'rgba(238, 251, 255, 0.78)' : 'rgba(232, 248, 255, 0.62)';
+      const speed = isRapids ? 1.7 : 1.25;
+      ctx.strokeStyle = isRapids ? 'rgba(238, 251, 255, 0.78)' : 'rgba(232, 248, 255, 0.64)';
       ctx.lineWidth = isRapids ? 1.35 : 1.2;
       ctx.beginPath();
+
+      const evalOffsetPt = (t: number, lat: number): [number, number] => {
+        const omt = 1 - t;
+        const bx = omt * omt * p0x + 2 * omt * t * p1x + t * t * p2x;
+        const by = omt * omt * p0y + 2 * omt * t * p1y + t * t * p2y;
+        const tx = 2 * omt * (p1x - p0x) + 2 * t * (p2x - p1x);
+        const ty = 2 * omt * (p1y - p0y) + 2 * t * (p2y - p1y);
+        const tLen = Math.hypot(tx, ty) || 1;
+        return [bx + (-ty / tLen) * lat, by + (tx / tLen) * lat];
+      };
+
       const tileOffset = (wx * 0.23 + wy * 0.19) % 1;
       for (let i = 0; i < 3; i++) {
-        const lateral = (i - 1) * 5.2;
-        const baseX = cx + px * lateral;
-        const baseY = cy + py * lateral;
+        const lat = (i - 1) * 4.2;
         const phase = (timeSec * speed + tileOffset + i * 0.34) % 1;
-        const p0 = Math.max(0.05, phase - 0.22) - 0.5;
-        const p1 = Math.min(0.95, phase + 0.14) - 0.5;
-        if (p1 > p0) {
-          ctx.moveTo(baseX + ux * (p0 * spanPx), baseY + uy * (p0 * spanPx));
-          ctx.lineTo(baseX + ux * (p1 * spanPx), baseY + uy * (p1 * spanPx));
+        const t0 = Math.max(0.08, phase - 0.22);
+        const t1 = Math.min(0.92, phase + 0.14);
+        if (t1 > t0 + 0.04) {
+          const tm = (t0 + t1) * 0.5;
+          const [x0, y0] = evalOffsetPt(t0, lat);
+          const [xm, ym] = evalOffsetPt(tm, lat);
+          const [x1, y1] = evalOffsetPt(t1, lat);
+          ctx.moveTo(x0, y0);
+          ctx.lineTo(xm, ym);
+          ctx.lineTo(x1, y1);
         }
       }
       ctx.stroke();

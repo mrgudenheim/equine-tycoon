@@ -3,12 +3,16 @@ import { getTileAvgHeight, getTileHeightSpan, isInBounds } from './tileGrid';
 
 export interface WaterFlowField {
   size: number;
-  /** 0 = calm water (pond/lake/isolated puddle), 1 = flowing stream/rapids, 2 = waterfall */
+  /** 0 = calm water (pond/lake/flat endpoint/isolated puddle), 1 = flowing stream/rapids, 2 = waterfall */
   kind: Uint8Array;
   /** World-space unit flow vector X (-1..+1) */
   dirX: Float32Array;
   /** World-space unit flow vector Y (-1..+1) */
   dirY: Float32Array;
+  /** World cardinal side (0=N, 1=E, 2=S, 3=W, -1=none) where stream enters this tile */
+  inDir: Int8Array;
+  /** World cardinal side (0=N, 1=E, 2=S, 3=W, -1=none) where stream exits this tile */
+  outDir: Int8Array;
 }
 
 const flowCache = new WeakMap<WorldState, WaterFlowField>();
@@ -17,11 +21,12 @@ export function invalidateWaterFlowCache(world: WorldState): void {
   flowCache.delete(world);
 }
 
-const DIRS4: readonly [number, number][] = [
-  [1, 0],
-  [-1, 0],
-  [0, 1],
+// Canonical cardinal order matching renderer sides: 0 = N (0,-1), 1 = E (+1,0), 2 = S (0,+1), 3 = W (-1,0)
+const CARDINAL_DIRS: readonly [number, number][] = [
   [0, -1],
+  [1, 0],
+  [0, 1],
+  [-1, 0],
 ];
 
 function isWaterOrBridge(world: WorldState, x: number, y: number): boolean {
@@ -47,12 +52,21 @@ function isInPondBlock(world: WorldState, x: number, y: number): boolean {
   );
 }
 
+function countWaterNeighbors(world: WorldState, x: number, y: number): number {
+  let c = 0;
+  for (let d = 0; d < 4; d++) {
+    if (isWaterOrBridge(world, x + CARDINAL_DIRS[d][0], y + CARDINAL_DIRS[d][1])) c++;
+  }
+  return c;
+}
+
 /**
- * Compute (and cache) the water flow classification & world-space flow vectors for all water tiles:
- * - Waterfalls (span >= 2) and sloped rapids (span === 1) always flow downhill.
- * - Flat 1-tile-wide channel tiles (not part of a 2x2 pond block) connected to any sloped/waterfall
- *   water tile also flow smoothly along the channel toward lower water / ponds via harmonic smoothing.
- * - Multi-tile ponds / coves (part of any 2x2 water block) remain calm water (kind = 0).
+ * Compute (and cache) water flow classification & exact entry/exit edges for all water tiles:
+ * - Waterfalls (span >= 2) and sloped rapids (span === 1) flow downhill.
+ * - Flat 1-tile-wide interior channel tiles (>= 2 water/bridge neighbors, not in a 2x2 pond block)
+ *   connected to any sloped/waterfall water tile flow smoothly along the channel from their upstream
+ *   water neighbor to their downstream water neighbor (curving cleanly around 90-degree bends).
+ * - Flat first/last endpoint tiles (only 1 water neighbor) and 2x2+ pond tiles remain calm (kind = 0).
  */
 export function getWaterFlowField(world: WorldState): WaterFlowField {
   const cached = flowCache.get(world);
@@ -63,14 +77,18 @@ export function getWaterFlowField(world: WorldState): WaterFlowField {
   const kind = new Uint8Array(total);
   const dirX = new Float32Array(total);
   const dirY = new Float32Array(total);
+  const inDir = new Int8Array(total).fill(-1);
+  const outDir = new Int8Array(total).fill(-1);
+
   const isPond = new Uint8Array(total);
   const isChannel = new Uint8Array(total);
+  const isFlatEndpoint = new Uint8Array(total);
   const potential = new Float32Array(total);
   const fixedPot = new Uint8Array(total);
 
   const bfsQueue: number[] = [];
 
-  // 1. Classify waterfalls, sloped streams, pond blocks & narrow channel candidates
+  // 1. Classify waterfalls, sloped streams, pond blocks, flat endpoints & interior channel tiles
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const idx = y * size + x;
@@ -93,14 +111,19 @@ export function getWaterFlowField(world: WorldState): WaterFlowField {
         isPond[idx] = 1;
         fixedPot[idx] = 1;
       } else {
-        // Flat narrow channel tile (or wood bridge spanning a channel)
-        isChannel[idx] = 1;
+        const nbs = countWaterNeighbors(world, x, y);
+        if (surface === 'water' && nbs <= 1) {
+          // Flat first/last tile in a stream (springhead or end pool): stays calm, not flowing
+          isFlatEndpoint[idx] = 1;
+        } else {
+          // Interior flat narrow channel tile (or bridge spanning a channel)
+          isChannel[idx] = 1;
+        }
       }
     }
   }
 
-  // 2. Flood-fill from all sloped/waterfall water tiles through connected narrow channel tiles,
-  // tracking the nearest sloped/waterfall seed's elevation for each reached channel tile.
+  // 2. Flood-fill from all sloped/waterfall water tiles through connected narrow channel tiles
   const visited = new Uint8Array(total);
   const nearestSlopePot = new Float32Array(total);
   for (const seedIdx of bfsQueue) {
@@ -113,39 +136,31 @@ export function getWaterFlowField(world: WorldState): WaterFlowField {
     const cx = cur % size;
     const cy = (cur - cx) / size;
     const seedPot = nearestSlopePot[cur];
-    for (const [dx, dy] of DIRS4) {
-      const nx = cx + dx;
-      const ny = cy + dy;
+    for (let d = 0; d < 4; d++) {
+      const nx = cx + CARDINAL_DIRS[d][0];
+      const ny = cy + CARDINAL_DIRS[d][1];
       if (!isInBounds(nx, ny, size)) continue;
       const nIdx = ny * size + nx;
-      if (visited[nIdx] || !isChannel[nIdx]) continue;
-      visited[nIdx] = 1;
-      nearestSlopePot[nIdx] = seedPot;
-      if (tiles[ny][nx].surface === 'water') {
-        kind[nIdx] = 1;
-      }
-      bfsQueue.push(nIdx);
-    }
-  }
-
-  // Anchor dead-end channel tips (1 water neighbor) as either uphill springs (+25) or downhill outlets (-25)
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const idx = y * size + x;
-      if (kind[idx] !== 1 || fixedPot[idx]) continue;
-      let nbCount = 0;
-      for (const [dx, dy] of DIRS4) {
-        if (isWaterOrBridge(world, x + dx, y + dy)) nbCount++;
-      }
-      if (nbCount === 1) {
-        potential[idx] =
-          potential[idx] > nearestSlopePot[idx] ? potential[idx] + 25 : potential[idx] - 25;
-        fixedPot[idx] = 1;
+      if (visited[nIdx]) continue;
+      if (isChannel[nIdx]) {
+        visited[nIdx] = 1;
+        nearestSlopePot[nIdx] = seedPot;
+        if (tiles[ny][nx].surface === 'water') {
+          kind[nIdx] = 1;
+        }
+        bfsQueue.push(nIdx);
+      } else if (isFlatEndpoint[nIdx]) {
+        // Anchor flat endpoint potential so interior tiles flow cleanly away from uphill springs / toward outlets
+        visited[nIdx] = 1;
+        nearestSlopePot[nIdx] = seedPot;
+        potential[nIdx] =
+          potential[nIdx] > seedPot ? potential[nIdx] + 25 : potential[nIdx] - 25;
+        fixedPot[nIdx] = 1;
       }
     }
   }
 
-  // 3. Harmonic relaxation on flat flowing channel tiles -> strictly monotonic potential downhill!
+  // 3. Harmonic relaxation on interior flowing channel tiles -> strictly monotonic potential downhill!
   const freeChannelIndices: number[] = [];
   for (let i = 0; i < total; i++) {
     if ((kind[i] === 1 || (isChannel[i] && visited[i])) && !fixedPot[i]) {
@@ -153,16 +168,16 @@ export function getWaterFlowField(world: WorldState): WaterFlowField {
     }
   }
   if (freeChannelIndices.length > 0) {
-    for (let iter = 0; iter < 32; iter++) {
+    for (let iter = 0; iter < 40; iter++) {
       for (let k = 0; k < freeChannelIndices.length; k++) {
         const idx = freeChannelIndices[k];
         const x = idx % size;
         const y = (idx - x) / size;
         let sum = 0;
         let cnt = 0;
-        for (const [dx, dy] of DIRS4) {
-          const nx = x + dx;
-          const ny = y + dy;
+        for (let d = 0; d < 4; d++) {
+          const nx = x + CARDINAL_DIRS[d][0];
+          const ny = y + CARDINAL_DIRS[d][1];
           if (!isWaterOrBridge(world, nx, ny)) continue;
           sum += potential[ny * size + nx];
           cnt++;
@@ -172,62 +187,84 @@ export function getWaterFlowField(world: WorldState): WaterFlowField {
     }
   }
 
-  // 4. Compute smooth unit world-space flow vectors (dirX, dirY) for every flowing tile
+  // 4. Determine exact upstream entry edge (inDir) & downstream exit edge (outDir) connecting adjacent water tiles
   for (let y = 0; y < size; y++) {
     for (let x = 0; x < size; x++) {
       const idx = y * size + x;
       if (kind[idx] === 0) continue;
 
       const span = getTileHeightSpan(heights, x, y);
-      let fx = 0;
-      let fy = 0;
+      const herePot = potential[idx];
 
-      if (span >= 1) {
-        // Exact topographic downhill slope vector from the 4 corner heights
+      // Gather connected water/bridge neighbors with their hydraulic potentials
+      const neighbors: { d: number; pot: number; isPondNb: boolean }[] = [];
+      for (let d = 0; d < 4; d++) {
+        const nx = x + CARDINAL_DIRS[d][0];
+        const ny = y + CARDINAL_DIRS[d][1];
+        if (!isWaterOrBridge(world, nx, ny)) continue;
+        const nIdx = ny * size + nx;
+        neighbors.push({ d, pot: potential[nIdx], isPondNb: isPond[nIdx] === 1 });
+      }
+
+      if (neighbors.length >= 2) {
+        // Connect the highest-potential upstream water neighbor -> lowest-potential downstream water neighbor!
+        neighbors.sort((a, b) => b.pot - a.pot);
+        const up = neighbors[0];
+        const down = neighbors[neighbors.length - 1];
+        inDir[idx] = up.d;
+        outDir[idx] = down.d;
+
+        // World vector from entry edge midpoint to exit edge midpoint
+        const fx = CARDINAL_DIRS[down.d][0] - CARDINAL_DIRS[up.d][0];
+        const fy = CARDINAL_DIRS[down.d][1] - CARDINAL_DIRS[up.d][1];
+        const len = Math.hypot(fx, fy);
+        if (len > 1e-4) {
+          dirX[idx] = fx / len;
+          dirY[idx] = fy / len;
+        }
+      } else if (neighbors.length === 1) {
+        // Sloped/waterfall tile with 1 water neighbor: align strictly with that connected water edge!
+        const nb = neighbors[0];
+        const opp = (nb.d + 2) & 3;
+        if (nb.pot >= herePot && !nb.isPondNb) {
+          inDir[idx] = nb.d;
+          outDir[idx] = opp;
+        } else {
+          inDir[idx] = opp;
+          outDir[idx] = nb.d;
+        }
+        dirX[idx] = CARDINAL_DIRS[outDir[idx]][0];
+        dirY[idx] = CARDINAL_DIRS[outDir[idx]][1];
+      } else if (span >= 1) {
+        // Isolated sloped/cliff water tile with 0 neighbors: align with steepest cardinal downhill axis
         const h0 = heights[y][x];
         const h1 = heights[y][x + 1];
         const h2 = heights[y + 1][x + 1];
         const h3 = heights[y + 1][x];
-        fx = (h0 + h3 - (h1 + h2)) * 0.5;
-        fy = (h0 + h1 - (h3 + h2)) * 0.5;
-      } else {
-        // Negative gradient of smoothed hydraulic potential across adjacent water/bridge neighbors
-        const herePot = potential[idx];
-        for (const [dx, dy] of DIRS4) {
-          const nx = x + dx;
-          const ny = y + dy;
-          if (!isWaterOrBridge(world, nx, ny)) continue;
-          const diff = herePot - potential[ny * size + nx];
-          fx += dx * diff;
-          fy += dy * diff;
+        const gx = (h0 + h3 - (h1 + h2)) * 0.5;
+        const gy = (h0 + h1 - (h3 + h2)) * 0.5;
+        let bestOut = 2;
+        if (Math.abs(gx) >= Math.abs(gy)) {
+          bestOut = gx >= 0 ? 1 : 3;
+        } else {
+          bestOut = gy >= 0 ? 2 : 0;
         }
-      }
-
-      const len = Math.hypot(fx, fy);
-      if (len > 1e-4) {
-        dirX[idx] = fx / len;
-        dirY[idx] = fy / len;
-      } else {
-        // Fallback along first connected channel axis
-        for (const [dx, dy] of DIRS4) {
-          if (isWaterOrBridge(world, x + dx, y + dy)) {
-            dirX[idx] = dx;
-            dirY[idx] = dy;
-            break;
-          }
-        }
+        outDir[idx] = bestOut;
+        inDir[idx] = (bestOut + 2) & 3;
+        dirX[idx] = CARDINAL_DIRS[bestOut][0];
+        dirY[idx] = CARDINAL_DIRS[bestOut][1];
       }
     }
   }
 
-  const field: WaterFlowField = { size, kind, dirX, dirY };
+  const field: WaterFlowField = { size, kind, dirX, dirY, inDir, outDir };
   flowCache.set(world, field);
   return field;
 }
 
 /**
- * Returns true if (x, y) is a flowing stream tile (either sloped rapids or a narrow channel
- * connected to sloped/waterfall water, excluding 2x2+ calm ponds).
+ * Returns true if (x, y) is a flowing stream tile (sloped rapids or an interior narrow channel
+ * connected to sloped/waterfall water; excludes calm 2x2+ ponds and flat first/last endpoints).
  */
 export function isFlowingStreamTile(world: WorldState, x: number, y: number): boolean {
   if (!isInBounds(x, y, world.size)) return false;

@@ -313,8 +313,8 @@ export function renderWorld(
         true,
         tileSpan,
         waterFlow.kind[flowIdx],
-        waterFlow.dirX[flowIdx],
-        waterFlow.dirY[flowIdx],
+        waterFlow.inDir[flowIdx],
+        waterFlow.outDir[flowIdx],
         rot
       );
 

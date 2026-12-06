@@ -73,7 +73,7 @@ npm run dev
 # Run TypeScript typechecking
 npm run typecheck
 
-# Run the Vitest unit & integration test suite (46 tests across 11 suites)
+# Run the Vitest unit & integration test suite (47 tests across 11 suites)
 npm run test
 
 # Build the static production bundle into dist/

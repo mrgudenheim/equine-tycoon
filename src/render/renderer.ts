@@ -53,6 +53,7 @@ export interface RenderOptions {
   hoverEdge: EdgeCoord | null;
   hoverCheck: ActionResult | null;
   rectPreview?: RectBuildPlan | null;
+  zoneRectPreview?: { tiles: TileCoord[]; color: string; mode: 'add' | 'remove' } | null;
   rectAnchor?: TileCoord | null;
   selection: SelectionTarget;
   floatingEffects?: FloatingEffect[];
@@ -595,6 +596,16 @@ export function renderWorld(
         ctx.lineWidth = 3.5;
         ctx.stroke();
       }
+    }
+  } else if (opts.zoneRectPreview) {
+    const zp = opts.zoneRectPreview;
+    const isErase = zp.mode === 'remove';
+    const fillCol = isErase ? 'rgba(255, 77, 77, 0.34)' : `${zp.color}66`;
+    const strokeCol = isErase ? '#ff5252' : zp.color;
+    for (const c of zp.tiles) {
+      if (!isInBounds(c.x, c.y, size)) continue;
+      const quad = getTilePolygon(c.x, c.y, heights, rot, size);
+      fillQuadOverlay(ctx, quad, fillCol, strokeCol, 1.8);
     }
   } else if (opts.rectAnchor && isInBounds(opts.rectAnchor.x, opts.rectAnchor.y, size)) {
     const quad = getTilePolygon(opts.rectAnchor.x, opts.rectAnchor.y, heights, rot, size);

@@ -14,6 +14,7 @@ import {
   awardStaffSkillXp,
   getStaffSkillProgress,
   hireStaff,
+  paintStaffZoneRect,
   paintStaffZoneTile,
   STAFF_XP_PER_LEVEL,
 } from '../entities/staffSim';
@@ -350,5 +351,29 @@ describe('Phase 2: Horse genetics, market, pathfinding & staff AI', () => {
     expect(world.tiles[11][13].object?.tackCondition).toBeGreaterThanOrEqual(95);
     expect(caretaker.activityLog.some((l) => l.includes('Cleaned & oiled tack'))).toBe(true);
     expect(hasCleanTackForHorse(world, horse)).toBe(true);
+  });
+
+  it('adds and erases staff work zones using rectangular region painting', () => {
+    const world = createInitialWorld(24);
+    expect(hireStaff(world, 'groundskeeper', 2).ok).toBe(true);
+    const staff = world.staff[0];
+
+    // Add a 4x3 box (12 tiles) regardless of corner drag direction
+    const added = paintStaffZoneRect(world, staff.id, { x: 13, y: 12 }, { x: 10, y: 10 }, 'add');
+    expect(added).toBe(12);
+    expect(staff.workZone.length).toBe(12);
+    expect(staff.workZone).toContain('10,10');
+    expect(staff.workZone).toContain('13,12');
+
+    // Re-adding overlapping box counts only new tiles (no duplicates)
+    const overlapAdded = paintStaffZoneRect(world, staff.id, { x: 12, y: 10 }, { x: 14, y: 12 }, 'add');
+    expect(overlapAdded).toBe(3); // x=14, y=10..12
+    expect(staff.workZone.length).toBe(15);
+
+    // Erase a 2x2 sub-region (4 tiles)
+    const erased = paintStaffZoneRect(world, staff.id, { x: 10, y: 10 }, { x: 11, y: 11 }, 'remove');
+    expect(erased).toBe(4);
+    expect(staff.workZone.length).toBe(11);
+    expect(staff.workZone).not.toContain('10,10');
   });
 });

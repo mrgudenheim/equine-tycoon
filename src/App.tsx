@@ -31,6 +31,7 @@ import {
   clearStaffZone,
   fireStaff,
   hireStaff,
+  paintStaffZoneRect,
   paintStaffZoneTile,
   setGroundskeeperDuty,
 } from './sim/entities/staffSim';
@@ -165,6 +166,7 @@ export function App() {
   );
   const [zonePaintStaffId, setZonePaintStaffId] = useState<string | null>(null);
   const [zoneEraseMode, setZoneEraseMode] = useState(false);
+  const [zonePaintShape, setZonePaintShape] = useState<'box' | 'brush'>('box');
   const [touchPaintLock, setTouchPaintLock] = useState(false);
   const [quickPastureFence, setQuickPastureFence] = useState<QuickPastureFence>('fence_wood');
   const [rectAnchorTile, setRectAnchorTile] = useState<TileCoord | null>(null);
@@ -231,6 +233,8 @@ export function App() {
   zoneStaffRef.current = zonePaintStaffId;
   const zoneEraseRef = useRef(zoneEraseMode);
   zoneEraseRef.current = zoneEraseMode;
+  const zoneShapeRef = useRef<'box' | 'brush'>(zonePaintShape);
+  zoneShapeRef.current = zonePaintShape;
   const touchPaintLockRef = useRef(touchPaintLock);
   touchPaintLockRef.current = touchPaintLock;
   const quickPastureFenceRef = useRef(quickPastureFence);
@@ -239,12 +243,27 @@ export function App() {
   rectAnchorRef.current = rectAnchorTile;
   const rectDragStartRef = useRef<TileCoord | null>(null);
   const rectPreviewRef = useRef<RectBuildPlan | null>(null);
+  const zoneRectPreviewRef = useRef<{
+    tiles: TileCoord[];
+    color: string;
+    mode: 'add' | 'remove';
+  } | null>(null);
   const isCompactRef = useRef(isCompact);
   isCompactRef.current = isCompact;
+
+  const isBoxDragTool = () => {
+    const t = toolRef.current;
+    return (
+      t === 'barn_rect' ||
+      t === 'pasture_rect' ||
+      (t === 'zone_paint' && zoneShapeRef.current === 'box')
+    );
+  };
 
   const clearRectBuildState = useCallback(() => {
     rectDragStartRef.current = null;
     rectPreviewRef.current = null;
+    zoneRectPreviewRef.current = null;
     setRectAnchorTile(null);
   }, []);
   const activeTrackRef = useRef<string | null>(activeTrackId);
@@ -331,20 +350,70 @@ export function App() {
 
     if (tool === 'zone_paint') {
       hoverEdgeRef.current = null;
+      rectPreviewRef.current = null;
       hoverCheckRef.current = tile ? { ok: true, cost: 0 } : null;
+      const erasing = altHeldRef.current || zoneEraseRef.current;
+
+      if (zoneShapeRef.current === 'box') {
+        const startCorner = rectDragStartRef.current ?? rectAnchorRef.current;
+        if (tile && startCorner) {
+          const minX = Math.max(0, Math.min(startCorner.x, tile.x));
+          const maxX = Math.min(world.size - 1, Math.max(startCorner.x, tile.x));
+          const minY = Math.max(0, Math.min(startCorner.y, tile.y));
+          const maxY = Math.min(world.size - 1, Math.max(startCorner.y, tile.y));
+          const tiles: TileCoord[] = [];
+          for (let y = minY; y <= maxY; y++) {
+            for (let x = minX; x <= maxX; x++) {
+              tiles.push({ x, y });
+            }
+          }
+          const staffer = world.staff.find((s) => s.id === zoneStaffRef.current);
+          zoneRectPreviewRef.current = {
+            tiles,
+            color: staffer?.zoneColor ?? '#45f57a',
+            mode: erasing ? 'remove' : 'add',
+          };
+          const w = maxX - minX + 1;
+          const h = maxY - minY + 1;
+          setCursorTooltip({
+            x: tipX,
+            y: tipY,
+            text: `${w}×${h} ${erasing ? 'Erase' : 'Assign'} ${tiles.length} tile${tiles.length === 1 ? '' : 's'}`,
+            valid: !erasing,
+          });
+        } else {
+          zoneRectPreviewRef.current = null;
+          if (tile && !isTouch) {
+            setCursorTooltip({
+              x: tipX,
+              y: tipY,
+              text: erasing
+                ? 'Drag corner-to-corner: Erase zone'
+                : 'Drag corner-to-corner: Assign zone',
+              valid: !erasing,
+            });
+          } else {
+            setCursorTooltip(null);
+          }
+        }
+        return;
+      }
+
+      zoneRectPreviewRef.current = null;
       if (tile) {
-        const erasing = altHeldRef.current || zoneEraseRef.current;
         setCursorTooltip({
           x: tipX,
           y: tipY,
           text: erasing ? 'Erase zone tile' : 'Assign zone tile',
-          valid: true,
+          valid: !erasing,
         });
       } else {
         setCursorTooltip(null);
       }
       return;
     }
+
+    zoneRectPreviewRef.current = null;
 
     if (tool === 'track_start_place') {
       hoverEdgeRef.current = null;
@@ -632,8 +701,25 @@ export function App() {
   const commitRectBuild = useCallback(
     (start: TileCoord, end: TileCoord) => {
       const tool = toolRef.current;
-      if (tool !== 'barn_rect' && tool !== 'pasture_rect') return;
       const world = worldRef.current;
+
+      if (tool === 'zone_paint') {
+        const staffId = zoneStaffRef.current;
+        if (!staffId) return;
+        const mode = altHeldRef.current || zoneEraseRef.current ? 'remove' : 'add';
+        const changed = paintStaffZoneRect(world, staffId, start, end, mode);
+        if (changed > 0) {
+          playSfx(mode === 'remove' ? 'bulldoze' : 'place');
+          const staffer = world.staff.find((s) => s.id === staffId);
+          showToast(
+            `${mode === 'remove' ? 'Erased' : 'Assigned'} ${changed} tile${changed === 1 ? '' : 's'} ${mode === 'remove' ? 'from' : 'to'} ${staffer?.name ?? 'staff'}'s zone`
+          );
+          bumpHud();
+        }
+        return;
+      }
+
+      if (tool !== 'barn_rect' && tool !== 'pasture_rect') return;
       const plan = planRectBuild(
         world,
         tool,
@@ -729,6 +815,7 @@ export function App() {
             hoverEdge: hoverEdgeRef.current,
             hoverCheck: hoverCheckRef.current,
             rectPreview: rectPreviewRef.current,
+            zoneRectPreview: zoneRectPreviewRef.current,
             rectAnchor: rectAnchorRef.current,
             selection: selectionRef.current,
             floatingEffects: floatingEffectsRef.current,
@@ -829,8 +916,7 @@ export function App() {
         return;
       }
       if (e.button === 0) {
-        const curTool = toolRef.current;
-        if (curTool === 'barn_rect' || curTool === 'pasture_rect') {
+        if (isBoxDragTool()) {
           updateHover(e.clientX, e.clientY, false);
           if (hoverTileRef.current) {
             rectDragStartRef.current = { ...hoverTileRef.current };
@@ -891,7 +977,7 @@ export function App() {
             lastDragKeyRef.current = null;
             strokeSavedRef.current = false;
             updateHover(downClientX, downClientY, true);
-            if (toolRef.current === 'barn_rect' || toolRef.current === 'pasture_rect') {
+            if (isBoxDragTool()) {
               if (hoverTileRef.current) {
                 rectDragStartRef.current = { ...hoverTileRef.current };
                 updateHover(downClientX, downClientY, true);
@@ -910,6 +996,7 @@ export function App() {
       isPaintingRef.current = false;
       rectDragStartRef.current = null;
       rectPreviewRef.current = null;
+      zoneRectPreviewRef.current = null;
       hoverTileRef.current = null;
       hoverEdgeRef.current = null;
       setCursorTooltip(null);
@@ -927,12 +1014,7 @@ export function App() {
         return;
       }
       updateHover(e.clientX, e.clientY, false);
-      if (
-        isPaintingRef.current &&
-        toolRef.current !== 'inspect' &&
-        toolRef.current !== 'barn_rect' &&
-        toolRef.current !== 'pasture_rect'
-      ) {
+      if (isPaintingRef.current && toolRef.current !== 'inspect' && !isBoxDragTool()) {
         if (
           toolRef.current !== 'terrain_raise' &&
           toolRef.current !== 'terrain_lower'
@@ -985,7 +1067,7 @@ export function App() {
         lastDragKeyRef.current = null;
         strokeSavedRef.current = false;
         updateHover(sess.startClientX, sess.startClientY, true);
-        if (toolRef.current === 'barn_rect' || toolRef.current === 'pasture_rect') {
+        if (isBoxDragTool()) {
           if (hoverTileRef.current) {
             rectDragStartRef.current = { ...hoverTileRef.current };
           }
@@ -1007,8 +1089,7 @@ export function App() {
       updateHover(e.clientX, e.clientY, true);
       if (
         toolRef.current !== 'inspect' &&
-        toolRef.current !== 'barn_rect' &&
-        toolRef.current !== 'pasture_rect' &&
+        !isBoxDragTool() &&
         toolRef.current !== 'terrain_raise' &&
         toolRef.current !== 'terrain_lower'
       ) {
@@ -1020,11 +1101,7 @@ export function App() {
 
   const handlePointerUpOrCancel = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.pointerType === 'mouse') {
-      if (
-        e.type === 'pointerup' &&
-        rectDragStartRef.current &&
-        (toolRef.current === 'barn_rect' || toolRef.current === 'pasture_rect')
-      ) {
+      if (e.type === 'pointerup' && rectDragStartRef.current && isBoxDragTool()) {
         updateHover(e.clientX, e.clientY, false);
         const start = rectDragStartRef.current;
         const end = hoverTileRef.current ?? start;
@@ -1034,6 +1111,7 @@ export function App() {
       } else {
         rectDragStartRef.current = null;
         rectPreviewRef.current = null;
+        zoneRectPreviewRef.current = null;
       }
       isPanningRef.current = false;
       isPaintingRef.current = false;
@@ -1053,7 +1131,7 @@ export function App() {
       e.type === 'pointerup' &&
       sess.mode === 'painting' &&
       rectDragStartRef.current &&
-      (toolRef.current === 'barn_rect' || toolRef.current === 'pasture_rect')
+      isBoxDragTool()
     ) {
       updateHover(e.clientX, e.clientY, true);
       const start = rectDragStartRef.current;
@@ -1070,12 +1148,16 @@ export function App() {
       sess.maxTravelPx <= TOUCH_DRAG_THRESHOLD_PX
     ) {
       updateHover(e.clientX, e.clientY, true);
-      if (toolRef.current === 'barn_rect' || toolRef.current === 'pasture_rect') {
+      if (isBoxDragTool()) {
         const tapped = hoverTileRef.current;
         if (tapped) {
           if (!rectAnchorRef.current) {
             setRectAnchorTile({ ...tapped });
-            showToast('Corner 1 set! Pan if needed, then tap opposite corner to build.');
+            showToast(
+              toolRef.current === 'zone_paint'
+                ? 'Corner 1 set! Tap opposite corner to update work zone.'
+                : 'Corner 1 set! Pan if needed, then tap opposite corner to build.'
+            );
           } else {
             const start = rectAnchorRef.current;
             clearRectBuildState();
@@ -1642,11 +1724,40 @@ export function App() {
           <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
             <span className="zone-swatch" style={{ background: activeZoneStaff.zoneColor }} />
             <span className="zone-banner-text">
-              Zone: <strong>{activeZoneStaff.name}</strong>
-              {!isCompact && ' (Drag to add · Alt+Drag to erase)'}
+              {rectAnchorTile
+                ? `Tap 2nd corner for ${activeZoneStaff.name}`
+                : (
+                  <>
+                    Zone: <strong>{activeZoneStaff.name}</strong>
+                    {!isCompact &&
+                      (zonePaintShape === 'box'
+                        ? ' (Drag box · Alt+Drag erases · Right-click cancels)'
+                        : ' (Brush drag · Alt+Drag erases)')}
+                  </>
+                )}
             </span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+            <button
+              className={`rct-btn ${zonePaintShape === 'box' ? 'active-accent' : ''}`}
+              onClick={() => {
+                clearRectBuildState();
+                setZonePaintShape('box');
+              }}
+              title="Drag a rectangular box (or tap 2 corners on touch)"
+            >
+              📐 Box
+            </button>
+            <button
+              className={`rct-btn ${zonePaintShape === 'brush' ? 'active-accent' : ''}`}
+              onClick={() => {
+                clearRectBuildState();
+                setZonePaintShape('brush');
+              }}
+              title="Freehand single-tile brush painting"
+            >
+              🖌️ Brush
+            </button>
             <button
               className={`rct-btn ${!zoneEraseMode ? 'active-accent' : ''}`}
               onClick={() => setZoneEraseMode(false)}
@@ -1661,11 +1772,16 @@ export function App() {
             >
               ➖ Erase
             </button>
+            {rectAnchorTile && (
+              <button className="rct-btn danger" onClick={clearRectBuildState}>
+                Cancel
+              </button>
+            )}
             {isCompact && (
               <button
                 className={`rct-btn ${touchPaintLock ? 'active-accent' : ''}`}
                 onClick={() => setTouchPaintLock((v) => !v)}
-                title="Drag to paint zone tiles continuously"
+                title="Drag to paint zone directly instead of panning"
               >
                 {touchPaintLock ? '🖌️ Paint' : '✋ Pan'}
               </button>
@@ -1673,6 +1789,7 @@ export function App() {
             <button
               className="rct-btn active-accent"
               onClick={() => {
+                clearRectBuildState();
                 setZonePaintStaffId(null);
                 setZoneEraseMode(false);
                 setTouchPaintLock(false);

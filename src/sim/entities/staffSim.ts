@@ -142,6 +142,44 @@ export function paintStaffZoneTile(
   return false;
 }
 
+export function paintStaffZoneRect(
+  world: WorldState,
+  staffId: string,
+  start: TileCoord,
+  end: TileCoord,
+  mode: 'add' | 'remove' = 'add'
+): number {
+  const member = world.staff.find((s) => s.id === staffId);
+  if (!member) return 0;
+  const minX = Math.max(0, Math.min(start.x, end.x));
+  const maxX = Math.min(world.size - 1, Math.max(start.x, end.x));
+  const minY = Math.max(0, Math.min(start.y, end.y));
+  const maxY = Math.min(world.size - 1, Math.max(start.y, end.y));
+
+  const zoneSet = new Set(member.workZone);
+  let changed = 0;
+
+  for (let y = minY; y <= maxY; y++) {
+    for (let x = minX; x <= maxX; x++) {
+      const key = `${x},${y}`;
+      if (mode === 'add') {
+        if (!zoneSet.has(key)) {
+          zoneSet.add(key);
+          changed++;
+        }
+      } else if (zoneSet.has(key)) {
+        zoneSet.delete(key);
+        changed++;
+      }
+    }
+  }
+
+  if (changed > 0) {
+    member.workZone = Array.from(zoneSet);
+  }
+  return changed;
+}
+
 export function clearStaffZone(world: WorldState, staffId: string): void {
   const member = world.staff.find((s) => s.id === staffId);
   if (member) member.workZone = [];

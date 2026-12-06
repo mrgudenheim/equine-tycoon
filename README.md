@@ -117,3 +117,6 @@ npm run preview
 
 Licensed under the [MIT-0 (MIT No Attribution)](LICENSE) license.
 
+## AI Disclosure
+
+This project is AI generated

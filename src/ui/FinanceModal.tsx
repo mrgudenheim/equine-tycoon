@@ -5,6 +5,7 @@ import {
   MAX_LOAN_BALANCE,
 } from '../sim/config';
 import { aggregateGuestThoughts } from '../sim/entities/guestSim';
+import { getAvailablePastures, getAvailableStalls, getPastureHorseCount } from '../sim/entities/horseSim';
 import { getLedgerTotals, getProjectedMonthlyBudget } from '../sim/systems/economy';
 import type { EstatePricing, WorldState } from '../sim/types';
 import { HorsePortrait } from './HorsePortrait';
@@ -424,6 +425,25 @@ export function FinanceModal({
 
           {tab === 'boarding' && (
             <div>
+              {(() => {
+                const freeStalls = getAvailableStalls(world).length;
+                const freePastureSlots = getAvailablePastures(world).reduce(
+                  (sum, p) => sum + Math.max(0, p.capacity - getPastureHorseCount(world, p.id)),
+                  0
+                );
+                return (
+                  <div
+                    className={freeStalls === 0 ? 'modal-alert' : 'vet-tip-box'}
+                    style={{ marginBottom: 10, borderRadius: 3 }}
+                  >
+                    <strong>Available Boarding Capacity:</strong>{' '}
+                    <strong>{freeStalls}</strong> open barn stall{freeStalls === 1 ? '' : 's'} ·{' '}
+                    <strong>{freePastureSlots}</strong> open pasture turnout slot
+                    {freePastureSlots === 1 ? '' : 's'}
+                    {freeStalls === 0 && ' — build more Barn Stalls to accept new boarders!'}
+                  </div>
+                );
+              })()}
               <div style={{ fontWeight: 700, marginBottom: 8 }}>
                 Active Boarding Contracts ({world.boardingContracts?.length ?? 0})
               </div>

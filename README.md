@@ -30,7 +30,7 @@
 - **5 Staff Roles with Skill Tiers (`1★–5★`) & A\* Pathfinding**: Hire **Caretakers**, **Veterinarians**, **Farriers** (with 4 shoe types), **Groundskeepers**, and **Trainers** (who teach paid lessons and school horses). Staff work faster, walk quicker, and deliver stronger training at higher star tiers—and **level up on the job** up to `5★` as they complete tasks.
 - **Escorted Horse Leading & Rider Safety**: Caretakers and Trainers fetch and lead horses on a braided leather lead rope between stalls, pastures, arenas, and competition venues; hot mounts or rutted footing can cause minor riding tumbles requiring recovery rest.
 - **Work Zones & Duty Checkboxes**: Paint custom colored Work Zones on the map and toggle per-groundskeeper duties (`Mow Grass`, `Repair Fences`, `Harrow & Footing`, `Paths & Flowers`).
-- **Estate Maintenance & Tractor Shed**: Organic grass growth, grazing wear and pasture rotation, manure harrowing, material-based fence durability and breakage, Quick Repair actions, **Maintenance Shed** (3× groundskeeping speed with a ride-on utility tractor), and a **Maintenance Heatmap Overlay (`M`)**.
+- **Estate Maintenance & Tractor Shed**: Organic grass growth, grazing wear and pasture rotation, manure harrowing, material-based fence durability and breakage, Quick Repair actions, **Maintenance Sheds** ($80/mo upkeep, equipping 2 Groundskeepers per shed with a 3×-speed ride-on utility tractor), and a **Maintenance Heatmap Overlay (`M`)**.
 
 ### Arenas, Trails, Cross-Country & Race Tracks
 - **Dressage & Show Jumping Arenas**: Enclose Sand or Fiber-Sand with Arena Rails and Gates, then add Dressage Letters or Cross-Rail, Vertical, Oxer, and Water Jumps with auto-numbered course ordering and live `0.0–10.0` ratings.
@@ -73,7 +73,7 @@ npm run dev
 # Run TypeScript typechecking
 npm run typecheck
 
-# Run the Vitest unit & integration test suite (45 tests across 11 suites)
+# Run the Vitest unit & integration test suite (46 tests across 11 suites)
 npm run test
 
 # Build the static production bundle into dist/

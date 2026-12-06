@@ -146,6 +146,12 @@ export function FinanceModal({
                     <span className="kv-value" style={{ color: '#a6382d' }}>
                       ~-${projected.estimatedFeed.toLocaleString()}/mo
                     </span>
+                    <span className="kv-label">
+                      Maintenance Sheds ({projected.maintenanceShedCount} × $80)
+                    </span>
+                    <span className="kv-value" style={{ color: '#a6382d' }}>
+                      -${projected.maintenanceShedUpkeep.toLocaleString()}/mo
+                    </span>
                     <span className="kv-label">Bank Loan Interest (4%)</span>
                     <span className="kv-value" style={{ color: '#a6382d' }}>
                       -${projected.loanInterest.toLocaleString()}/mo

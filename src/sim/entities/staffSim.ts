@@ -19,7 +19,7 @@ import type {
   WorldState,
 } from '../types';
 import { recordExpense } from '../systems/economy';
-import { hasMaintenanceShed } from '../systems/maintenance';
+import { groundskeeperHasTractor } from '../systems/maintenance';
 import { consumeFeedForHorse, resolveHorseFeedPlan } from '../systems/nutrition';
 import { findPath } from '../systems/pathfinding';
 import { recomputeArenas } from '../world/arenaBuilder';
@@ -474,7 +474,7 @@ function pickNextTask(world: WorldState, member: StaffMember): StaffTask | null 
     if (urgent) return urgent.task;
   } else if (member.role === 'groundskeeper') {
     const duties = member.duties ?? DEFAULT_GROUNDSKEEPER_DUTIES;
-    const shedSpeedup = hasMaintenanceShed(world) ? 0.35 : 1.0;
+    const shedSpeedup = groundskeeperHasTractor(world, member.id) ? 0.35 : 1.0;
     const eqWork = Math.max(4, Math.round(baseWork * shedSpeedup));
 
     // 1. Repair broken (0%) or worn (< 58%) fences, gates & barn walls

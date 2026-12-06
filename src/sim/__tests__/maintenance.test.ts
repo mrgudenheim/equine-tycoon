@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { hireStaff, setGroundskeeperDuty } from '../entities/staffSim';
+import { getProjectedMonthlyBudget, processMonthEndFinances } from '../systems/economy';
 import {
+  countMaintenanceSheds,
+  getGroundskeeperTractorSet,
+  getMaintenanceShedMonthlyUpkeep,
+  getTractorCapacity,
+  groundskeeperHasTractor,
   hasMaintenanceShed,
   quickRepairPastureFences,
   stepMaintenance,
@@ -116,5 +122,41 @@ describe('Groundskeeping & Estate Maintenance', () => {
       stepMaintenance(world, 4);
     }
     expect(world.tiles[12][15].grazingHealth).toBeGreaterThan(45);
+  });
+
+  it('caps tractor coverage at 2 Groundskeepers per Maintenance Shed and charges $80/mo upkeep per shed', () => {
+    const world = createInitialWorld(24);
+    // Hire 3 Groundskeepers at skills 1, 4, and 3
+    expect(hireStaff(world, 'groundskeeper', 1).ok).toBe(true);
+    expect(hireStaff(world, 'groundskeeper', 4).ok).toBe(true);
+    expect(hireStaff(world, 'groundskeeper', 3).ok).toBe(true);
+    const [gkLow, gkHigh, gkMid] = world.staff;
+
+    // 0 sheds -> 0 tractors, $0 upkeep
+    expect(countMaintenanceSheds(world)).toBe(0);
+    expect(getTractorCapacity(world)).toBe(0);
+    expect(getGroundskeeperTractorSet(world).size).toBe(0);
+    expect(getMaintenanceShedMonthlyUpkeep(world)).toBe(0);
+
+    // 1 shed -> equips top 2 skilled Groundskeepers (skill 4 & 3), leaving skill 1 on foot; $80/mo upkeep
+    expect(applyTileTool(world, 'obj_maintenance_shed', 10, 14).ok).toBe(true);
+    expect(countMaintenanceSheds(world)).toBe(1);
+    expect(getTractorCapacity(world)).toBe(2);
+    expect(groundskeeperHasTractor(world, gkHigh.id)).toBe(true);
+    expect(groundskeeperHasTractor(world, gkMid.id)).toBe(true);
+    expect(groundskeeperHasTractor(world, gkLow.id)).toBe(false);
+    expect(getProjectedMonthlyBudget(world).maintenanceShedUpkeep).toBe(80);
+
+    // 2nd shed -> covers all 3 Groundskeepers (capacity 4) and charges $160/mo at month-end
+    expect(applyTileTool(world, 'obj_maintenance_shed', 11, 14).ok).toBe(true);
+    expect(countMaintenanceSheds(world)).toBe(2);
+    expect(getTractorCapacity(world)).toBe(4);
+    expect(groundskeeperHasTractor(world, gkLow.id)).toBe(true);
+    expect(getProjectedMonthlyBudget(world).maintenanceShedUpkeep).toBe(160);
+
+    const cashBefore = world.cash;
+    processMonthEndFinances(world);
+    expect(world.cash).toBe(cashBefore - 160);
+    expect(world.ledgerHistory[0].expenses.constructionAndRepairs).toBeGreaterThanOrEqual(160);
   });
 });

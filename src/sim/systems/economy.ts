@@ -22,6 +22,7 @@ import type {
   WorldState,
 } from '../types';
 import { pushNews, recomputeEstateRating } from '../world/buildActions';
+import { countMaintenanceSheds, getMaintenanceShedMonthlyUpkeep } from './maintenance';
 import { estimateEstateDailyFeedCost, getSeasonInfo } from './nutrition';
 
 const BOARDER_NAMES = [
@@ -76,6 +77,8 @@ export function recordExpense(
 export interface ProjectedMonthlyBudget {
   boardingIncome: number;
   staffWages: number;
+  maintenanceShedCount: number;
+  maintenanceShedUpkeep: number;
   loanInterest: number;
   estimatedFeed: number;
   totalRecurringIncome: number;
@@ -90,13 +93,18 @@ export interface ProjectedMonthlyBudget {
 export function getProjectedMonthlyBudget(world: WorldState): ProjectedMonthlyBudget {
   const boardingIncome = (world.boardingContracts ?? []).reduce((s, c) => s + c.monthlyFee, 0);
   const staffWages = (world.staff ?? []).reduce((s, m) => s + m.monthlyWage, 0);
+  const maintenanceShedCount = countMaintenanceSheds(world);
+  const maintenanceShedUpkeep = getMaintenanceShedMonthlyUpkeep(world);
   const loanInterest = Math.round((world.loanBalance ?? 0) * MONTHLY_LOAN_INTEREST_RATE);
   const estimatedFeed = Math.round(estimateEstateDailyFeedCost(world) * 10);
   const totalRecurringIncome = boardingIncome;
-  const totalRecurringExpenses = staffWages + loanInterest + estimatedFeed;
+  const totalRecurringExpenses =
+    staffWages + maintenanceShedUpkeep + loanInterest + estimatedFeed;
   return {
     boardingIncome,
     staffWages,
+    maintenanceShedCount,
+    maintenanceShedUpkeep,
     loanInterest,
     estimatedFeed,
     totalRecurringIncome,
@@ -370,7 +378,20 @@ export function processMonthEndFinances(world: WorldState): void {
     );
   }
 
-  // 2. Pay bank loan interest
+  // 2. Pay Maintenance Shed monthly tractor fuel & servicing upkeep
+  const shedCount = countMaintenanceSheds(world);
+  const shedUpkeep = getMaintenanceShedMonthlyUpkeep(world);
+  if (shedUpkeep > 0) {
+    world.cash -= shedUpkeep;
+    recordExpense(world, 'constructionAndRepairs', shedUpkeep);
+    pushNews(
+      world,
+      `Paid Maintenance Shed upkeep: -$${shedUpkeep.toLocaleString()} (${shedCount} shed${shedCount > 1 ? 's' : ''}).`,
+      'info'
+    );
+  }
+
+  // 3. Pay bank loan interest
   if (world.loanBalance > 0) {
     const interest = Math.round(world.loanBalance * MONTHLY_LOAN_INTEREST_RATE);
     world.cash -= interest;

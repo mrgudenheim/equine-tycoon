@@ -9,6 +9,7 @@ import {
 } from '../sim/config';
 import { getAllStallTiles, getPastureHorseCount, isStallOccupied } from '../sim/entities/horseSim';
 import { getStaffSkillProgress } from '../sim/entities/staffSim';
+import { groundskeeperHasTractor } from '../sim/systems/maintenance';
 import {
   cloneFeedPlan,
   getVetDietRecommendation,
@@ -882,12 +883,14 @@ function GuestInspector({ guest }: { guest: Guest }) {
 
 function StaffInspector({
   member,
+  hasTractor,
   onSetDuty,
   onStartZonePaint,
   onClearZone,
   onFire,
 }: {
   member: StaffMember;
+  hasTractor: boolean;
   onSetDuty: (duty: keyof GroundskeeperDuties, enabled: boolean) => void;
   onStartZonePaint: () => void;
   onClearZone: () => void;
@@ -931,6 +934,17 @@ function StaffInspector({
         </span>
         <span className="kv-label">Tasks Done</span>
         <span className="kv-value">{member.tasksCompleted}</span>
+        {member.role === 'groundskeeper' && (
+          <>
+            <span className="kv-label">Equipment</span>
+            <span
+              className="kv-value"
+              style={{ color: hasTractor ? '#246b34' : '#85653b' }}
+            >
+              {hasTractor ? '🚜 Utility Tractor (3× speed)' : '🚶 On Foot (build Maint. Shed)'}
+            </span>
+          </>
+        )}
         <span className="kv-label">Skill Progress</span>
         <span className="kv-value">
           {skillProg.isMax
@@ -1047,6 +1061,7 @@ export function InspectorWindow({
       content = (
         <StaffInspector
           member={member}
+          hasTractor={groundskeeperHasTractor(world, member.id)}
           onSetDuty={(duty, en) => onSetGroundskeeperDuty(member.id, duty, en)}
           onStartZonePaint={() => onStartZonePaint(member.id)}
           onClearZone={() => onClearStaffZone(member.id)}

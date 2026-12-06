@@ -9,7 +9,7 @@ import type {
   TileCoord,
   WorldState,
 } from '../sim/types';
-import { hasMaintenanceShed } from '../sim/systems/maintenance';
+import { getGroundskeeperTractorSet } from '../sim/systems/maintenance';
 import {
   getEdge,
   getEdgeDurability,
@@ -437,7 +437,7 @@ export function renderWorld(
     opts.cutawayRoofs ||
     Boolean(opts.showMaintenanceOverlay) ||
     interiorBarnTools.has(opts.activeTool);
-  const estateHasTractor = hasMaintenanceShed(world);
+  const tractorStaffIds = getGroundskeeperTractorSet(world);
 
   for (let depth = 0; depth <= (size - 1) * 2; depth++) {
     const rxStart = Math.max(0, depth - (size - 1));
@@ -494,7 +494,7 @@ export function renderWorld(
         for (const s of cellStaff) {
           const pt = entityPosToIso(s.x, s.y, world, rot);
           const isSel = opts.selection?.kind === 'staff' && opts.selection.id === s.id;
-          drawStaffSprite(ctx, pt.sx, pt.sy, s, isSel, estateHasTractor);
+          drawStaffSprite(ctx, pt.sx, pt.sy, s, isSel, tractorStaffIds.has(s.id));
         }
       }
       const cellRiders = ridersByTile.get(cellKey);

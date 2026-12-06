@@ -1,4 +1,9 @@
-import { BIOME_DEFS, EDGE_WEAR_RATES } from '../config';
+import {
+  BIOME_DEFS,
+  EDGE_WEAR_RATES,
+  MAINTENANCE_SHED_CAPACITY,
+  MAINTENANCE_SHED_MONTHLY_UPKEEP,
+} from '../config';
 import type { ActionResult, EdgeCoord, WorldState } from '../types';
 import { pushNews, recomputeEstateRating } from '../world/buildActions';
 import { recomputePastures } from '../world/pastureBuilder';
@@ -11,13 +16,47 @@ import {
 } from '../world/tileGrid';
 import { getSeasonInfo } from './nutrition';
 
-export function hasMaintenanceShed(world: WorldState): boolean {
+export function countMaintenanceSheds(world: WorldState): number {
+  let count = 0;
   for (let y = 0; y < world.size; y++) {
     for (let x = 0; x < world.size; x++) {
-      if (world.tiles[y][x].object?.type === 'maintenance_shed') return true;
+      if (world.tiles[y][x].object?.type === 'maintenance_shed') count++;
     }
   }
-  return false;
+  return count;
+}
+
+export function getTractorCapacity(world: WorldState): number {
+  return countMaintenanceSheds(world) * MAINTENANCE_SHED_CAPACITY;
+}
+
+export function getMaintenanceShedMonthlyUpkeep(world: WorldState): number {
+  return countMaintenanceSheds(world) * MAINTENANCE_SHED_MONTHLY_UPKEEP;
+}
+
+export function hasMaintenanceShed(world: WorldState): boolean {
+  return countMaintenanceSheds(world) > 0;
+}
+
+/**
+ * Returns the IDs of Groundskeepers equipped with a utility tractor from Maintenance Sheds.
+ * Each shed supports MAINTENANCE_SHED_CAPACITY (2) Groundskeepers, prioritizing highest skill first.
+ */
+export function getGroundskeeperTractorSet(world: WorldState): Set<string> {
+  const cap = getTractorCapacity(world);
+  const covered = new Set<string>();
+  if (cap <= 0) return covered;
+  const groundskeepers = (world.staff ?? [])
+    .filter((s) => s.role === 'groundskeeper')
+    .sort((a, b) => b.skill - a.skill);
+  for (const g of groundskeepers.slice(0, cap)) {
+    covered.add(g.id);
+  }
+  return covered;
+}
+
+export function groundskeeperHasTractor(world: WorldState, staffId: string): boolean {
+  return getGroundskeeperTractorSet(world).has(staffId);
 }
 
 /**

@@ -26,6 +26,8 @@ export const MAP_SIZE = 36;
 export const MAX_ELEVATION = 6;
 export const STARTING_CASH = 25000;
 export const TICKS_PER_DAY = 120; // 12 seconds per day at 10 Hz (1x)
+export const MAINTENANCE_SHED_CAPACITY = 2; // Groundskeepers equipped with tractors per shed
+export const MAINTENANCE_SHED_MONTHLY_UPKEEP = 80; // Monthly fuel & servicing cost per shed
 
 export interface ToolDefinition {
   id: BuildTool;
@@ -421,7 +423,8 @@ export const TOOL_DEFS: Record<BuildTool, ToolDefinition> = {
     category: 'barn',
     cost: 450,
     target: 'tile',
-    description: 'Houses utility tractor & drag harrow — Groundskeepers work 3x faster!',
+    description:
+      'Houses utility tractors & drag harrows ($80/mo upkeep) — each shed equips up to 2 Groundskeepers with 3× mowing, harrowing & dragging speed.',
     icon: '🚜',
     object: 'maintenance_shed',
   },

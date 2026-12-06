@@ -1,7 +1,12 @@
 import { useState } from 'react';
 import { DEFAULT_GROUNDSKEEPER_DUTIES, STAFF_ROLE_DEFS } from '../sim/config';
 import { getStaffSkillProgress } from '../sim/entities/staffSim';
-import { hasMaintenanceShed } from '../sim/systems/maintenance';
+import {
+  countMaintenanceSheds,
+  getGroundskeeperTractorSet,
+  getMaintenanceShedMonthlyUpkeep,
+  getTractorCapacity,
+} from '../sim/systems/maintenance';
 import type { GroundskeeperDuties, StaffRole, WorldState } from '../sim/types';
 
 interface StaffModalProps {
@@ -40,7 +45,11 @@ export function StaffModal({
 }: StaffModalProps) {
   const [hireSkill, setHireSkill] = useState(2);
   const monthlyTotal = world.staff.reduce((sum, s) => sum + s.monthlyWage, 0);
-  const tractorActive = hasMaintenanceShed(world);
+  const shedCount = countMaintenanceSheds(world);
+  const tractorCap = getTractorCapacity(world);
+  const shedUpkeep = getMaintenanceShedMonthlyUpkeep(world);
+  const tractorStaffIds = getGroundskeeperTractorSet(world);
+  const groundskeeperCount = world.staff.filter((s) => s.role === 'groundskeeper').length;
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -67,13 +76,20 @@ export function StaffModal({
             ))}
           </div>
           <div style={{ fontSize: 12, color: '#5a4e3f' }}>
-            {tractorActive ? (
-              <span style={{ color: '#246b34', fontWeight: 700, marginRight: 10 }}>
-                🚜 Tractor Shed Active (3x speed)
+            {shedCount > 0 ? (
+              <span
+                style={{
+                  color: groundskeeperCount > tractorCap ? '#9c5a14' : '#246b34',
+                  fontWeight: 700,
+                  marginRight: 10,
+                }}
+              >
+                🚜 Tractors: {Math.min(groundskeeperCount, tractorCap)}/{groundskeeperCount} covered
+                ({shedCount} shed{shedCount > 1 ? 's' : ''} · ${shedUpkeep}/mo)
               </span>
             ) : (
               <span style={{ marginRight: 10 }}>
-                Tip: Build a Maintenance Shed for 3x Groundskeeping speed
+                Tip: Build a Maintenance Shed ($80/mo) for 3× tractor speed (2 Groundskeepers/shed)
               </span>
             )}
             Monthly Payroll: <strong>${monthlyTotal.toLocaleString()}/mo</strong>
@@ -171,6 +187,17 @@ export function StaffModal({
                         </div>
                         <div className="entity-card-sub">
                           {def.label} · {'★'.repeat(s.skill)} · ${s.monthlyWage}/mo
+                          {s.role === 'groundskeeper' && (
+                            <span
+                              style={{
+                                marginLeft: 6,
+                                fontWeight: 700,
+                                color: tractorStaffIds.has(s.id) ? '#246b34' : '#85653b',
+                              }}
+                            >
+                              · {tractorStaffIds.has(s.id) ? '🚜 Tractor (3×)' : '🚶 On Foot'}
+                            </span>
+                          )}
                         </div>
                       </div>
                       <span style={{ fontSize: 11, color: '#5a4e3f' }}>

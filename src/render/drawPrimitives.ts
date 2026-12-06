@@ -200,8 +200,8 @@ export function drawGroundTile(
   skipTallGrass = false,
   heightSpan = 0,
   waterFlowKind = 0,
-  waterInDir = -1,
-  waterOutDir = -1,
+  waterInMask = 0,
+  waterOutMask = 0,
   cameraRotation: 0 | 1 | 2 | 3 = 0,
   cliffTopSide: 0 | 1 | 2 | 3 = 0
 ): void {
@@ -479,13 +479,8 @@ export function drawGroundTile(
 
   // Surface texture accents
   if (surface === 'water') {
-    if ((heightSpan === 1 || waterFlowKind === 1) && waterInDir >= 0 && waterOutDir >= 0) {
-      // 🌊 Flowing stream: straight channels glide parallel to riverbanks; 90° bends sweep along
-      // true perspective-projected concentric quarter-circle arcs connecting the two water edges!
-      const inSide = (waterInDir - cameraRotation + 4) & 3;
-      const outSide = (waterOutDir - cameraRotation + 4) & 3;
-      const isBend = ((inSide + 1) & 3) === outSide || ((outSide + 1) & 3) === inSide;
-
+    if ((heightSpan === 1 || waterFlowKind === 1) && waterInMask > 0 && waterOutMask > 0) {
+      // 🌊 Flowing stream: supports straight channels, 90° concentric bends, T-splits, T-merges & 4-way junctions!
       const isRapids = heightSpan === 1;
       const speed = isRapids ? 1.7 : 1.25;
       ctx.strokeStyle = isRapids ? 'rgba(238, 251, 255, 0.78)' : 'rgba(232, 248, 255, 0.66)';
@@ -493,62 +488,92 @@ export function drawGroundTile(
       ctx.beginPath();
 
       const tileOffset = (wx * 0.23 + wy * 0.19) % 1;
+      const halfPi = Math.PI * 0.5;
 
-      if (isBend) {
-        const innerIdx = ((inSide + 1) & 3) === outSide ? outSide : inSide;
-        const inOtherIdx = inSide === innerIdx ? (inSide + 1) & 3 : inSide;
-        const outOtherIdx = outSide === innerIdx ? (outSide + 1) & 3 : outSide;
-        const outerIdx = (innerIdx + 2) & 3;
-
-        const cIn = quad[innerIdx];
-        const cEntry = quad[inOtherIdx];
-        const cExit = quad[outOtherIdx];
-        const cOut = quad[outerIdx];
-
-        const radii = [0.27, 0.5, 0.73];
-        const halfPi = Math.PI * 0.5;
-        const steps = 5;
-        for (let i = 0; i < 3; i++) {
-          const r = radii[i];
-          const phase = (timeSec * speed + tileOffset + i * 0.34) % 1;
-          const t0 = Math.max(0.03, phase - 0.34);
-          const t1 = Math.min(0.97, phase + 0.24);
-          if (t1 <= t0 + 0.06) continue;
-          for (let s = 0; s <= steps; s++) {
-            const theta = (t0 + ((t1 - t0) * s) / steps) * halfPi;
-            const u = r * Math.cos(theta);
-            const v = r * Math.sin(theta);
-            const omu = 1 - u;
-            const omv = 1 - v;
-            const sx = omu * omv * cIn.sx + u * omv * cEntry.sx + omu * v * cExit.sx + u * v * cOut.sx;
-            const sy = omu * omv * cIn.sy + u * omv * cEntry.sy + omu * v * cExit.sy + u * v * cOut.sy;
-            if (s === 0) ctx.moveTo(sx, sy);
-            else ctx.lineTo(sx, sy);
-          }
+      // Count how many distinct (in -> out) branches flow across this tile
+      let branchCount = 0;
+      for (let id = 0; id < 4; id++) {
+        if ((waterInMask & (1 << id)) === 0) continue;
+        for (let od = 0; od < 4; od++) {
+          if (od !== id && (waterOutMask & (1 << od)) !== 0) branchCount++;
         }
-      } else {
-        const inA = quad[inSide];
-        const inB = quad[(inSide + 1) & 3];
-        const outA = quad[outSide];
-        const outB = quad[(outSide + 1) & 3];
-        const p0x = (inA.sx + inB.sx) * 0.5;
-        const p0y = (inA.sy + inB.sy) * 0.5;
-        const p2x = (outA.sx + outB.sx) * 0.5;
-        const p2y = (outA.sy + outB.sy) * 0.5;
-        const dx = p2x - p0x;
-        const dy = p2y - p0y;
-        const dLen = Math.hypot(dx, dy) || 1;
-        const nx = -dy / dLen;
-        const ny = dx / dLen;
+      }
 
-        for (let i = 0; i < 3; i++) {
-          const lat = (i - 1) * 4.4;
-          const phase = (timeSec * speed + tileOffset + i * 0.34) % 1;
-          const t0 = Math.max(0.06, phase - 0.24);
-          const t1 = Math.min(0.94, phase + 0.16);
-          if (t1 <= t0 + 0.04) continue;
-          ctx.moveTo(p0x + dx * t0 + nx * lat, p0y + dy * t0 + ny * lat);
-          ctx.lineTo(p0x + dx * t1 + nx * lat, p0y + dy * t1 + ny * lat);
+      const lanesPerBranch = branchCount <= 1 ? 3 : branchCount === 2 ? 2 : 1;
+      const bendRadii =
+        lanesPerBranch === 3 ? [0.27, 0.5, 0.73] : lanesPerBranch === 2 ? [0.35, 0.65] : [0.5];
+      const straightLats =
+        lanesPerBranch === 3 ? [-4.4, 0, 4.4] : lanesPerBranch === 2 ? [-2.8, 2.8] : [0];
+
+      let branchIdx = 0;
+      for (let id = 0; id < 4; id++) {
+        if ((waterInMask & (1 << id)) === 0) continue;
+        for (let od = 0; od < 4; od++) {
+          if (od === id || (waterOutMask & (1 << od)) === 0) continue;
+
+          const inSide = (id - cameraRotation + 4) & 3;
+          const outSide = (od - cameraRotation + 4) & 3;
+          const isBend = ((inSide + 1) & 3) === outSide || ((outSide + 1) & 3) === inSide;
+          const branchPhaseOffset = branchIdx * 0.19;
+          branchIdx++;
+
+          if (isBend) {
+            const innerIdx = ((inSide + 1) & 3) === outSide ? outSide : inSide;
+            const inOtherIdx = inSide === innerIdx ? (inSide + 1) & 3 : inSide;
+            const outOtherIdx = outSide === innerIdx ? (outSide + 1) & 3 : outSide;
+            const outerIdx = (innerIdx + 2) & 3;
+
+            const cIn = quad[innerIdx];
+            const cEntry = quad[inOtherIdx];
+            const cExit = quad[outOtherIdx];
+            const cOut = quad[outerIdx];
+
+            const steps = 5;
+            for (let i = 0; i < bendRadii.length; i++) {
+              const r = bendRadii[i];
+              const phase = (timeSec * speed + tileOffset + branchPhaseOffset + i * 0.41) % 1;
+              const t0 = Math.max(0.03, phase - 0.34);
+              const t1 = Math.min(0.97, phase + 0.24);
+              if (t1 <= t0 + 0.06) continue;
+              for (let s = 0; s <= steps; s++) {
+                const theta = (t0 + ((t1 - t0) * s) / steps) * halfPi;
+                const u = r * Math.cos(theta);
+                const v = r * Math.sin(theta);
+                const omu = 1 - u;
+                const omv = 1 - v;
+                const sx =
+                  omu * omv * cIn.sx + u * omv * cEntry.sx + omu * v * cExit.sx + u * v * cOut.sx;
+                const sy =
+                  omu * omv * cIn.sy + u * omv * cEntry.sy + omu * v * cExit.sy + u * v * cOut.sy;
+                if (s === 0) ctx.moveTo(sx, sy);
+                else ctx.lineTo(sx, sy);
+              }
+            }
+          } else {
+            const inA = quad[inSide];
+            const inB = quad[(inSide + 1) & 3];
+            const outA = quad[outSide];
+            const outB = quad[(outSide + 1) & 3];
+            const p0x = (inA.sx + inB.sx) * 0.5;
+            const p0y = (inA.sy + inB.sy) * 0.5;
+            const p2x = (outA.sx + outB.sx) * 0.5;
+            const p2y = (outA.sy + outB.sy) * 0.5;
+            const dx = p2x - p0x;
+            const dy = p2y - p0y;
+            const dLen = Math.hypot(dx, dy) || 1;
+            const nx = -dy / dLen;
+            const ny = dx / dLen;
+
+            for (let i = 0; i < straightLats.length; i++) {
+              const lat = straightLats[i];
+              const phase = (timeSec * speed + tileOffset + branchPhaseOffset + i * 0.41) % 1;
+              const t0 = Math.max(0.06, phase - 0.24);
+              const t1 = Math.min(0.94, phase + 0.16);
+              if (t1 <= t0 + 0.04) continue;
+              ctx.moveTo(p0x + dx * t0 + nx * lat, p0y + dy * t0 + ny * lat);
+              ctx.lineTo(p0x + dx * t1 + nx * lat, p0y + dy * t1 + ny * lat);
+            }
+          }
         }
       }
       ctx.stroke();

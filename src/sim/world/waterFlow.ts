@@ -9,10 +9,14 @@ export interface WaterFlowField {
   dirX: Float32Array;
   /** World-space unit flow vector Y (-1..+1) */
   dirY: Float32Array;
-  /** World cardinal side (0=N, 1=E, 2=S, 3=W, -1=none) where stream enters this tile */
+  /** World cardinal side (0=N, 1=E, 2=S, 3=W, -1=none) where primary stream enters */
   inDir: Int8Array;
-  /** World cardinal side (0=N, 1=E, 2=S, 3=W, -1=none) where stream exits this tile */
+  /** World cardinal side (0=N, 1=E, 2=S, 3=W, -1=none) where primary stream exits */
   outDir: Int8Array;
+  /** 4-bit bitmask of all incoming water sides (supports T-merges & 4-way junctions) */
+  inMask: Uint8Array;
+  /** 4-bit bitmask of all outgoing water sides (supports T-splits & 4-way junctions) */
+  outMask: Uint8Array;
 }
 
 const flowCache = new WeakMap<WorldState, WaterFlowField>();
@@ -79,6 +83,8 @@ export function getWaterFlowField(world: WorldState): WaterFlowField {
   const dirY = new Float32Array(total);
   const inDir = new Int8Array(total).fill(-1);
   const outDir = new Int8Array(total).fill(-1);
+  const inMask = new Uint8Array(total);
+  const outMask = new Uint8Array(total);
 
   const isPond = new Uint8Array(total);
   const isChannel = new Uint8Array(total);
@@ -207,12 +213,34 @@ export function getWaterFlowField(world: WorldState): WaterFlowField {
       }
 
       if (neighbors.length >= 2) {
-        // Connect the highest-potential upstream water neighbor -> lowest-potential downstream water neighbor!
+        // Connect upstream water neighbor(s) -> downstream water neighbor(s) (handles straights, bends, T-splits, T-merges & 4-ways!)
         neighbors.sort((a, b) => b.pot - a.pot);
         const up = neighbors[0];
         const down = neighbors[neighbors.length - 1];
         inDir[idx] = up.d;
         outDir[idx] = down.d;
+
+        let iMask = 0;
+        let oMask = 0;
+        for (const nb of neighbors) {
+          if (nb.pot > herePot + 0.05 && !nb.isPondNb) {
+            iMask |= 1 << nb.d;
+          } else if (nb.pot < herePot - 0.05 || nb.isPondNb) {
+            oMask |= 1 << nb.d;
+          }
+        }
+        // Guarantee at least one entry and one exit (and classify every connected neighbor on T/4-way tiles)
+        if (iMask === 0) iMask |= 1 << up.d;
+        if (oMask === 0) oMask |= 1 << down.d;
+        for (const nb of neighbors) {
+          const bit = 1 << nb.d;
+          if ((iMask & bit) === 0 && (oMask & bit) === 0) {
+            if (nb.pot >= herePot) iMask |= bit;
+            else oMask |= bit;
+          }
+        }
+        inMask[idx] = iMask;
+        outMask[idx] = oMask;
 
         // World vector from entry edge midpoint to exit edge midpoint
         const fx = CARDINAL_DIRS[down.d][0] - CARDINAL_DIRS[up.d][0];
@@ -233,6 +261,8 @@ export function getWaterFlowField(world: WorldState): WaterFlowField {
           inDir[idx] = opp;
           outDir[idx] = nb.d;
         }
+        inMask[idx] = 1 << inDir[idx];
+        outMask[idx] = 1 << outDir[idx];
         dirX[idx] = CARDINAL_DIRS[outDir[idx]][0];
         dirY[idx] = CARDINAL_DIRS[outDir[idx]][1];
       } else if (span >= 1) {
@@ -251,13 +281,15 @@ export function getWaterFlowField(world: WorldState): WaterFlowField {
         }
         outDir[idx] = bestOut;
         inDir[idx] = (bestOut + 2) & 3;
+        inMask[idx] = 1 << inDir[idx];
+        outMask[idx] = 1 << outDir[idx];
         dirX[idx] = CARDINAL_DIRS[bestOut][0];
         dirY[idx] = CARDINAL_DIRS[bestOut][1];
       }
     }
   }
 
-  const field: WaterFlowField = { size, kind, dirX, dirY, inDir, outDir };
+  const field: WaterFlowField = { size, kind, dirX, dirY, inDir, outDir, inMask, outMask };
   flowCache.set(world, field);
   return field;
 }

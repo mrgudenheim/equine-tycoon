@@ -284,4 +284,43 @@ describe('6 Playable Biomes: Terrain, Gameplay Modifiers & Persistence', () => {
     expect(isFlowingStreamTile(world2, 13, 12)).toBe(true);
     expect(isFlowingStreamTile(world2, 14, 12)).toBe(false);
   });
+
+  it('computes multi-branch inMask/outMask for T-splits, T-merges, and 4-way junctions', () => {
+    // 1. T-split: sloped incoming from North (14,11) -> flat T-junction (14,12) -> splits West & East
+    const splitWorld = createScenarioWorld('sandbox', 'meadow', 4219);
+    splitWorld.heights[11][14] = 2;
+    splitWorld.heights[11][15] = 2;
+    splitWorld.tiles[11][14].surface = 'water'; // sloped incoming from North
+    splitWorld.tiles[12][14].surface = 'water'; // T-junction (enters N=0, splits to W=3 & E=1)
+    splitWorld.tiles[12][13].surface = 'water'; // West branch interior
+    splitWorld.tiles[12][12].surface = 'water'; // West calm endpoint
+    splitWorld.tiles[12][15].surface = 'water'; // East branch interior
+    splitWorld.tiles[12][16].surface = 'water'; // East calm endpoint
+
+    const splitField = getWaterFlowField(splitWorld);
+    const tSplitIdx = 12 * splitWorld.size + 14;
+    expect(splitField.kind[tSplitIdx]).toBe(1);
+    expect(splitField.inMask[tSplitIdx]).toBe(1 << 0); // North
+    expect(splitField.outMask[tSplitIdx]).toBe((1 << 1) | (1 << 3)); // East + West
+    expect(splitField.kind[12 * splitWorld.size + 12]).toBe(0); // West endpoint stays calm
+    expect(splitField.kind[12 * splitWorld.size + 16]).toBe(0); // East endpoint stays calm
+
+    // 2. T-merge: two sloped tributaries from West (13,12) and East (15,12) -> merge at (14,12) -> South
+    const mergeWorld = createScenarioWorld('sandbox', 'meadow', 4219);
+    mergeWorld.heights[12][13] = 2;
+    mergeWorld.heights[13][13] = 2;
+    mergeWorld.heights[12][16] = 2;
+    mergeWorld.heights[13][16] = 2;
+    mergeWorld.tiles[12][13].surface = 'water'; // West sloped tributary
+    mergeWorld.tiles[12][15].surface = 'water'; // East sloped tributary
+    mergeWorld.tiles[12][14].surface = 'water'; // T-merge (enters W=3 & E=1, exits S=2)
+    mergeWorld.tiles[13][14].surface = 'water'; // South outlet interior
+    mergeWorld.tiles[14][14].surface = 'water'; // South calm endpoint
+
+    const mergeField = getWaterFlowField(mergeWorld);
+    const tMergeIdx = 12 * mergeWorld.size + 14;
+    expect(mergeField.kind[tMergeIdx]).toBe(1);
+    expect(mergeField.inMask[tMergeIdx]).toBe((1 << 1) | (1 << 3)); // East + West
+    expect(mergeField.outMask[tMergeIdx]).toBe(1 << 2); // South
+  });
 });

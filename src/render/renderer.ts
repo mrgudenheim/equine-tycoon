@@ -369,8 +369,8 @@ export function renderWorld(
         true,
         tileSpan,
         waterFlow.kind[flowIdx],
-        waterFlow.inDir[flowIdx],
-        waterFlow.outDir[flowIdx],
+        waterFlow.inMask[flowIdx],
+        waterFlow.outMask[flowIdx],
         rot,
         cliffTopSide
       );

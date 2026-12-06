@@ -24,6 +24,7 @@ import {
   drawGroundTile,
   drawIslandSkirt,
   drawTileObject,
+  drawWoodBridgeFrontRail,
 } from './drawPrimitives';
 import {
   drawGuestSprite,
@@ -314,6 +315,48 @@ export function renderWorld(
     return approxY >= viewMinY && approxY - maxElevPx <= viewMaxY;
   };
 
+  const isPathOrTrail = (s: string | null) =>
+    s === 'bridle_trail' ||
+    s === 'path_gravel' ||
+    s === 'path_cobble' ||
+    s === 'path_dirt' ||
+    s === 'track_dirt' ||
+    s === 'track_turf';
+
+  const computeBridgeAxis = (wx: number, wy: number): 0 | 1 => {
+    const n = wy > 0 ? tiles[wy - 1][wx].surface : null;
+    const e = wx + 1 < size ? tiles[wy][wx + 1].surface : null;
+    const s = wy + 1 < size ? tiles[wy + 1][wx].surface : null;
+    const w = wx > 0 ? tiles[wy][wx - 1].surface : null;
+    let ewScore = 0;
+    let nsScore = 0;
+    for (const nb of [e, w]) {
+      if (nb === 'wood_bridge') ewScore += 3;
+      else if (isPathOrTrail(nb)) ewScore += 2;
+      else if (nb === 'water') nsScore += 2.5;
+      else if (nb !== null) ewScore += 0.75;
+    }
+    for (const nb of [n, s]) {
+      if (nb === 'wood_bridge') nsScore += 3;
+      else if (isPathOrTrail(nb)) nsScore += 2;
+      else if (nb === 'water') ewScore += 2.5;
+      else if (nb !== null) nsScore += 0.75;
+    }
+    return nsScore > ewScore ? 1 : 0;
+  };
+
+  const computeBridgeSideMask = (wx: number, wy: number, axis: 0 | 1): number => {
+    const screenAxis = (axis + rot) & 1;
+    const backWorldDir = ((screenAxis === 0 ? 0 : 3) + rot) & 3;
+    const frontWorldDir = ((screenAxis === 0 ? 2 : 1) + rot) & 3;
+    const isBridgeAtDir = (d: number) => {
+      const nx = wx + (d === 1 ? 1 : d === 3 ? -1 : 0);
+      const ny = wy + (d === 2 ? 1 : d === 0 ? -1 : 0);
+      return nx >= 0 && ny >= 0 && nx < size && ny < size && tiles[ny][nx].surface === 'wood_bridge';
+    };
+    return (isBridgeAtDir(backWorldDir) ? 1 : 0) | (isBridgeAtDir(frontWorldDir) ? 2 : 0);
+  };
+
   // PASS 1: Ground tiles + island skirts (back-to-front by rotated depth, frustum-culled, zero per-tile allocations)
   const maxIdx = size - 1;
   const isSnowy = world.weather === 'snowy';
@@ -354,6 +397,9 @@ export function renderWorld(
         : 0;
       fillTilePolygon(wx, wy, heights, rot, size, scratchQuad);
       const slopeShade = computeSlopeShade(heights, wx, wy, rot);
+      const isBridge = tile.surface === 'wood_bridge';
+      const bridgeAxis: 0 | 1 = isBridge ? computeBridgeAxis(wx, wy) : 0;
+      const bridgeSideMask = isBridge ? computeBridgeSideMask(wx, wy, bridgeAxis) : 0;
       drawGroundTile(
         ctx,
         scratchQuad,
@@ -372,7 +418,9 @@ export function renderWorld(
         waterFlow.inMask[flowIdx],
         waterFlow.outMask[flowIdx],
         rot,
-        cliffTopSide
+        cliffTopSide,
+        bridgeAxis,
+        bridgeSideMask
       );
 
       if (!tileIsCliff && canTileGrowGrass(tile) && (tile.grassHeight ?? 20) > 58) {
@@ -684,6 +732,14 @@ export function renderWorld(
           const isSel = opts.selection?.kind === 'guest' && opts.selection.id === g.id;
           drawGuestSprite(ctx, pt.sx, pt.sy, g, isSel);
         }
+      }
+
+      // Front timber railing for wood bridges (stands cleanly in front of crossing horses/guests!)
+      if (tile.surface === 'wood_bridge') {
+        fillTilePolygon(wx, wy, heights, rot, size, scratchQuad);
+        const bAxis = computeBridgeAxis(wx, wy);
+        const bMask = computeBridgeSideMask(wx, wy, bAxis);
+        drawWoodBridgeFrontRail(ctx, scratchQuad, bAxis, rot, bMask, isSnowy);
       }
 
       // Front edges (owned by this tile, standing in front of this tile's object & behind next tiles!)

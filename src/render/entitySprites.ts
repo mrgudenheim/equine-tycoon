@@ -220,6 +220,23 @@ export function drawHorseSprite(
   ctx.arc(neckTipX + 1.6, neckTipY - 0.3, 0.9, 0, Math.PI * 2);
   ctx.fill();
 
+  // Halter & brass snap ring when being led by a Caretaker or Trainer
+  if (horse.leadByStaffId) {
+    ctx.strokeStyle = '#9e2b2b';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(neckTipX + 0.5, neckTipY - 1.5);
+    ctx.lineTo(headTipX - 0.6, headTipY + 0.4);
+    ctx.moveTo(headTipX - 1.6, headTipY - 1.2);
+    ctx.lineTo(headTipX - 0.5, headTipY + 1.8);
+    ctx.stroke();
+
+    ctx.fillStyle = '#f2cc59';
+    ctx.beginPath();
+    ctx.arc(headTipX - 0.5, headTipY + 1.8, 1.2, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   ctx.restore();
 
   // Floating status alert icon if horse needs attention (unflipped!)
@@ -240,7 +257,59 @@ export function drawHorseSprite(
 }
 
 /**
- * Draw an RCT-style isometric staff worker with role uniform and live task progress bar.
+ * Draw a braided leather lead rope connecting a Caretaker or Trainer's hand to a horse's halter.
+ */
+export function drawLeadRope(
+  ctx: CanvasRenderingContext2D,
+  world: WorldState,
+  staff: StaffMember,
+  horse: Horse,
+  rot: Rotation
+): void {
+  const sPt = entityPosToIso(staff.x, staff.y, world, rot);
+  const hPt = entityPosToIso(horse.x, horse.y, world, rot);
+
+  const handX = sPt.sx;
+  const handY = sPt.sy - 10;
+  const dx = handX - hPt.sx;
+  const dy = handY - hPt.sy;
+  const dist = Math.hypot(dx, dy) || 1;
+  const scale = horse.lifeStage === 'foal' ? 0.72 : 1;
+  const halterX = hPt.sx + (dx / dist) * (8 * scale);
+  const halterY = hPt.sy - 16.5 * scale;
+
+  const midX = (handX + halterX) / 2;
+  const sag = Math.min(7, Math.max(2.5, dist * 0.14));
+  const midY = (handY + halterY) / 2 + sag;
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  // Shadow/dark leather core
+  ctx.strokeStyle = '#5c3317';
+  ctx.lineWidth = 2.2;
+  ctx.beginPath();
+  ctx.moveTo(handX, handY);
+  ctx.quadraticCurveTo(midX, midY, halterX, halterY);
+  ctx.stroke();
+
+  // Warm braided highlight
+  ctx.strokeStyle = '#d9ad6c';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(handX, handY - 0.4);
+  ctx.quadraticCurveTo(midX, midY - 0.4, halterX, halterY - 0.4);
+  ctx.stroke();
+
+  // Brass clip at halter
+  ctx.fillStyle = '#f2cc59';
+  ctx.beginPath();
+  ctx.arc(halterX, halterY, 1.5, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+}
+
+/**
+ * Draw an isometric staff worker with role uniform and live task progress bar.
  */
 export function drawStaffSprite(
   ctx: CanvasRenderingContext2D,

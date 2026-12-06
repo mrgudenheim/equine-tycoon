@@ -6,8 +6,10 @@ import {
   stepBreedingAndAgingDaily,
 } from '../entities/breeding';
 import { buyMarketHorse } from '../entities/horseSim';
+import { hireStaff } from '../entities/staffSim';
 import { createScenarioWorld, evaluateScenarioProgress } from '../persistence/scenarios';
 import { getEligibleCourses, hostCompetition } from '../systems/competitions';
+import { stepSimulation } from '../systems/simulation';
 import { applyTileTool } from '../world/buildActions';
 import { addTrackPiece, createRaceTrack } from '../world/raceTrackBuilder';
 
@@ -121,5 +123,69 @@ describe('Phase 5: Breeding, Pedigrees, Competitions & Scenarios', () => {
     expect(sandbox.cash).toBe(100000);
     const prog = evaluateScenarioProgress(sandbox);
     expect(prog.goals.length).toBe(0);
+  });
+
+  it('Trainer leads entered horses to the competition venue on a lead rope and returns them afterward', () => {
+    const world = createScenarioWorld('derby_downs');
+    // Build a closed 10-piece turf track starting at (14, 12)
+    const created = createRaceTrack(world, 14, 12, 1, 'turf');
+    expect(created.result.ok).toBe(true);
+    const tid = created.track!.id;
+    const seq = [
+      'straight',
+      'curve_sharp_right',
+      'straight',
+      'curve_sharp_right',
+      'finish_line',
+      'straight',
+      'curve_sharp_right',
+      'straight',
+      'curve_sharp_right',
+    ] as const;
+    for (const p of seq) {
+      expect(addTrackPiece(world, tid, p).ok).toBe(true);
+    }
+
+    // Build a stall nearby at (11, 16) and hire a Trainer nearby
+    expect(applyTileTool(world, 'barn_floor', 11, 16).ok).toBe(true);
+    expect(applyTileTool(world, 'obj_stall', 11, 16).ok).toBe(true);
+    expect(buyMarketHorse(world, world.market[0].id).ok).toBe(true);
+    expect(hireStaff(world, 'trainer', 3).ok).toBe(true);
+
+    const horse = world.horses[0];
+    const trainer = world.staff[0];
+    trainer.x = 12.5;
+    trainer.y = 16.5;
+
+    expect(hostCompetition(world, 'racing', tid, 'local', [horse.id]).ok).toBe(true);
+    expect(horse.transitDest).toBe('competition');
+    expect(horse.transitDestTile).toEqual({ x: 14, y: 12 });
+
+    world.clock.speed = 1;
+    let observedLead = false;
+    let reachedStartGate = false;
+    let returnedToStall = false;
+
+    for (let t = 0; t < 420; t++) {
+      stepSimulation(world);
+      if (horse.leadByStaffId === trainer.id) observedLead = true;
+      if (Math.floor(horse.x) === 14 && Math.floor(horse.y) === 12) {
+        reachedStartGate = true;
+      }
+      if (
+        reachedStartGate &&
+        Math.floor(horse.x) === 11 &&
+        Math.floor(horse.y) === 16 &&
+        !horse.leadByStaffId
+      ) {
+        returnedToStall = true;
+        break;
+      }
+    }
+
+    expect(observedLead).toBe(true);
+    expect(reachedStartGate).toBe(true);
+    expect(returnedToStall).toBe(true);
+    expect(trainer.activityLog.some((l) => l.includes('Emerald Turf Track'))).toBe(true);
   });
 });

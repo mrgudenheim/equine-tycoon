@@ -422,6 +422,16 @@ export interface Horse {
   damBreed?: HorseBreed;
   pregnancy?: HorsePregnancy | null;
   ribbons?: HorseRibbon[];
+  /** Active destination when walking/being led between stall, pasture, or competition */
+  transitDest?: 'stall' | 'pasture' | 'competition' | null;
+  transitDestTile?: TileCoord | null;
+  transitVenueName?: string | null;
+  transitPath?: TileCoord[];
+  transitWaitTicks?: number;
+  /** Brief showcase pause at a competition venue before returning to stall/pasture */
+  competitionHoldTicks?: number;
+  /** Staff ID currently leading this horse on a lead rope */
+  leadByStaffId?: string | null;
 }
 
 export interface StudListing {
@@ -511,6 +521,7 @@ export type StaffTaskKind =
   | 'sweep_path'
   | 'teach_lesson'
   | 'school_horse'
+  | 'lead_horse'
   | 'patrol';
 
 export interface StaffTask {
@@ -522,6 +533,11 @@ export interface StaffTask {
   label: string;
   workRemaining: number; // ticks remaining once arrived
   workTotal: number;
+  /** Multi-phase horse escort state (pickup horse -> lead to destination -> optional work) */
+  escortPhase?: 'pickup' | 'escort' | 'work';
+  escortDestTile?: TileCoord;
+  escortDestKind?: 'stall' | 'pasture' | 'arena' | 'competition';
+  escortVenueName?: string;
 }
 
 export interface StaffMember {

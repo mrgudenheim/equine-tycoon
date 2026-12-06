@@ -25,6 +25,7 @@ import {
 import {
   drawGuestSprite,
   drawHorseSprite,
+  drawLeadRope,
   drawStaffSprite,
   drawTestRiderSprite,
   entityPosToIso,
@@ -497,6 +498,15 @@ export function renderWorld(
       const frontLeft = getEdgeForRotatedSide(wx, wy, 'frontLeft', rot);
       drawEdgeCoord(ctx, world, frontRight, rot, 1, Boolean(opts.showMaintenanceOverlay));
       drawEdgeCoord(ctx, world, frontLeft, rot, 1, Boolean(opts.showMaintenanceOverlay));
+    }
+  }
+
+  // Draw lead ropes connecting Caretakers/Trainers to horses they are actively leading or schooling
+  for (const h of world.horses) {
+    if (!h.leadByStaffId) continue;
+    const handler = world.staff.find((s) => s.id === h.leadByStaffId);
+    if (handler) {
+      drawLeadRope(ctx, world, handler, h, rot);
     }
   }
 

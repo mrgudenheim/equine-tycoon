@@ -209,16 +209,43 @@ export function hostCompetition(
     }
   });
 
-  // Activate live visual riding on the hosted course!
+  // Activate live visual riding on the hosted course & locate venue staging tile for entered horses!
+  let venueTile: { x: number; y: number } | null = null;
   if (discipline === 'dressage' || discipline === 'jumping') {
     const a = world.arenas.find((x) => x.id === courseId);
-    if (a) a.testRideActive = true;
+    if (a) {
+      a.testRideActive = true;
+      const openTile =
+        a.tiles.find((t) => !world.tiles[t.y]?.[t.x]?.object) ??
+        a.tiles[Math.floor(a.tiles.length / 2)];
+      if (openTile) venueTile = { x: openTile.x, y: openTile.y };
+    }
   } else if (discipline === 'xc') {
     const c = world.xcCourses.find((x) => x.id === courseId);
-    if (c) c.testRideActive = true;
+    if (c) {
+      c.testRideActive = true;
+      venueTile = { x: c.startBox.x, y: c.startBox.y };
+    }
   } else {
     const t = world.raceTracks.find((x) => x.id === courseId);
-    if (t) t.testRideActive = true;
+    if (t) {
+      t.testRideActive = true;
+      if (t.pieces.length > 0) {
+        venueTile = { x: t.pieces[0].x, y: t.pieces[0].y };
+      }
+    }
+  }
+
+  // Queue each entered horse to be led on a lead rope to the competition venue (then home afterward!)
+  if (venueTile) {
+    for (const h of validEntered) {
+      h.transitDest = 'competition';
+      h.transitDestTile = { ...venueTile };
+      h.transitVenueName = course.name;
+      h.transitPath = undefined;
+      h.transitWaitTicks = 0;
+      h.competitionHoldTicks = 35;
+    }
   }
 
   const record: CompetitionRecord = {

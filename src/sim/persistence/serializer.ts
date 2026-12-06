@@ -100,6 +100,9 @@ export function deserializeWorld(json: string): WorldState {
     if (typeof h.treatsToday !== 'number') h.treatsToday = 0;
     if (typeof h.lastTreatDayTick !== 'number') h.lastTreatDayTick = -999;
     if (!Array.isArray(h.ribbons)) h.ribbons = [];
+    if (h.leadByStaffId && !parsed.staff.some((s) => s.id === h.leadByStaffId)) {
+      h.leadByStaffId = null;
+    }
   }
   if (typeof parsed.totalDaysElapsed !== 'number') parsed.totalDaysElapsed = 0;
   if (typeof parsed.lastMarketRefreshDay !== 'number') parsed.lastMarketRefreshDay = 0;

@@ -102,6 +102,12 @@ export function fireStaff(world: WorldState, staffId: string): ActionResult {
   const idx = world.staff.findIndex((s) => s.id === staffId);
   if (idx === -1) return { ok: false, cost: 0, reason: 'Staff member not found' };
   const [removed] = world.staff.splice(idx, 1);
+  // Release any horse currently being led by this staff member
+  for (const h of world.horses) {
+    if (h.leadByStaffId === staffId) {
+      h.leadByStaffId = null;
+    }
+  }
   recomputeEstateRating(world);
   pushNews(world, `${removed.name} left your employ.`, 'info');
   return { ok: true, cost: 0 };
@@ -191,7 +197,48 @@ function pickNextTask(world: WorldState, member: StaffMember): StaffTask | null 
     y: Math.max(0, Math.min(world.size - 1, Math.floor(h.y))),
   });
 
+  const findEscortTask = (competitionOnly = false): StaffTask | null => {
+    // Prioritize competition escorts ahead of routine turnout/stall bring-ins
+    const ordered = [...world.horses].sort((a, b) => {
+      const pa = a.transitDest === 'competition' ? 0 : 1;
+      const pb = b.transitDest === 'competition' ? 0 : 1;
+      return pa - pb;
+    });
+    for (const h of ordered) {
+      if (!h.transitDest || !h.transitDestTile || h.leadByStaffId) continue;
+      if (competitionOnly && h.transitDest !== 'competition') continue;
+      const ht = horseTile(h);
+      if (!isTileInZone(member, ht)) continue;
+      if (isTargetClaimed(world, member.id, 'lead_horse', ht, h.id)) continue;
+      // Ensure a door/gate path actually exists from horse to destination
+      if (findPath(world, ht, h.transitDestTile) === null) continue;
+      const destLabel =
+        h.transitDest === 'competition'
+          ? (h.transitVenueName ?? 'competition')
+          : h.transitDest === 'pasture'
+            ? 'turnout'
+            : 'stall';
+      return {
+        kind: 'lead_horse',
+        targetTile: ht,
+        targetHorseId: h.id,
+        escortPhase: 'pickup',
+        escortDestTile: { ...h.transitDestTile },
+        escortDestKind: h.transitDest,
+        escortVenueName: h.transitVenueName ?? undefined,
+        label: `Fetching ${h.name} for ${destLabel}`,
+        workRemaining: 2,
+        workTotal: 2,
+      };
+    }
+    return null;
+  };
+
   if (member.role === 'caretaker') {
+    // 0. Lead horses between stalls & pastures for turnout / bedtime
+    const escort = findEscortTask();
+    if (escort) return escort;
+
     // 1. Dirty stalls
     let dirtiest: { tile: TileCoord; clean: number } | null = null;
     for (let y = 0; y < world.size; y++) {
@@ -524,6 +571,10 @@ function pickNextTask(world: WorldState, member: StaffMember): StaffTask | null 
       }
     }
   } else if (member.role === 'trainer') {
+    // 0. Priority: lead entered horses to hosted competitions!
+    const compEscort = findEscortTask(true);
+    if (compEscort) return compEscort;
+
     // 1. Coach any lesson student currently at an arena
     for (const g of world.guests ?? []) {
       if (g.archetype !== 'lesson_student' || g.state !== 'activity') continue;
@@ -549,6 +600,7 @@ function pickNextTask(world: WorldState, member: StaffMember): StaffTask | null 
       const trainable = world.horses.find(
         (h) =>
           h.condition === 'healthy' &&
+          !h.leadByStaffId &&
           h.needs.energy > 42 &&
           (h.stats.grace < h.potentials.grace ||
             h.stats.agility < h.potentials.agility ||
@@ -560,10 +612,28 @@ function pickNextTask(world: WorldState, member: StaffMember): StaffTask | null 
         const arena = arenas[0];
         const arenaCenter = arena.tiles[Math.floor(arena.tiles.length / 2)];
         if (isTileInZone(member, arenaCenter)) {
+          const ht = horseTile(trainable);
+          const canEscort = findPath(world, ht, arenaCenter) !== null;
+          if (canEscort) {
+            return {
+              kind: 'school_horse',
+              targetTile: ht,
+              targetHorseId: trainable.id,
+              escortPhase: 'pickup',
+              escortDestTile: { ...arenaCenter },
+              escortDestKind: 'arena',
+              escortVenueName: arena.name,
+              label: `Fetching ${trainable.name} for schooling`,
+              workRemaining: baseWork + 6,
+              workTotal: baseWork + 6,
+            };
+          }
           return {
             kind: 'school_horse',
             targetTile: arenaCenter,
             targetHorseId: trainable.id,
+            escortPhase: 'work',
+            escortVenueName: arena.name,
             label: `Schooling ${trainable.name} in ${arena.name}`,
             workRemaining: baseWork + 6,
             workTotal: baseWork + 6,
@@ -571,6 +641,10 @@ function pickNextTask(world: WorldState, member: StaffMember): StaffTask | null 
         }
       }
     }
+
+    // 3. Help lead horses for turnout / bring-in when idle
+    const escort = findEscortTask();
+    if (escort) return escort;
   }
 
   // Fallback: patrol a random walkable tile inside work zone (or near estate paths)
@@ -790,7 +864,37 @@ function completeTask(world: WorldState, member: StaffMember, task: StaffTask): 
         horse.stats.stamina = Math.min(horse.potentials.stamina, horse.stats.stamina + Math.ceil(gain * 0.7));
         horse.stats.speed = Math.min(horse.potentials.speed, horse.stats.speed + Math.ceil(gain * 0.7));
         horse.needs.energy = Math.max(15, horse.needs.energy - 14);
+        if (horse.leadByStaffId === member.id) {
+          horse.leadByStaffId = null;
+        }
         logStaffActivity(member, `Schooled ${horse.name} (+${gain} stats)`);
+        member.tasksCompleted++;
+      }
+      break;
+    }
+    case 'lead_horse': {
+      if (horse) {
+        if (task.escortDestTile) {
+          horse.x = task.escortDestTile.x + 0.5;
+          horse.y = task.escortDestTile.y + 0.5;
+          horse.targetX = horse.x;
+          horse.targetY = horse.y;
+        }
+        horse.leadByStaffId = null;
+        horse.transitDest = null;
+        horse.transitDestTile = null;
+        horse.transitPath = undefined;
+        horse.transitWaitTicks = 0;
+        if (task.escortDestKind === 'competition') {
+          horse.competitionHoldTicks = Math.max(horse.competitionHoldTicks ?? 0, 30);
+        }
+        const destWord =
+          task.escortDestKind === 'competition'
+            ? (task.escortVenueName ?? 'competition')
+            : task.escortDestKind === 'pasture'
+              ? 'pasture'
+              : 'stall';
+        logStaffActivity(member, `Led ${horse.name} to ${destWord}`);
         member.tasksCompleted++;
       }
       break;
@@ -818,7 +922,12 @@ export function stepStaff(world: WorldState, stepFactor: number): void {
     const task = member.currentTask;
     if (!task) continue;
 
-    // If tracking a moving horse and we reached the end of our path, check if horse moved far away
+    const escortedHorse =
+      task.targetHorseId && (task.kind === 'lead_horse' || task.kind === 'school_horse')
+        ? world.horses.find((h) => h.id === task.targetHorseId) ?? null
+        : null;
+
+    // While walking along A* path
     if (member.path.length > 0) {
       const waypoint = member.path[0];
       const tx = waypoint.x + 0.5;
@@ -826,7 +935,11 @@ export function stepStaff(world: WorldState, stepFactor: number): void {
       const dx = tx - member.x;
       const dy = ty - member.y;
       const dist = Math.hypot(dx, dy);
-      const speed = (0.11 + member.skill * 0.015) * stepFactor;
+      const baseSpeed =
+        task.escortPhase === 'escort'
+          ? 0.095 + member.skill * 0.01
+          : 0.11 + member.skill * 0.015;
+      const speed = baseSpeed * stepFactor;
       if (dist <= speed) {
         member.x = tx;
         member.y = ty;
@@ -837,9 +950,92 @@ export function stepStaff(world: WorldState, stepFactor: number): void {
         member.facing = directionToFacing(dx, dy);
       }
       member.animPhase += 0.36 * stepFactor;
+
+      // Pull escorted horse smoothly behind the handler on its lead rope!
+      if (task.escortPhase === 'escort' && escortedHorse && escortedHorse.leadByStaffId === member.id) {
+        const hdx = member.x - escortedHorse.x;
+        const hdy = member.y - escortedHorse.y;
+        const hDist = Math.hypot(hdx, hdy);
+        const leadGap = 0.58;
+        if (hDist > leadGap) {
+          const pull = Math.min(hDist - leadGap, speed * 1.15);
+          escortedHorse.x += (hdx / hDist) * pull;
+          escortedHorse.y += (hdy / hDist) * pull;
+          escortedHorse.facing = directionToFacing(hdx, hdy);
+        }
+        escortedHorse.targetX = escortedHorse.x;
+        escortedHorse.targetY = escortedHorse.y;
+        escortedHorse.gait = 'walk';
+        escortedHorse.animPhase += 0.32 * stepFactor;
+      }
     } else {
+      // Reached current path target! Handle multi-phase horse escort transitions
+      if (task.escortPhase === 'pickup') {
+        if (
+          !escortedHorse ||
+          !task.escortDestTile ||
+          (escortedHorse.leadByStaffId && escortedHorse.leadByStaffId !== member.id)
+        ) {
+          member.currentTask = null;
+          continue;
+        }
+        const curTile = {
+          x: Math.max(0, Math.min(world.size - 1, Math.floor(member.x))),
+          y: Math.max(0, Math.min(world.size - 1, Math.floor(member.y))),
+        };
+        const escortPath = findPath(world, curTile, task.escortDestTile);
+        if (escortPath === null) {
+          member.currentTask = null;
+          continue;
+        }
+        // Clip lead rope & begin leading horse to destination!
+        escortedHorse.leadByStaffId = member.id;
+        escortedHorse.transitPath = undefined;
+        escortedHorse.transitWaitTicks = 0;
+        task.escortPhase = 'escort';
+        task.targetTile = { ...task.escortDestTile };
+        task.label =
+          task.escortDestKind === 'competition'
+            ? `Leading ${escortedHorse.name} to ${task.escortVenueName ?? 'competition'}`
+            : task.escortDestKind === 'arena'
+              ? `Leading ${escortedHorse.name} to ${task.escortVenueName ?? 'arena'}`
+              : task.escortDestKind === 'pasture'
+                ? `Leading ${escortedHorse.name} to pasture`
+                : `Leading ${escortedHorse.name} to stall`;
+        member.path = escortPath;
+        continue;
+      }
+
+      if (task.escortPhase === 'escort') {
+        if (task.kind === 'lead_horse') {
+          completeTask(world, member, task);
+          member.currentTask = null;
+          continue;
+        }
+        if (task.kind === 'school_horse') {
+          task.escortPhase = 'work';
+          task.label = `Schooling ${escortedHorse?.name ?? 'horse'} in ${task.escortVenueName ?? 'arena'}`;
+        }
+      }
+
       // Arrived at target -> perform work
       member.animPhase += 0.16 * stepFactor;
+      if (
+        task.kind === 'school_horse' &&
+        escortedHorse &&
+        escortedHorse.leadByStaffId === member.id
+      ) {
+        // Animate the horse schooling in a smooth lunge/riding circle around the Trainer!
+        const angle = member.animPhase * 0.45;
+        const nextX = member.x + Math.cos(angle) * 0.72;
+        const nextY = member.y + Math.sin(angle) * 0.72;
+        escortedHorse.facing = directionToFacing(nextX - escortedHorse.x, nextY - escortedHorse.y);
+        escortedHorse.x = Math.max(0.5, Math.min(world.size - 0.5, nextX));
+        escortedHorse.y = Math.max(0.5, Math.min(world.size - 0.5, nextY));
+        escortedHorse.gait = 'trot';
+        escortedHorse.animPhase += 0.42 * stepFactor;
+      }
+
       task.workRemaining -= stepFactor;
       if (task.workRemaining <= 0) {
         completeTask(world, member, task);

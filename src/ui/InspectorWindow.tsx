@@ -587,6 +587,42 @@ function HorseInspector({
 
       {vetTip && <div className="vet-tip-box">🩺 {vetTip}</div>}
 
+      {(() => {
+        const handler = horse.leadByStaffId
+          ? world.staff.find((s) => s.id === horse.leadByStaffId)
+          : null;
+        if (handler) {
+          return (
+            <div className="vet-tip-box" style={{ background: '#e3f0e5', borderColor: '#3a7a47', color: '#1d4d27' }}>
+              🪢 Being led by <strong>{handler.name}</strong>
+              {handler.currentTask ? ` (${handler.currentTask.label})` : ''}
+            </div>
+          );
+        }
+        if (horse.transitDest === 'competition') {
+          return (
+            <div className="vet-tip-box" style={{ background: '#f7ecd1', borderColor: '#b58724', color: '#4f3a10' }}>
+              🏆 Heading to <strong>{horse.transitVenueName ?? 'competition'}</strong>
+            </div>
+          );
+        }
+        if ((horse.competitionHoldTicks ?? 0) > 0) {
+          return (
+            <div className="vet-tip-box" style={{ background: '#f7ecd1', borderColor: '#b58724', color: '#4f3a10' }}>
+              🏆 Competing at <strong>{horse.transitVenueName ?? 'competition'}</strong>
+            </div>
+          );
+        }
+        if (horse.transitDest) {
+          return (
+            <div className="vet-tip-box" style={{ background: '#efe8d5', borderColor: '#9c8659', color: '#4f3f1e' }}>
+              🚶 Heading to {horse.transitDest === 'pasture' ? 'pasture for turnout' : 'stall for rest'}
+            </div>
+          );
+        }
+        return null;
+      })()}
+
       {horse.pregnancy && (
         <div className="vet-tip-box" style={{ background: '#f5e1ee', borderColor: '#b36b99', color: '#63264d' }}>
           🤰 Expecting foal by <strong>{horse.pregnancy.sireName}</strong> ({horse.pregnancy.daysRemaining} days left)

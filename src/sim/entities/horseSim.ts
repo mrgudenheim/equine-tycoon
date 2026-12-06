@@ -4,6 +4,7 @@ import {
   computeEffectiveTemperament,
   resolveHorseFeedPlan,
 } from '../systems/nutrition';
+import { findPath } from '../systems/pathfinding';
 import type {
   ActionResult,
   HorseBreed,
@@ -233,10 +234,21 @@ export function assignHorseStall(
   }
   horse.assignedStall = stall ? { ...stall } : null;
   if (stall && !horse.assignedPastureId) {
-    horse.x = stall.x + 0.5;
-    horse.y = stall.y + 0.5;
-    horse.targetX = horse.x;
-    horse.targetY = horse.y;
+    const curTile = {
+      x: Math.max(0, Math.min(world.size - 1, Math.floor(horse.x))),
+      y: Math.max(0, Math.min(world.size - 1, Math.floor(horse.y))),
+    };
+    if (findPath(world, curTile, stall) !== null) {
+      horse.transitDest = 'stall';
+      horse.transitDestTile = { ...stall };
+      horse.transitPath = undefined;
+      horse.transitWaitTicks = 0;
+    } else {
+      horse.x = stall.x + 0.5;
+      horse.y = stall.y + 0.5;
+      horse.targetX = horse.x;
+      horse.targetY = horse.y;
+    }
   }
   return { ok: true, cost: 0 };
 }
@@ -255,6 +267,10 @@ export function assignHorsePasture(
       reason: 'Assign a stall before removing this horse from its pasture',
     };
   }
+  const curTile = {
+    x: Math.max(0, Math.min(world.size - 1, Math.floor(horse.x))),
+    y: Math.max(0, Math.min(world.size - 1, Math.floor(horse.y))),
+  };
   if (pastureId) {
     const p = world.pastures.find((x) => x.id === pastureId);
     if (!p) return { ok: false, cost: 0, reason: 'Pasture not found' };
@@ -263,17 +279,31 @@ export function assignHorsePasture(
     }
     horse.assignedPastureId = pastureId;
     const spawn = findPastureSpawnTile(world, p);
-    horse.x = spawn.x + 0.5;
-    horse.y = spawn.y + 0.5;
-    horse.targetX = horse.x;
-    horse.targetY = horse.y;
+    if (findPath(world, curTile, spawn) !== null) {
+      horse.transitDest = 'pasture';
+      horse.transitDestTile = { ...spawn };
+      horse.transitPath = undefined;
+      horse.transitWaitTicks = 0;
+    } else {
+      horse.x = spawn.x + 0.5;
+      horse.y = spawn.y + 0.5;
+      horse.targetX = horse.x;
+      horse.targetY = horse.y;
+    }
   } else {
     horse.assignedPastureId = null;
     if (horse.assignedStall) {
-      horse.x = horse.assignedStall.x + 0.5;
-      horse.y = horse.assignedStall.y + 0.5;
-      horse.targetX = horse.x;
-      horse.targetY = horse.y;
+      if (findPath(world, curTile, horse.assignedStall) !== null) {
+        horse.transitDest = 'stall';
+        horse.transitDestTile = { ...horse.assignedStall };
+        horse.transitPath = undefined;
+        horse.transitWaitTicks = 0;
+      } else {
+        horse.x = horse.assignedStall.x + 0.5;
+        horse.y = horse.assignedStall.y + 0.5;
+        horse.targetX = horse.x;
+        horse.targetY = horse.y;
+      }
     }
   }
   return { ok: true, cost: 0 };
@@ -337,92 +367,202 @@ export function stepHorses(world: WorldState, stepFactor: number): void {
       : null;
     const stall = horse.assignedStall;
 
-    // Determine whether horse should currently be in pasture or stall
-    const inPasture =
+    // Validate active lead-rope handler (if any)
+    if (horse.leadByStaffId) {
+      const handler = world.staff.find(
+        (s) =>
+          s.id === horse.leadByStaffId &&
+          s.currentTask &&
+          s.currentTask.targetHorseId === horse.id &&
+          (s.currentTask.kind === 'lead_horse' || s.currentTask.kind === 'school_horse')
+      );
+      if (!handler) {
+        horse.leadByStaffId = null;
+      }
+    }
+
+    const curTileX = Math.max(0, Math.min(world.size - 1, Math.floor(horse.x)));
+    const curTileY = Math.max(0, Math.min(world.size - 1, Math.floor(horse.y)));
+    const insidePasture =
+      pasture !== null && pasture.tiles.some((t) => t.x === curTileX && t.y === curTileY);
+    const atStall =
+      stall !== null && curTileX === stall.x && curTileY === stall.y;
+
+    // Determine whether horse wants to be in pasture or stall right now
+    const wantsPasture =
       pasture !== null &&
       (stall === null || (isTurnoutHours && horse.needs.energy > 28 && horse.condition === 'healthy'));
 
-    // Keep horse positioned inside its active habitat
-    if (inPasture && pasture) {
-      const curTileX = Math.floor(horse.x);
-      const curTileY = Math.floor(horse.y);
-      const insidePasture = pasture.tiles.some((t) => t.x === curTileX && t.y === curTileY);
-      if (!insidePasture && pasture.tiles.length > 0) {
-        const spawn = findPastureSpawnTile(world, pasture);
-        horse.x = spawn.x + 0.5;
-        horse.y = spawn.y + 0.5;
-        horse.targetX = horse.x;
-        horse.targetY = horse.y;
-      }
-
-      // Wander & graze smoothly inside the pasture
-      const dx = horse.targetX - horse.x;
-      const dy = horse.targetY - horse.y;
-      const dist = Math.hypot(dx, dy);
-
-      if (dist > 0.08) {
-        const speed = (horse.gait === 'trot' ? 0.095 : 0.055) * stepFactor;
-        const move = Math.min(dist, speed);
-        horse.x += (dx / dist) * move;
-        horse.y += (dy / dist) * move;
-        horse.facing = directionToFacing(dx, dy);
-        horse.animPhase += (horse.gait === 'trot' ? 0.45 : 0.28) * stepFactor;
-      } else {
-        horse.idleTicks -= stepFactor;
-        horse.animPhase += 0.08 * stepFactor;
-        if (horse.idleTicks <= 0) {
-          const roll = Math.random();
-          if (roll < 0.45) {
-            horse.gait = 'graze';
-            horse.idleTicks = 18 + Math.floor(Math.random() * 24);
-          } else if (roll < 0.65) {
-            horse.gait = 'idle';
-            horse.idleTicks = 12 + Math.floor(Math.random() * 16);
-          } else {
-            const dest = findPastureSpawnTile(world, pasture);
-            horse.targetX = dest.x + 0.25 + Math.random() * 0.5;
-            horse.targetY = dest.y + 0.25 + Math.random() * 0.5;
-            horse.gait = horse.needs.energy > 65 && Math.random() < 0.25 ? 'trot' : 'walk';
-            horse.idleTicks = 10;
-          }
-        }
-      }
-
-      // Pasture self-care bonuses (scales with tile grazing health & live trough water level)
-      const curTileObj = world.tiles[curTileY]?.[curTileX];
-      const turfQuality = (curTileObj?.grazingHealth ?? 100) / 100;
-      const grassBonus =
-        pasture.grassRatio * turfQuality * 0.14 + (pasture.hayFeederCount > 0 ? 0.12 : 0);
-      if (horse.gait === 'graze' && horse.needs.hunger < 84) {
-        horse.needs.hunger = clamp100(horse.needs.hunger + grassBonus * stepFactor);
-      }
-      const hasUsableWater = pasture.tiles.some((c) => {
-        const obj = world.tiles[c.y]?.[c.x]?.object;
-        if (obj?.type === 'auto_waterer') return true;
-        if (obj?.type === 'water_trough') return (obj.troughLevel ?? 100) > 12;
-        return false;
-      });
-      if (hasUsableWater && horse.needs.thirst < 88) {
-        horse.needs.thirst = clamp100(horse.needs.thirst + 0.14 * stepFactor);
-      }
-    } else if (stall) {
-      // Resting cleanly inside stall
-      horse.x = stall.x + 0.5;
-      horse.y = stall.y + 0.5;
-      horse.targetX = horse.x;
-      horse.targetY = horse.y;
-      horse.gait = horse.needs.energy < 85 ? 'rest' : 'idle';
-      horse.animPhase += 0.06 * stepFactor;
-      horse.needs.energy = clamp100(horse.needs.energy + 0.28 * energyDietMult * stepFactor);
-
-      // Slowly dirty the stall bedding
-      const stallObj = world.tiles[stall.y]?.[stall.x]?.object;
-      if (stallObj && stallObj.type === 'stall') {
-        stallObj.cleanliness = clamp100((stallObj.cleanliness ?? 100) - 0.13 * stepFactor);
+    if (horse.leadByStaffId) {
+      // Escorted by a Caretaker or Trainer — staffSim smoothly drives movement along the lead rope
+      horse.transitPath = undefined;
+      horse.transitWaitTicks = 0;
+    } else if (
+      horse.transitDest !== 'competition' &&
+      (horse.competitionHoldTicks ?? 0) > 0
+    ) {
+      // Brief showcase pause at the competition venue before returning to pasture/stall
+      horse.competitionHoldTicks = Math.max(0, (horse.competitionHoldTicks ?? 0) - stepFactor);
+      horse.gait = 'idle';
+      horse.animPhase += 0.14 * stepFactor;
+      if (horse.competitionHoldTicks <= 0) {
+        horse.transitVenueName = null;
       }
     } else {
-      horse.gait = 'idle';
-      horse.animPhase += 0.05 * stepFactor;
+      // Preserve active competition transit until arrived; otherwise sync with stall/pasture routine
+      if (horse.transitDest === 'competition' && horse.transitDestTile) {
+        if (
+          curTileX === horse.transitDestTile.x &&
+          curTileY === horse.transitDestTile.y
+        ) {
+          horse.transitDest = null;
+          horse.transitDestTile = null;
+          horse.transitPath = undefined;
+          horse.transitWaitTicks = 0;
+        }
+      } else if (wantsPasture && pasture && !insidePasture) {
+        horse.transitDest = 'pasture';
+        const validExistingDest =
+          horse.transitDestTile &&
+          pasture.tiles.some(
+            (t) => t.x === horse.transitDestTile!.x && t.y === horse.transitDestTile!.y
+          );
+        if (!validExistingDest && pasture.tiles.length > 0) {
+          horse.transitDestTile = { ...findPastureSpawnTile(world, pasture) };
+        }
+      } else if (!wantsPasture && stall && !atStall) {
+        horse.transitDest = 'stall';
+        horse.transitDestTile = { ...stall };
+      } else {
+        horse.transitDest = null;
+        horse.transitDestTile = null;
+        horse.transitPath = undefined;
+        horse.transitWaitTicks = 0;
+      }
+
+      // If traveling under own A* path (fallback when no handler claimed after waiting), step smoothly
+      if (horse.transitDest && horse.transitDestTile) {
+        if (horse.transitPath && horse.transitPath.length > 0) {
+          const wp = horse.transitPath[0];
+          const wx = wp.x + 0.5;
+          const wy = wp.y + 0.5;
+          const dx = wx - horse.x;
+          const dy = wy - horse.y;
+          const dist = Math.hypot(dx, dy);
+          const walkSpeed = 0.08 * stepFactor;
+          if (dist <= walkSpeed) {
+            horse.x = wx;
+            horse.y = wy;
+            horse.transitPath.shift();
+          } else {
+            horse.x += (dx / dist) * walkSpeed;
+            horse.y += (dy / dist) * walkSpeed;
+            horse.facing = directionToFacing(dx, dy);
+          }
+          horse.gait = 'walk';
+          horse.animPhase += 0.3 * stepFactor;
+          horse.targetX = horse.x;
+          horse.targetY = horse.y;
+          if (horse.transitPath.length === 0) {
+            horse.transitPath = undefined;
+            horse.transitDest = null;
+            horse.transitDestTile = null;
+            horse.transitWaitTicks = 0;
+          }
+        } else {
+          // Wait briefly for a Caretaker or Trainer to come lead the horse; if none hired/free, walk via A*
+          horse.transitWaitTicks = (horse.transitWaitTicks ?? 0) + stepFactor;
+          const hasHandlerStaff = world.staff.some(
+            (s) => s.role === 'caretaker' || s.role === 'trainer'
+          );
+          const waitLimit = hasHandlerStaff ? 45 : 6;
+          if (horse.transitWaitTicks >= waitLimit) {
+            const path = findPath(
+              world,
+              { x: curTileX, y: curTileY },
+              horse.transitDestTile
+            );
+            if (path && path.length > 0) {
+              horse.transitPath = path;
+              horse.transitWaitTicks = 0;
+            } else {
+              // No door/gate path exists yet — stay safely put without teleporting through walls
+              horse.transitWaitTicks = 0;
+            }
+          }
+          horse.gait = 'idle';
+          horse.animPhase += 0.06 * stepFactor;
+        }
+      } else if (insidePasture && pasture) {
+        // Wander & graze smoothly inside the pasture
+        const dx = horse.targetX - horse.x;
+        const dy = horse.targetY - horse.y;
+        const dist = Math.hypot(dx, dy);
+
+        if (dist > 0.08) {
+          const speed = (horse.gait === 'trot' ? 0.095 : 0.055) * stepFactor;
+          const move = Math.min(dist, speed);
+          horse.x += (dx / dist) * move;
+          horse.y += (dy / dist) * move;
+          horse.facing = directionToFacing(dx, dy);
+          horse.animPhase += (horse.gait === 'trot' ? 0.45 : 0.28) * stepFactor;
+        } else {
+          horse.idleTicks -= stepFactor;
+          horse.animPhase += 0.08 * stepFactor;
+          if (horse.idleTicks <= 0) {
+            const roll = Math.random();
+            if (roll < 0.45) {
+              horse.gait = 'graze';
+              horse.idleTicks = 18 + Math.floor(Math.random() * 24);
+            } else if (roll < 0.65) {
+              horse.gait = 'idle';
+              horse.idleTicks = 12 + Math.floor(Math.random() * 16);
+            } else {
+              const dest = findPastureSpawnTile(world, pasture);
+              horse.targetX = dest.x + 0.25 + Math.random() * 0.5;
+              horse.targetY = dest.y + 0.25 + Math.random() * 0.5;
+              horse.gait = horse.needs.energy > 65 && Math.random() < 0.25 ? 'trot' : 'walk';
+              horse.idleTicks = 10;
+            }
+          }
+        }
+
+        // Pasture self-care bonuses (scales with tile grazing health & live trough water level)
+        const curTileObj = world.tiles[curTileY]?.[curTileX];
+        const turfQuality = (curTileObj?.grazingHealth ?? 100) / 100;
+        const grassBonus =
+          pasture.grassRatio * turfQuality * 0.14 + (pasture.hayFeederCount > 0 ? 0.12 : 0);
+        if (horse.gait === 'graze' && horse.needs.hunger < 84) {
+          horse.needs.hunger = clamp100(horse.needs.hunger + grassBonus * stepFactor);
+        }
+        const hasUsableWater = pasture.tiles.some((c) => {
+          const obj = world.tiles[c.y]?.[c.x]?.object;
+          if (obj?.type === 'auto_waterer') return true;
+          if (obj?.type === 'water_trough') return (obj.troughLevel ?? 100) > 12;
+          return false;
+        });
+        if (hasUsableWater && horse.needs.thirst < 88) {
+          horse.needs.thirst = clamp100(horse.needs.thirst + 0.14 * stepFactor);
+        }
+      } else if (atStall && stall) {
+        // Resting cleanly inside stall
+        horse.x = stall.x + 0.5;
+        horse.y = stall.y + 0.5;
+        horse.targetX = horse.x;
+        horse.targetY = horse.y;
+        horse.gait = horse.needs.energy < 85 ? 'rest' : 'idle';
+        horse.animPhase += 0.06 * stepFactor;
+        horse.needs.energy = clamp100(horse.needs.energy + 0.28 * energyDietMult * stepFactor);
+
+        // Slowly dirty the stall bedding
+        const stallObj = world.tiles[stall.y]?.[stall.x]?.object;
+        if (stallObj && stallObj.type === 'stall') {
+          stallObj.cleanliness = clamp100((stallObj.cleanliness ?? 100) - 0.13 * stepFactor);
+        }
+      } else {
+        horse.gait = 'idle';
+        horse.animPhase += 0.05 * stepFactor;
+      }
     }
 
     // Core need decay per tick (modified by shoes, traits & supplements)

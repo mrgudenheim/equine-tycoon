@@ -205,4 +205,51 @@ describe('Phase 2: Horse genetics, market, pathfinding & staff AI', () => {
     expect(restored.staff.length).toBe(3);
     expect(restored.horses[0].shoeType).toBe('aluminum_racing');
   });
+
+  it('Caretaker leads horse on a lead rope from stall to pasture without teleporting', () => {
+    const world = createInitialWorld(24);
+    buildBarnAndPasture(world);
+    refreshHorseMarket(world);
+    expect(buyMarketHorse(world, world.market[0].id).ok).toBe(true);
+    expect(hireStaff(world, 'caretaker', 3).ok).toBe(true);
+
+    const horse = world.horses[0];
+    const caretaker = world.staff[0];
+    const stall = horse.assignedStall!;
+    const pasture = world.pastures.find((p) => p.id === horse.assignedPastureId)!;
+
+    // Place horse in its stall during sunlit turnout hours, caretaker nearby outside barn door
+    horse.x = stall.x + 0.5;
+    horse.y = stall.y + 0.5;
+    caretaker.x = 12.5;
+    caretaker.y = 12.5;
+    world.clock.tickInDay = 60;
+    world.clock.speed = 1;
+
+    // On tick 1: horse must NOT teleport directly into the pasture!
+    stepSimulation(world);
+    expect(Math.floor(horse.x)).toBe(stall.x);
+    expect(Math.floor(horse.y)).toBe(stall.y);
+    expect(horse.transitDest).toBe('pasture');
+
+    let observedLeadRope = false;
+    let arrivedInPasture = false;
+    for (let t = 0; t < 240; t++) {
+      stepSimulation(world);
+      if (horse.leadByStaffId === caretaker.id) {
+        observedLeadRope = true;
+      }
+      const inPasture = pasture.tiles.some(
+        (c) => c.x === Math.floor(horse.x) && c.y === Math.floor(horse.y)
+      );
+      if (inPasture && !horse.leadByStaffId) {
+        arrivedInPasture = true;
+        break;
+      }
+    }
+
+    expect(observedLeadRope).toBe(true);
+    expect(arrivedInPasture).toBe(true);
+    expect(caretaker.activityLog.some((l) => l.includes('Led'))).toBe(true);
+  });
 });

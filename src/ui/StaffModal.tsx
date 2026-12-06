@@ -80,6 +80,37 @@ export function StaffModal({
         </div>
 
         <div className="modal-body">
+          {(() => {
+            const workTicks = Math.max(8, 22 - hireSkill * 3);
+            const workSpeedMult = (19 / workTicks).toFixed(1);
+            const walkBoostPct = Math.round(((0.11 + hireSkill * 0.015) / 0.125 - 1) * 100);
+            const trainerStatGain = Math.max(1, Math.round(1 + hireSkill * 0.6));
+            const trainerLessonBonus = hireSkill * 11;
+            const trainerHappyBonus = 6 + hireSkill * 2;
+            return (
+              <div
+                className="vet-tip-box"
+                style={{
+                  marginBottom: 10,
+                  background: '#efe7d2',
+                  borderColor: '#b59d6b',
+                  color: '#3b2e18',
+                  fontSize: 11.5,
+                }}
+              >
+                <strong>★ Skill {hireSkill} Benefits:</strong>{' '}
+                <strong>{workSpeedMult}×</strong> faster task completion ·{' '}
+                <strong>+{walkBoostPct}%</strong> walking speed · Trainers add{' '}
+                <strong>+${trainerLessonBonus}</strong> fair lesson value,{' '}
+                <strong>+{trainerStatGain}</strong> stats/schooling &amp;{' '}
+                <strong>+{trainerHappyBonus}</strong> student happiness.{' '}
+                <span style={{ color: '#6b5a3e' }}>
+                  (Higher skill tiers raise upfront hire fee &amp; monthly wages.)
+                </span>
+              </div>
+            );
+          })()}
+
           <div className="hire-grid">
             {ROLES.map((role) => {
               const def = STAFF_ROLE_DEFS[role];

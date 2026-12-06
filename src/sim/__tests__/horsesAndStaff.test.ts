@@ -178,6 +178,7 @@ describe('Phase 2: Horse genetics, market, pathfinding & staff AI', () => {
     const stallObj = world.tiles[10][12].object!;
     stallObj.cleanliness = 25;
     const horse = world.horses[0];
+    horse.healthTrait = 'average';
     horse.needs.hunger = 30;
     horse.needs.hooves = 25;
     horse.condition = 'mild_colic';

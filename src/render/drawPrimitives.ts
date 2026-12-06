@@ -1,6 +1,6 @@
 import { BIOME_DEFS } from '../sim/config';
-import type { BiomeId, EdgeType, SurfaceType, TileObjectType } from '../sim/types';
-import type { ScreenPoint } from './isoMath';
+import type { BiomeId, EdgeType, Rotation, SurfaceType, TileCoord, TileObjectType } from '../sim/types';
+import { getTilePolygon, vertexToIso, type ScreenPoint } from './isoMath';
 
 const SHADE_HEX_CACHE = new Map<string, Map<number, string>>();
 
@@ -1526,6 +1526,516 @@ export function drawEdgeStructure(
   }
 
   ctx.restore();
+}
+
+/**
+ * Draw an architectural 3D pitched/shingled barn roof over an enclosed barn.
+ * - Rectangular barns get a classic pitched gable barn roof with overhanging eaves,
+ *   shingle courses, red timber gable end + hayloft window, white bargeboard trim,
+ *   ridge cap beam, and a central cupola with a golden weathervane (on 3x3+ barns).
+ * - Irregular (L/T-shaped) barns get a true 3D multi-tier hipped shingled roof.
+ */
+export function drawBarnRoof(
+  ctx: CanvasRenderingContext2D,
+  barnTiles: TileCoord[],
+  heights: number[][],
+  rot: Rotation,
+  size: number,
+  isSnowy: boolean,
+  viewMinX: number,
+  viewMaxX: number,
+  viewMinY: number,
+  viewMaxY: number
+): void {
+  if (barnTiles.length === 0) return;
+
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const c of barnTiles) {
+    if (c.x < minX) minX = c.x;
+    if (c.x > maxX) maxX = c.x;
+    if (c.y < minY) minY = c.y;
+    if (c.y > maxY) maxY = c.y;
+  }
+
+  const spanX = maxX - minX + 1;
+  const spanY = maxY - minY + 1;
+  const zBase = heights[minY]?.[minX] ?? 0;
+
+  // Quick bounding-box frustum cull
+  const c0 = vertexToIso(minX, minY, zBase, rot, size);
+  const c1 = vertexToIso(maxX + 1, minY, zBase, rot, size);
+  const c2 = vertexToIso(maxX + 1, maxY + 1, zBase, rot, size);
+  const c3 = vertexToIso(minX, maxY + 1, zBase, rot, size);
+  const bMinX = Math.min(c0.sx, c1.sx, c2.sx, c3.sx) - 24;
+  const bMaxX = Math.max(c0.sx, c1.sx, c2.sx, c3.sx) + 24;
+  const bMinY = Math.min(c0.sy, c1.sy, c2.sy, c3.sy) - 72;
+  const bMaxY = Math.max(c0.sy, c1.sy, c2.sy, c3.sy) + 12;
+  if (bMaxX < viewMinX || bMinX > viewMaxX || bMaxY < viewMinY || bMinY > viewMaxY) {
+    return;
+  }
+
+  const wallH = 30;
+  const isRectangular = barnTiles.length === spanX * spanY;
+
+  if (isRectangular && spanX >= 2 && spanY >= 2) {
+    const x0 = minX;
+    const x1 = maxX + 1;
+    const y0 = minY;
+    const y1 = maxY + 1;
+    const ridgeAlongX = spanX >= spanY;
+    const shortSpan = Math.min(spanX, spanY);
+    const longSpan = Math.max(spanX, spanY);
+    const ridgeLift = Math.min(26, Math.max(13, Math.round(shortSpan * 5.2)));
+    const eaveZ = wallH - 1.6;
+    const peakZ = wallH + ridgeLift;
+    const ovSide = 0.09;
+    const ovEnd = 0.06;
+
+    const pt = (wx: number, wy: number, zOff: number): ScreenPoint => {
+      const p = vertexToIso(wx, wy, zBase, rot, size);
+      return { sx: p.sx, sy: p.sy - zOff };
+    };
+
+    interface RoofSlope {
+      e0: ScreenPoint;
+      e1: ScreenPoint;
+      r1: ScreenPoint;
+      r0: ScreenPoint;
+      depthY: number;
+      sunlit: boolean;
+    }
+    interface GableEnd {
+      a: ScreenPoint;
+      b: ScreenPoint;
+      peak: ScreenPoint;
+      depthY: number;
+    }
+
+    let slopes: [RoofSlope, RoofSlope];
+    let gables: [GableEnd, GableEnd];
+    let rStart: ScreenPoint;
+    let rEnd: ScreenPoint;
+
+    if (ridgeAlongX) {
+      const midY = (y0 + y1) * 0.5;
+      rStart = pt(x0 - ovEnd, midY, peakZ);
+      rEnd = pt(x1 + ovEnd, midY, peakZ);
+
+      const nE0 = pt(x0 - ovEnd, y0 - ovSide, eaveZ);
+      const nE1 = pt(x1 + ovEnd, y0 - ovSide, eaveZ);
+      const sE0 = pt(x0 - ovEnd, y1 + ovSide, eaveZ);
+      const sE1 = pt(x1 + ovEnd, y1 + ovSide, eaveZ);
+
+      slopes = [
+        { e0: nE0, e1: nE1, r1: rEnd, r0: rStart, depthY: (nE0.sy + nE1.sy) * 0.5, sunlit: false },
+        { e0: sE0, e1: sE1, r1: rEnd, r0: rStart, depthY: (sE0.sy + sE1.sy) * 0.5, sunlit: false },
+      ];
+
+      const wA = pt(x0, y0, wallH);
+      const wB = pt(x0, y1, wallH);
+      const wPeak = pt(x0, midY, peakZ - 0.5);
+      const eA = pt(x1, y0, wallH);
+      const eB = pt(x1, y1, wallH);
+      const ePeak = pt(x1, midY, peakZ - 0.5);
+      gables = [
+        { a: wA, b: wB, peak: wPeak, depthY: (wA.sy + wB.sy) * 0.5 },
+        { a: eA, b: eB, peak: ePeak, depthY: (eA.sy + eB.sy) * 0.5 },
+      ];
+    } else {
+      const midX = (x0 + x1) * 0.5;
+      rStart = pt(midX, y0 - ovEnd, peakZ);
+      rEnd = pt(midX, y1 + ovEnd, peakZ);
+
+      const wE0 = pt(x0 - ovSide, y0 - ovEnd, eaveZ);
+      const wE1 = pt(x0 - ovSide, y1 + ovEnd, eaveZ);
+      const eE0 = pt(x1 + ovSide, y0 - ovEnd, eaveZ);
+      const eE1 = pt(x1 + ovSide, y1 + ovEnd, eaveZ);
+
+      slopes = [
+        { e0: wE0, e1: wE1, r1: rEnd, r0: rStart, depthY: (wE0.sy + wE1.sy) * 0.5, sunlit: false },
+        { e0: eE0, e1: eE1, r1: rEnd, r0: rStart, depthY: (eE0.sy + eE1.sy) * 0.5, sunlit: false },
+      ];
+
+      const nA = pt(x0, y0, wallH);
+      const nB = pt(x1, y0, wallH);
+      const nPeak = pt(midX, y0, peakZ - 0.5);
+      const sA = pt(x0, y1, wallH);
+      const sB = pt(x1, y1, wallH);
+      const sPeak = pt(midX, y1, peakZ - 0.5);
+      gables = [
+        { a: nA, b: nB, peak: nPeak, depthY: (nA.sy + nB.sy) * 0.5 },
+        { a: sA, b: sB, peak: sPeak, depthY: (sA.sy + sB.sy) * 0.5 },
+      ];
+    }
+
+    // Light comes from upper-left: whichever slope has smaller average screen X is more sunlit
+    const s0MidX = (slopes[0].e0.sx + slopes[0].e1.sx) * 0.5;
+    const s1MidX = (slopes[1].e0.sx + slopes[1].e1.sx) * 0.5;
+    slopes[0].sunlit = s0MidX < s1MidX;
+    slopes[1].sunlit = !slopes[0].sunlit;
+
+    const backSlope = slopes[0].depthY <= slopes[1].depthY ? slopes[0] : slopes[1];
+    const frontSlope = backSlope === slopes[0] ? slopes[1] : slopes[0];
+    const frontGable = gables[0].depthY >= gables[1].depthY ? gables[0] : gables[1];
+
+    const drawShingledSlope = (sl: RoofSlope) => {
+      const bX = (u: number, v: number) =>
+        (1 - u) * (1 - v) * sl.r0.sx + u * (1 - v) * sl.r1.sx + u * v * sl.e1.sx + (1 - u) * v * sl.e0.sx;
+      const bY = (u: number, v: number) =>
+        (1 - u) * (1 - v) * sl.r0.sy + u * (1 - v) * sl.r1.sy + u * v * sl.e1.sy + (1 - u) * v * sl.e0.sy;
+
+      // Base shingled roof plane
+      ctx.beginPath();
+      ctx.moveTo(sl.r0.sx, sl.r0.sy);
+      ctx.lineTo(sl.r1.sx, sl.r1.sy);
+      ctx.lineTo(sl.e1.sx, sl.e1.sy);
+      ctx.lineTo(sl.e0.sx, sl.e0.sy);
+      ctx.closePath();
+      if (isSnowy) {
+        ctx.fillStyle = sl.sunlit ? '#ecf3fa' : '#cfdeeb';
+      } else {
+        ctx.fillStyle = sl.sunlit ? '#785039' : '#583928';
+      }
+      ctx.fill();
+
+      // Overlapping horizontal shingle courses + staggered shingle tab seams (single batched stroke)
+      const courses = Math.max(3, Math.min(7, shortSpan + 2));
+      const tabs = Math.max(4, longSpan * 2);
+      ctx.strokeStyle = isSnowy
+        ? 'rgba(130, 155, 178, 0.32)'
+        : sl.sunlit
+          ? 'rgba(46, 26, 14, 0.36)'
+          : 'rgba(32, 18, 10, 0.44)';
+      ctx.lineWidth = 0.95;
+      ctx.beginPath();
+      for (let c = 1; c < courses; c++) {
+        const v = c / courses;
+        ctx.moveTo(bX(0, v), bY(0, v));
+        ctx.lineTo(bX(1, v), bY(1, v));
+      }
+      if (!isSnowy) {
+        for (let c = 0; c < courses; c++) {
+          const v0 = c / courses;
+          const v1 = (c + 1) / courses;
+          const stagger = (c % 2) * 0.5;
+          for (let t = 1; t < tabs; t++) {
+            const u = (t + stagger) / tabs;
+            if (u <= 0.03 || u >= 0.97) continue;
+            ctx.moveTo(bX(u, v0), bY(u, v0));
+            ctx.lineTo(bX(u, v1), bY(u, v1));
+          }
+        }
+      }
+      ctx.stroke();
+
+      // Dark fascia drip-edge outline along eave & rakes
+      ctx.strokeStyle = isSnowy ? '#8ea5b8' : '#382215';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(sl.r0.sx, sl.r0.sy);
+      ctx.lineTo(sl.e0.sx, sl.e0.sy);
+      ctx.lineTo(sl.e1.sx, sl.e1.sy);
+      ctx.lineTo(sl.r1.sx, sl.r1.sy);
+      ctx.stroke();
+    };
+
+    // 1. Back roof slope
+    drawShingledSlope(backSlope);
+
+    // 2. Front gable end triangle (classic red barn siding + white trim + hayloft shutter!)
+    const fgMidX = (frontGable.a.sx + frontGable.b.sx) * 0.5;
+    const barnMidX = (rStart.sx + rEnd.sx) * 0.5;
+    const gableRightFacing = fgMidX >= barnMidX;
+    ctx.beginPath();
+    ctx.moveTo(frontGable.a.sx, frontGable.a.sy);
+    ctx.lineTo(frontGable.b.sx, frontGable.b.sy);
+    ctx.lineTo(frontGable.peak.sx, frontGable.peak.sy);
+    ctx.closePath();
+    ctx.fillStyle = gableRightFacing ? '#8c2d24' : '#a6382d';
+    ctx.fill();
+
+    // Subtle vertical siding boards on gable triangle
+    ctx.strokeStyle = 'rgba(56, 16, 12, 0.24)';
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    for (let k = 1; k <= 5; k++) {
+      const t = k / 6;
+      const bx = frontGable.a.sx + (frontGable.b.sx - frontGable.a.sx) * t;
+      const by = frontGable.a.sy + (frontGable.b.sy - frontGable.a.sy) * t;
+      const topT = t <= 0.5 ? t * 2 : (1 - t) * 2;
+      const tx =
+        t <= 0.5
+          ? frontGable.a.sx + (frontGable.peak.sx - frontGable.a.sx) * topT
+          : frontGable.b.sx + (frontGable.peak.sx - frontGable.b.sx) * topT;
+      const ty =
+        t <= 0.5
+          ? frontGable.a.sy + (frontGable.peak.sy - frontGable.a.sy) * topT
+          : frontGable.b.sy + (frontGable.peak.sy - frontGable.b.sy) * topT;
+      ctx.moveTo(bx, by);
+      ctx.lineTo(tx, ty);
+    }
+    ctx.stroke();
+
+    // Classic white-framed hayloft door / window in front gable
+    if (shortSpan >= 3) {
+      const loftBotL_x = frontGable.a.sx + (frontGable.b.sx - frontGable.a.sx) * 0.38;
+      const loftBotL_y = frontGable.a.sy + (frontGable.b.sy - frontGable.a.sy) * 0.38 - 1.5;
+      const loftBotR_x = frontGable.a.sx + (frontGable.b.sx - frontGable.a.sx) * 0.62;
+      const loftBotR_y = frontGable.a.sy + (frontGable.b.sy - frontGable.a.sy) * 0.62 - 1.5;
+      const loftH = Math.min(10, ridgeLift * 0.5);
+      ctx.fillStyle = '#5e1d16';
+      ctx.beginPath();
+      ctx.moveTo(loftBotL_x, loftBotL_y);
+      ctx.lineTo(loftBotR_x, loftBotR_y);
+      ctx.lineTo(loftBotR_x, loftBotR_y - loftH);
+      ctx.lineTo(loftBotL_x, loftBotL_y - loftH);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#f4efe6';
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+      // Crisp white X-brace on the hayloft shutter
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(loftBotL_x, loftBotL_y);
+      ctx.lineTo(loftBotR_x, loftBotR_y - loftH);
+      ctx.moveTo(loftBotR_x, loftBotR_y);
+      ctx.lineTo(loftBotL_x, loftBotL_y - loftH);
+      ctx.stroke();
+    }
+
+    // Crisp white timber horizontal band & gable outline
+    ctx.strokeStyle = '#f4efe6';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.moveTo(frontGable.a.sx, frontGable.a.sy);
+    ctx.lineTo(frontGable.b.sx, frontGable.b.sy);
+    ctx.stroke();
+
+    // 3. Front roof slope (overhangs cleanly over the front eave & gable!)
+    drawShingledSlope(frontSlope);
+
+    // 4. White timber bargeboard trim capping the front gable roof rake
+    const frontRakePeak =
+      Math.hypot(rStart.sx - frontGable.peak.sx, rStart.sy - frontGable.peak.sy) <
+      Math.hypot(rEnd.sx - frontGable.peak.sx, rEnd.sy - frontGable.peak.sy)
+        ? rStart
+        : rEnd;
+    const frontRakeBack = frontRakePeak === rStart ? backSlope.e0 : backSlope.e1;
+    const frontRakeFront = frontRakePeak === rStart ? frontSlope.e0 : frontSlope.e1;
+    ctx.strokeStyle = '#f4efe6';
+    ctx.lineWidth = 1.7;
+    ctx.beginPath();
+    ctx.moveTo(frontRakeBack.sx, frontRakeBack.sy + 1.2);
+    ctx.lineTo(frontRakePeak.sx, frontRakePeak.sy + 1.2);
+    ctx.lineTo(frontRakeFront.sx, frontRakeFront.sy + 1.2);
+    ctx.stroke();
+
+    // 5. Raised timber ridge cap beam running along the peak
+    ctx.strokeStyle = isSnowy ? '#a0b5c7' : '#3a2215';
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(rStart.sx, rStart.sy);
+    ctx.lineTo(rEnd.sx, rEnd.sy);
+    ctx.stroke();
+
+    ctx.strokeStyle = isSnowy ? '#f7fbff' : '#9c6e50';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(rStart.sx, rStart.sy - 0.6);
+    ctx.lineTo(rEnd.sx, rEnd.sy - 0.6);
+    ctx.stroke();
+    ctx.lineCap = 'butt';
+
+    // 6. Classic white timber barn Cupola & golden weathervane centered on the ridge (3x3+ barns)
+    if (shortSpan >= 3 && longSpan >= 3) {
+      const cx = (rStart.sx + rEnd.sx) * 0.5;
+      const cy = (rStart.sy + rEnd.sy) * 0.5;
+      // Cupola base (left sunlit face + right shaded face)
+      ctx.fillStyle = '#f4efe6';
+      ctx.beginPath();
+      ctx.moveTo(cx - 7, cy - 1);
+      ctx.lineTo(cx, cy + 2.5);
+      ctx.lineTo(cx, cy - 6.5);
+      ctx.lineTo(cx - 7, cy - 10);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#d9d0c0';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy + 2.5);
+      ctx.lineTo(cx + 7, cy - 1);
+      ctx.lineTo(cx + 7, cy - 10);
+      ctx.lineTo(cx, cy - 6.5);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#5c4a38';
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      ctx.moveTo(cx - 7, cy - 1);
+      ctx.lineTo(cx, cy + 2.5);
+      ctx.lineTo(cx + 7, cy - 1);
+      ctx.lineTo(cx + 7, cy - 10);
+      ctx.lineTo(cx - 7, cy - 10);
+      ctx.closePath();
+      ctx.stroke();
+      // Louvered vent slats on both visible cupola faces
+      ctx.strokeStyle = '#523828';
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(cx - 5, cy - 7);
+      ctx.lineTo(cx - 2, cy - 5.5);
+      ctx.moveTo(cx - 5, cy - 4.5);
+      ctx.lineTo(cx - 2, cy - 3);
+      ctx.moveTo(cx + 2, cy - 5.5);
+      ctx.lineTo(cx + 5, cy - 7);
+      ctx.moveTo(cx + 2, cy - 3);
+      ctx.lineTo(cx + 5, cy - 4.5);
+      ctx.stroke();
+
+      // Pitched pyramidal cupola roof cap
+      ctx.fillStyle = isSnowy ? '#eef5fb' : '#63412d';
+      ctx.beginPath();
+      ctx.moveTo(cx - 9, cy - 9.5);
+      ctx.lineTo(cx, cy - 5.5);
+      ctx.lineTo(cx, cy - 16);
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = isSnowy ? '#d3e1ee' : '#4a2f20';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 5.5);
+      ctx.lineTo(cx + 9, cy - 9.5);
+      ctx.lineTo(cx, cy - 16);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = isSnowy ? '#8ea5b8' : '#311d12';
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(cx - 9, cy - 9.5);
+      ctx.lineTo(cx, cy - 5.5);
+      ctx.lineTo(cx + 9, cy - 9.5);
+      ctx.lineTo(cx, cy - 16);
+      ctx.closePath();
+      ctx.stroke();
+
+      // Golden finial spire & weathervane arrow
+      ctx.strokeStyle = '#d9a834';
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 16);
+      ctx.lineTo(cx, cy - 23);
+      ctx.moveTo(cx - 4.5, cy - 20.5);
+      ctx.lineTo(cx + 4.5, cy - 20.5);
+      ctx.stroke();
+      ctx.fillStyle = '#f2cc59';
+      ctx.beginPath();
+      ctx.arc(cx, cy - 18.2, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    return;
+  }
+
+  // Irregular (L-shaped, T-shaped, or custom) barn: true 3D multi-tier hipped shingled roof!
+  const tileSet = new Set<number>();
+  for (const c of barnTiles) tileSet.add(c.y * size + c.x);
+  const hasTile = (tx: number, ty: number) =>
+    tx >= 0 && ty >= 0 && tx < size && ty < size && tileSet.has(ty * size + tx);
+
+  const vertLift = (vx: number, vy: number): number => {
+    const insideAll4 =
+      hasTile(vx - 1, vy - 1) && hasTile(vx, vy - 1) && hasTile(vx - 1, vy) && hasTile(vx, vy);
+    if (!insideAll4) return wallH;
+    // Check 1 ring further out for a higher second ridge tier on deep irregular barns
+    const deep =
+      hasTile(vx - 2, vy - 1) &&
+      hasTile(vx + 1, vy - 1) &&
+      hasTile(vx - 1, vy - 2) &&
+      hasTile(vx - 1, vy + 1) &&
+      hasTile(vx, vy - 2) &&
+      hasTile(vx, vy + 1);
+    return deep ? wallH + 20 : wallH + 13;
+  };
+
+  const visibleRoofs: {
+    cell: TileCoord;
+    quad: [ScreenPoint, ScreenPoint, ScreenPoint, ScreenPoint];
+    lifts: [number, number, number, number];
+  }[] = [];
+
+  for (const cell of barnTiles) {
+    const quad = getTilePolygon(cell.x, cell.y, heights, rot, size);
+    const l0 = vertLift(cell.x, cell.y);
+    const l1 = vertLift(cell.x + 1, cell.y);
+    const l2 = vertLift(cell.x + 1, cell.y + 1);
+    const l3 = vertLift(cell.x, cell.y + 1);
+    let rl: [number, number, number, number];
+    if (rot === 0) rl = [l0, l1, l2, l3];
+    else if (rot === 1) rl = [l1, l2, l3, l0];
+    else if (rot === 2) rl = [l2, l3, l0, l1];
+    else rl = [l3, l0, l1, l2];
+    visibleRoofs.push({ cell, quad, lifts: rl });
+  }
+  visibleRoofs.sort((a, b) => a.quad[0].sy - b.quad[0].sy);
+
+  for (const { cell, quad, lifts } of visibleRoofs) {
+    const p0x = quad[0].sx, p0y = quad[0].sy - lifts[0];
+    const p1x = quad[1].sx, p1y = quad[1].sy - lifts[1];
+    const p2x = quad[2].sx, p2y = quad[2].sy - lifts[2];
+    const p3x = quad[3].sx, p3y = quad[3].sy - lifts[3];
+
+    // Shade smoothly by 3D roof slope normal (sunlit upper-left vs shaded lower-right)
+    const slope = (lifts[0] + lifts[3] - (lifts[1] + lifts[2])) * 0.5;
+    const fill = isSnowy
+      ? slope >= 0
+        ? '#e8f1f8'
+        : '#cddce8'
+      : shadeHex('#684430', Math.max(-18, Math.min(18, Math.round(slope * 1.1))));
+
+    ctx.beginPath();
+    ctx.moveTo(p0x, p0y);
+    ctx.lineTo(p1x, p1y);
+    ctx.lineTo(p2x, p2y);
+    ctx.lineTo(p3x, p3y);
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+    // Anti-seam fill stroke (eliminates ugly checkerboard grid lines!)
+    ctx.strokeStyle = fill;
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+
+    // Subtle shingle course lines inside the sloped tile
+    if (!isSnowy) {
+      ctx.strokeStyle = 'rgba(40, 22, 12, 0.32)';
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      for (const f of [0.33, 0.67]) {
+        ctx.moveTo(p0x + (p3x - p0x) * f, p0y + (p3y - p0y) * f);
+        ctx.lineTo(p1x + (p2x - p1x) * f, p1y + (p2y - p1y) * f);
+      }
+      ctx.stroke();
+    }
+
+    // Crisp dark eave edge ONLY on outer perimeter boundaries of the barn
+    const dxOf = (rs: number) => { const wd = (rs + rot) & 3; return wd === 1 ? 1 : wd === 3 ? -1 : 0; };
+    const dyOf = (rs: number) => { const wd = (rs + rot) & 3; return wd === 2 ? 1 : wd === 0 ? -1 : 0; };
+    const pts: [number, number][] = [[p0x, p0y], [p1x, p1y], [p2x, p2y], [p3x, p3y]];
+    ctx.strokeStyle = isSnowy ? '#8ea5b8' : '#382215';
+    ctx.lineWidth = 1.35;
+    ctx.beginPath();
+    for (let s = 0; s < 4; s++) {
+      if (!hasTile(cell.x + dxOf(s), cell.y + dyOf(s))) {
+        const a = pts[s];
+        const b = pts[(s + 1) & 3];
+        ctx.moveTo(a[0], a[1]);
+        ctx.lineTo(b[0], b[1]);
+      }
+    }
+    ctx.stroke();
+  }
 }
 
 /**

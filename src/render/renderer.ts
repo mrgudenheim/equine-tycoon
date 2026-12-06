@@ -19,6 +19,7 @@ import {
 import { getWaterFlowField } from '../sim/world/waterFlow';
 import type { CameraState } from './camera';
 import {
+  drawBarnRoof,
   drawBatchedTallGrass,
   drawEdgeStructure,
   drawGroundTile,
@@ -752,40 +753,22 @@ export function renderWorld(
     }
   }
 
-  // PASS 3: Auto-generated Barn Roofs (drawn cleanly over enclosed barns unless Cutaway is active)
+  // PASS 3: Auto-generated 3D Pitched/Shingled Barn Roofs (drawn cleanly over enclosed barns unless Cutaway is active)
   if (!autoCutaway) {
     for (const barn of world.barns) {
       if (!barn.enclosed) continue;
-      // Cull offscreen roof tiles first and compute each polygon once before sorting back-to-front
-      const visibleRoofs: { cell: TileCoord; quad: [ScreenPoint, ScreenPoint, ScreenPoint, ScreenPoint] }[] = [];
-      for (const cell of barn.tiles) {
-        const quad = getTilePolygon(cell.x, cell.y, heights, rot, size);
-        const cx = (quad[0].sx + quad[2].sx) * 0.5;
-        const cy = (quad[0].sy + quad[2].sy) * 0.5;
-        if (cx + 36 < viewMinX || cx - 36 > viewMaxX || cy < viewMinY || cy - 40 > viewMaxY) {
-          continue;
-        }
-        visibleRoofs.push({ cell, quad });
-      }
-      visibleRoofs.sort((a, b) => a.quad[0].sy - b.quad[0].sy);
-      for (const { cell, quad } of visibleRoofs) {
-        const roofH = 30;
-        ctx.beginPath();
-        ctx.moveTo(quad[0].sx, quad[0].sy - roofH - 3);
-        ctx.lineTo(quad[1].sx, quad[1].sy - roofH - 1);
-        ctx.lineTo(quad[2].sx, quad[2].sy - roofH + 1);
-        ctx.lineTo(quad[3].sx, quad[3].sy - roofH - 1);
-        ctx.closePath();
-        ctx.fillStyle = (cell.x + cell.y) % 2 === 0 ? '#5c4131' : '#533a2c';
-        ctx.fill();
-        if (world.weather === 'snowy') {
-          ctx.fillStyle = (cell.x + cell.y) % 2 === 0 ? 'rgba(242, 248, 255, 0.72)' : 'rgba(228, 238, 248, 0.68)';
-          ctx.fill();
-        }
-        ctx.strokeStyle = world.weather === 'snowy' ? '#9cb2c4' : '#38251a';
-        ctx.lineWidth = 1;
-        ctx.stroke();
-      }
+      drawBarnRoof(
+        ctx,
+        barn.tiles,
+        heights,
+        rot,
+        size,
+        world.weather === 'snowy',
+        viewMinX,
+        viewMaxX,
+        viewMinY,
+        viewMaxY
+      );
     }
   }
 

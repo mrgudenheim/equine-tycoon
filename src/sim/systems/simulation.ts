@@ -17,10 +17,14 @@ import { stepTestRiders } from './testRiders';
 
 const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
+export interface StepSimulationOptions {
+  maxGuestsCap?: number;
+}
+
 /**
  * Advance the deterministic simulation by 1 tick (10 Hz base rate).
  */
-export function stepSimulation(world: WorldState): void {
+export function stepSimulation(world: WorldState, opts?: StepSimulationOptions): void {
   // Ensure market & boarding inquiries are always populated on fresh worlds
   if (world.market.length === 0) {
     refreshHorseMarket(world);
@@ -39,7 +43,7 @@ export function stepSimulation(world: WorldState): void {
   stepHorses(world, stepFactor);
   stepStaff(world, stepFactor);
   stepTestRiders(world, stepFactor);
-  stepGuests(world, stepFactor);
+  stepGuests(world, stepFactor, opts?.maxGuestsCap);
 
   world.clock.tickInDay += stepFactor;
   if (world.clock.tickInDay >= TICKS_PER_DAY) {

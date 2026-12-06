@@ -193,7 +193,10 @@ function assignGuestDestination(world: WorldState, guest: Guest): boolean {
   return true;
 }
 
-export function spawnGuest(world: WorldState): Guest | null {
+export const DEFAULT_MAX_GUESTS = 26;
+export const MOBILE_MAX_GUESTS = 14;
+
+export function spawnGuest(world: WorldState, revenueMult = 1): Guest | null {
   const arch = pickAvailableArchetype(world);
   if (!arch) return null;
   const def = GUEST_ARCHETYPE_DEFS[arch];
@@ -245,8 +248,9 @@ export function spawnGuest(world: WorldState): Guest | null {
     }
     guest.cash -= gateFee;
     guest.spent += gateFee;
-    world.cash += gateFee;
-    recordIncome(world, 'gateTickets', gateFee);
+    const gatePayout = Math.round(gateFee * revenueMult);
+    world.cash += gatePayout;
+    recordIncome(world, 'gateTickets', gatePayout);
     if (gateFee <= fairGate - 3) {
       addGuestThought(world, guest, 'Great value gate admission!', 'good');
       guest.happiness = Math.min(100, guest.happiness + 6);
@@ -268,7 +272,7 @@ export function spawnGuest(world: WorldState): Guest | null {
   return guest;
 }
 
-function beginMainActivity(world: WorldState, guest: Guest): void {
+function beginMainActivity(world: WorldState, guest: Guest, revenueMult = 1): void {
   guest.state = 'activity';
   guest.activityTicksRemaining = 26;
 
@@ -285,8 +289,9 @@ function beginMainActivity(world: WorldState, guest: Guest): void {
     guest.cash -= fee;
     guest.spent += fee;
     guest.paidMainActivity = true;
-    world.cash += fee;
-    recordIncome(world, 'trailTickets', fee);
+    const trailPayout = Math.round(fee * revenueMult);
+    world.cash += trailPayout;
+    recordIncome(world, 'trailTickets', trailPayout);
     guest.activityLabel = `Riding ${trail?.name ?? 'trail'}`;
     if (trail && trail.ratings.safety < 6.0 && Math.random() < 0.1) {
       addGuestThought(
@@ -328,8 +333,9 @@ function beginMainActivity(world: WorldState, guest: Guest): void {
     guest.cash -= fee;
     guest.spent += fee;
     guest.paidMainActivity = true;
-    world.cash += fee;
-    recordIncome(world, 'lessonFees', fee);
+    const lessonPayout = Math.round(fee * revenueMult);
+    world.cash += lessonPayout;
+    recordIncome(world, 'lessonFees', lessonPayout);
     wearBarnTack(world, null, 6);
     if (hasOnlyDirtyEstateTack(world)) {
       addGuestThought(world, guest, 'The lesson saddles could use a good cleaning.', 'warn');
@@ -425,17 +431,26 @@ function beginMainActivity(world: WorldState, guest: Guest): void {
   }
 }
 
-export function stepGuests(world: WorldState, stepFactor: number): void {
+export function stepGuests(
+  world: WorldState,
+  stepFactor: number,
+  maxGuestsCap = DEFAULT_MAX_GUESTS
+): void {
   if (!world.guests) world.guests = [];
+
+  const naturalMaxGuests = Math.min(DEFAULT_MAX_GUESTS, 3 + Math.floor(world.estateRating / 38));
+  const maxGuests = Math.max(1, Math.min(maxGuestsCap, naturalMaxGuests));
+  // Keep estate income equivalent when compact/mobile viewports render fewer simultaneous visitors
+  const revenueMult =
+    maxGuests < naturalMaxGuests ? Math.min(1.85, naturalMaxGuests / maxGuests) : 1;
 
   // Spawn new guests if estate is open
   if (world.estateOpen) {
-    const maxGuests = Math.min(26, 3 + Math.floor(world.estateRating / 38));
     const weatherMult =
       world.weather === 'rainy' ? 0.55 : world.weather === 'snowy' ? 0.65 : 1.0;
     const spawnChance = 0.022 * weatherMult * stepFactor;
     if (world.guests.length < maxGuests && Math.random() < spawnChance) {
-      spawnGuest(world);
+      spawnGuest(world, revenueMult);
     }
   }
 
@@ -482,7 +497,7 @@ export function stepGuests(world: WorldState, stepFactor: number): void {
       }
     } else if (guest.state === 'walking') {
       if (!guest.paidMainActivity) {
-        beginMainActivity(world, guest);
+        beginMainActivity(world, guest, revenueMult);
       } else {
         // Arrived at Treat Stand secondary stop!
         const cupPrice = world.pricing.treatCupPrice;
@@ -490,8 +505,9 @@ export function stepGuests(world: WorldState, stepFactor: number): void {
           guest.boughtTreat = true;
           guest.cash -= cupPrice;
           guest.spent += cupPrice;
-          world.cash += cupPrice;
-          recordIncome(world, 'treatStandSales', cupPrice);
+          const treatPayout = Math.round(cupPrice * revenueMult);
+          world.cash += treatPayout;
+          recordIncome(world, 'treatStandSales', treatPayout);
           // Boost a horse in a treat-allowed pasture!
           const friendlyPastures = world.pastures.filter((p) => p.allowGuestTreats);
           const fedHorse = world.horses.find(
@@ -542,7 +558,10 @@ export function stepGuests(world: WorldState, stepFactor: number): void {
       if (guest.activityTicksRemaining <= 0) {
         // Optional stop at Carrot Treat Stand before heading home!
         const stand = !guest.boughtTreat ? findTreatStandTile(world) : null;
-        const start = { x: Math.floor(guest.x), y: Math.floor(guest.y) };
+        const start = {
+          x: Math.max(0, Math.min(world.size - 1, Math.floor(guest.x))),
+          y: Math.max(0, Math.min(world.size - 1, Math.floor(guest.y))),
+        };
         const standPath = stand && Math.random() < 0.65 ? findPath(world, start, stand, 800) : null;
         if (standPath && standPath.length > 0) {
           guest.state = 'walking';
@@ -554,6 +573,20 @@ export function stepGuests(world: WorldState, stepFactor: number): void {
           const exitPath = findPath(world, start, entrance, 900);
           if (exitPath) guest.path = exitPath;
         }
+      }
+    } else if (guest.state === 'resting') {
+      guest.activityTicksRemaining -= stepFactor;
+      guest.animPhase += 0.05 * stepFactor;
+      if (guest.activityTicksRemaining <= 0) {
+        guest.state = 'leaving';
+        guest.activityLabel = 'Heading home after resting';
+        const start = {
+          x: Math.max(0, Math.min(world.size - 1, Math.floor(guest.x))),
+          y: Math.max(0, Math.min(world.size - 1, Math.floor(guest.y))),
+        };
+        const exitPath = findPath(world, start, entrance, 900);
+        if (exitPath && exitPath.length > 0) guest.path = exitPath;
+        else toRemove.add(guest.id);
       }
     }
   }

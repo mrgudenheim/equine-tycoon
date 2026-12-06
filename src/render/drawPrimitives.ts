@@ -2,13 +2,32 @@ import { BIOME_DEFS } from '../sim/config';
 import type { BiomeId, EdgeType, SurfaceType, TileObjectType } from '../sim/types';
 import type { ScreenPoint } from './isoMath';
 
+const SHADE_HEX_CACHE = new Map<string, Map<number, string>>();
+
 function shadeHex(hex: string, delta: number): string {
+  let byDelta = SHADE_HEX_CACHE.get(hex);
+  if (!byDelta) {
+    byDelta = new Map<number, string>();
+    SHADE_HEX_CACHE.set(hex, byDelta);
+  }
+  const cached = byDelta.get(delta);
+  if (cached !== undefined) return cached;
   const num = parseInt(hex.slice(1), 16);
   const r = Math.max(0, Math.min(255, ((num >> 16) & 255) + delta));
   const g = Math.max(0, Math.min(255, ((num >> 8) & 255) + delta));
   const b = Math.max(0, Math.min(255, (num & 255) + delta));
-  return `rgb(${r}, ${g}, ${b})`;
+  const res = `rgb(${r}, ${g}, ${b})`;
+  byDelta.set(delta, res);
+  return res;
 }
+
+const TALL_GRASS_TUFTS: readonly [number, number][] = [
+  [-9, 0],
+  [-2, -3],
+  [5, 2],
+  [10, -2],
+  [-4, 4],
+];
 
 const SURFACE_BASE_COLORS: Record<SurfaceType, string> = {
   grass: '#68a642',
@@ -90,22 +109,19 @@ export function drawGroundTile(
       const sway = Math.sin(timeSec * 2 + wx * 0.9 + wy * 0.7) * 1.2;
       ctx.strokeStyle = '#3f7825';
       ctx.lineWidth = 1.3;
-      const tufts: [number, number][] = [
-        [-9, 0],
-        [-2, -3],
-        [5, 2],
-        [10, -2],
-        [-4, 4],
-      ];
       const bladeH = grassH > 80 ? 7 : 5;
-      for (const [dx, dy] of tufts) {
-        ctx.beginPath();
-        ctx.moveTo(cx + dx, cy + dy);
-        ctx.lineTo(cx + dx - 1.5 + sway, cy + dy - bladeH);
-        ctx.moveTo(cx + dx, cy + dy);
-        ctx.lineTo(cx + dx + 1.5 + sway, cy + dy - bladeH + 1);
-        ctx.stroke();
+      ctx.beginPath();
+      for (let i = 0; i < TALL_GRASS_TUFTS.length; i++) {
+        const dx = TALL_GRASS_TUFTS[i][0];
+        const dy = TALL_GRASS_TUFTS[i][1];
+        const bx = cx + dx;
+        const by = cy + dy;
+        ctx.moveTo(bx, by);
+        ctx.lineTo(bx - 1.5 + sway, by - bladeH);
+        ctx.moveTo(bx, by);
+        ctx.lineTo(bx + 1.5 + sway, by - bladeH + 1);
       }
+      ctx.stroke();
     }
     if ((wear.manure ?? 0) > 42) {
       ctx.fillStyle = '#5c4124';

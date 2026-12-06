@@ -49,6 +49,12 @@ const INTERIOR_BARN_TOOLS = new Set<BuildTool>([
   'obj_wash_bay',
 ]);
 
+// Reusable numeric-keyed entity lookup maps (eliminates per-frame Map & `${tx},${ty}` string churn)
+const ridersByTile = new Map<number, WorldState['testRiders']>();
+const guestsByTile = new Map<number, WorldState['guests']>();
+const horsesByTile = new Map<number, WorldState['horses']>();
+const staffByTile = new Map<number, WorldState['staff']>();
+
 export interface RenderOptions {
   showGrid: boolean;
   cutawayRoofs: boolean;
@@ -389,21 +395,21 @@ export function renderWorld(
     }
   }
 
-  // Group test riders & guests by tile for clean depth sorting
-  const ridersByTile = new Map<string, typeof world.testRiders>();
+  // Group test riders & guests by integer tile index (ty * size + tx) for clean depth sorting
+  ridersByTile.clear();
   for (const r of world.testRiders ?? []) {
     const tx = Math.max(0, Math.min(size - 1, Math.floor(r.x)));
     const ty = Math.max(0, Math.min(size - 1, Math.floor(r.y)));
-    const k = `${tx},${ty}`;
+    const k = ty * size + tx;
     const arr = ridersByTile.get(k);
     if (arr) arr.push(r);
     else ridersByTile.set(k, [r]);
   }
-  const guestsByTile = new Map<string, typeof world.guests>();
+  guestsByTile.clear();
   for (const g of world.guests ?? []) {
     const tx = Math.max(0, Math.min(size - 1, Math.floor(g.x)));
     const ty = Math.max(0, Math.min(size - 1, Math.floor(g.y)));
-    const k = `${tx},${ty}`;
+    const k = ty * size + tx;
     const arr = guestsByTile.get(k);
     if (arr) arr.push(g);
     else guestsByTile.set(k, [g]);
@@ -430,21 +436,21 @@ export function renderWorld(
     }
   }
 
-  // Group horses and staff by their current integer tile for clean isometric depth sorting
-  const horsesByTile = new Map<string, typeof world.horses>();
+  // Group horses and staff by their current integer tile index for clean isometric depth sorting
+  horsesByTile.clear();
   for (const h of world.horses) {
     const tx = Math.max(0, Math.min(size - 1, Math.floor(h.x)));
     const ty = Math.max(0, Math.min(size - 1, Math.floor(h.y)));
-    const k = `${tx},${ty}`;
+    const k = ty * size + tx;
     const arr = horsesByTile.get(k);
     if (arr) arr.push(h);
     else horsesByTile.set(k, [h]);
   }
-  const staffByTile = new Map<string, typeof world.staff>();
+  staffByTile.clear();
   for (const s of world.staff) {
     const tx = Math.max(0, Math.min(size - 1, Math.floor(s.x)));
     const ty = Math.max(0, Math.min(size - 1, Math.floor(s.y)));
-    const k = `${tx},${ty}`;
+    const k = ty * size + tx;
     const arr = staffByTile.get(k);
     if (arr) arr.push(s);
     else staffByTile.set(k, [s]);
@@ -499,7 +505,7 @@ export function renderWorld(
       }
 
       // Horses & Staff standing on this tile (occluded cleanly behind front fences/walls!)
-      const cellKey = `${wx},${wy}`;
+      const cellKey = wy * size + wx;
       const cellHorses = horsesByTile.get(cellKey);
       if (cellHorses) {
         for (const h of cellHorses) {
@@ -553,19 +559,19 @@ export function renderWorld(
   if (!autoCutaway) {
     for (const barn of world.barns) {
       if (!barn.enclosed) continue;
-      // Draw shingled roof tiles lifted by 30px above barn floor in depth order
-      const sorted = [...barn.tiles].sort((a, b) => {
-        const qa = getTilePolygon(a.x, a.y, heights, rot, size);
-        const qb = getTilePolygon(b.x, b.y, heights, rot, size);
-        return qa[0].sy - qb[0].sy;
-      });
-      for (const cell of sorted) {
+      // Cull offscreen roof tiles first and compute each polygon once before sorting back-to-front
+      const visibleRoofs: { cell: TileCoord; quad: [ScreenPoint, ScreenPoint, ScreenPoint, ScreenPoint] }[] = [];
+      for (const cell of barn.tiles) {
         const quad = getTilePolygon(cell.x, cell.y, heights, rot, size);
         const cx = (quad[0].sx + quad[2].sx) * 0.5;
         const cy = (quad[0].sy + quad[2].sy) * 0.5;
         if (cx + 36 < viewMinX || cx - 36 > viewMaxX || cy < viewMinY || cy - 40 > viewMaxY) {
           continue;
         }
+        visibleRoofs.push({ cell, quad });
+      }
+      visibleRoofs.sort((a, b) => a.quad[0].sy - b.quad[0].sy);
+      for (const { cell, quad } of visibleRoofs) {
         const roofH = 30;
         ctx.beginPath();
         ctx.moveTo(quad[0].sx, quad[0].sy - roofH - 3);
@@ -903,36 +909,40 @@ export function renderWorld(
 
   ctx.restore();
 
-  // Screen-space subtle Rain or Snow Weather Effect
+  // Screen-space subtle Rain or Snow Weather Effect (batched into 1-2 draw calls)
   if (world.weather === 'rainy') {
     ctx.save();
     ctx.strokeStyle = 'rgba(210, 232, 248, 0.32)';
     ctx.lineWidth = 1.1;
     const dropCount = 75;
+    ctx.beginPath();
     for (let i = 0; i < dropCount; i++) {
       const rx = ((i * 197 + opts.timeSec * 140) % (viewportW + 80)) - 40;
       const ry = ((i * 131 + opts.timeSec * 520) % (viewportH + 60)) - 30;
-      ctx.beginPath();
       ctx.moveTo(rx, ry);
       ctx.lineTo(rx - 5, ry + 14);
-      ctx.stroke();
     }
+    ctx.stroke();
     ctx.restore();
   } else if (world.weather === 'snowy') {
     ctx.save();
     const flakeCount = 85;
-    for (let i = 0; i < flakeCount; i++) {
-      const speed = 34 + (i % 4) * 14;
-      const radius = 1.3 + (i % 3) * 0.75;
-      const sway = Math.sin(opts.timeSec * (1.2 + (i % 5) * 0.25) + i * 1.7) * 18;
-      const sx =
-        (((i * 173 + opts.timeSec * 16 + sway) % (viewportW + 60)) + (viewportW + 60)) %
-          (viewportW + 60) -
-        30;
-      const sy = ((i * 109 + opts.timeSec * speed) % (viewportH + 40)) - 20;
-      ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 255, 255, 0.82)' : 'rgba(224, 240, 255, 0.68)';
+    for (let parity = 0; parity < 2; parity++) {
+      ctx.fillStyle =
+        parity === 0 ? 'rgba(255, 255, 255, 0.82)' : 'rgba(224, 240, 255, 0.68)';
       ctx.beginPath();
-      ctx.arc(sx, sy, radius, 0, Math.PI * 2);
+      for (let i = parity; i < flakeCount; i += 2) {
+        const speed = 34 + (i % 4) * 14;
+        const radius = 1.3 + (i % 3) * 0.75;
+        const sway = Math.sin(opts.timeSec * (1.2 + (i % 5) * 0.25) + i * 1.7) * 18;
+        const sx =
+          (((i * 173 + opts.timeSec * 16 + sway) % (viewportW + 60)) + (viewportW + 60)) %
+            (viewportW + 60) -
+          30;
+        const sy = ((i * 109 + opts.timeSec * speed) % (viewportH + 40)) - 20;
+        ctx.moveTo(sx + radius, sy);
+        ctx.arc(sx, sy, radius, 0, Math.PI * 2);
+      }
       ctx.fill();
     }
     ctx.restore();

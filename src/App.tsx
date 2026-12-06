@@ -18,6 +18,7 @@ import {
 } from './render/touchGestures';
 import { TOOL_DEFS } from './sim/config';
 import { startBreeding } from './sim/entities/breeding';
+import { DEFAULT_MAX_GUESTS, MOBILE_MAX_GUESTS } from './sim/entities/guestSim';
 import {
   assignHorsePasture,
   assignHorseStall,
@@ -206,8 +207,9 @@ export function App() {
 
   const pushUndoSnapshot = useCallback(() => {
     const snap = serializeWorld(worldRef.current);
+    const maxSnapshots = isCompactRef.current ? 12 : 40;
     undoStackRef.current.push(snap);
-    if (undoStackRef.current.length > 40) {
+    while (undoStackRef.current.length > maxSnapshots) {
       undoStackRef.current.shift();
     }
     setUndoCount(undoStackRef.current.length);
@@ -251,6 +253,8 @@ export function App() {
   } | null>(null);
   const isCompactRef = useRef(isCompact);
   isCompactRef.current = isCompact;
+  const openModalRef = useRef(openModal);
+  openModalRef.current = openModal;
 
   const isBoxDragTool = () => {
     const t = toolRef.current;
@@ -779,10 +783,11 @@ export function App() {
     return () => window.removeEventListener('resize', syncSize);
   }, []);
 
-  // Main 60 FPS Render Loop + 10 Hz Simulation Tick + WASD Camera Pan
+  // Main Render Loop (60 FPS cap on smartphones, paused behind opaque mobile modals) + 10 Hz Simulation Tick + WASD Camera Pan
   useEffect(() => {
     let rafId = 0;
     let lastTime = performance.now();
+    let lastRenderMs = 0;
     let simAccum = 0;
     let hudAccum = 0;
 
@@ -797,20 +802,31 @@ export function App() {
       if (keys.has('KeyA') || keys.has('ArrowLeft')) camRef.current.x -= panSpeed * dt;
       if (keys.has('KeyD') || keys.has('ArrowRight')) camRef.current.x += panSpeed * dt;
 
+      const compact = isCompactRef.current;
       simAccum += dt;
       while (simAccum >= 0.1) {
-        stepSimulation(worldRef.current);
+        stepSimulation(worldRef.current, {
+          maxGuestsCap: compact ? MOBILE_MAX_GUESTS : DEFAULT_MAX_GUESTS,
+        });
         simAccum -= 0.1;
       }
 
+      const hudInterval = compact ? 0.65 : 0.35;
       hudAccum += dt;
-      if (hudAccum >= 0.35) {
+      if (hudAccum >= hudInterval) {
         hudAccum = 0;
-        bumpHud();
+        if (worldRef.current.clock.speed > 0) {
+          bumpHud();
+        }
       }
 
+      const hideCanvasBehindModal = compact && openModalRef.current !== 'none';
+      const shouldRenderFrame =
+        !hideCanvasBehindModal && (!compact || now - lastRenderMs >= 14.5);
+
       const canvas = canvasRef.current;
-      if (canvas) {
+      if (canvas && shouldRenderFrame) {
+        lastRenderMs = now;
         // Cap DPR on compact/mobile screens (1.5x vs 3x cuts GPU fill-rate by ~75% while staying crisp)
         const maxDpr = isCompactRef.current ? 1.5 : 2;
         const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);

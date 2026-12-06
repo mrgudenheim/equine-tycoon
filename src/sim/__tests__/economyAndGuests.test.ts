@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { aggregateGuestThoughts, spawnGuest, stepGuests } from '../entities/guestSim';
+import {
+  aggregateGuestThoughts,
+  MOBILE_MAX_GUESTS,
+  spawnGuest,
+  stepGuests,
+} from '../entities/guestSim';
 import { buyMarketHorse, refreshHorseMarket, sellHorse } from '../entities/horseSim';
 import { hireStaff } from '../entities/staffSim';
 import {
@@ -197,5 +202,48 @@ describe('Phase 4: Boarding Contracts, Bank Loans, Trainers & Guest AI', () => {
       budget.staffWages + budget.loanInterest + budget.estimatedFeed
     );
     expect(budget.projectedNet).toBe(budget.boardingIncome - budget.totalRecurringExpenses);
+  });
+
+  it('recovers resting guests so they leave instead of occupying slots forever', () => {
+    const world = createInitialWorld(28);
+    setupFullFacilityEstate(world);
+    world.estateOpen = false;
+    const guest = spawnGuest(world);
+    expect(guest).not.toBeNull();
+    guest!.state = 'resting';
+    guest!.path = [];
+    guest!.activityTicksRemaining = 10;
+
+    for (let i = 0; i < 6; i++) {
+      stepGuests(world, 2);
+    }
+    expect(guest!.state).toBe('leaving');
+
+    for (let i = 0; i < 120; i++) {
+      stepGuests(world, 4);
+    }
+    expect(world.guests.length).toBe(0);
+  });
+
+  it('enforces mobile maxGuestsCap while scaling visitor revenue fairly', () => {
+    const world = createInitialWorld(28);
+    setupFullFacilityEstate(world);
+    world.estateRating = 950;
+    world.estateOpen = true;
+    world.pricing.gateEntry = 10;
+
+    // Step enough ticks to hit the mobile guest cap without exceeding it
+    for (let i = 0; i < 600; i++) {
+      stepGuests(world, 4, MOBILE_MAX_GUESTS);
+    }
+    expect(world.guests.length).toBeLessThanOrEqual(MOBILE_MAX_GUESTS);
+
+    // Direct revenue scaling check on spawnGuest
+    const cashBefore = world.cash;
+    const scaled = spawnGuest(world, 1.8);
+    expect(scaled).not.toBeNull();
+    if (scaled!.archetype !== 'boarder_visitor') {
+      expect(world.cash - cashBefore).toBe(18);
+    }
   });
 });

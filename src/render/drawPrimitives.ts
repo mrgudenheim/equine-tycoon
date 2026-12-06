@@ -23,11 +23,51 @@ function shadeHex(hex: string, delta: number): string {
 
 const TALL_GRASS_TUFTS: readonly [number, number][] = [
   [-9, 0],
-  [-2, -3],
   [5, 2],
+  [-2, -3],
   [10, -2],
   [-4, 4],
 ];
+
+/**
+ * Draw all visible overgrown grass tufts across the entire viewport in ONE batched Canvas 2D stroke call,
+ * with zoom-based LOD and two shared wind-sway phases (zero per-tile Math.sin or stroke flushes).
+ */
+export function drawBatchedTallGrass(
+  ctx: CanvasRenderingContext2D,
+  xs: Float32Array,
+  ys: Float32Array,
+  bladeHeights: Uint8Array,
+  phases: Uint8Array,
+  count: number,
+  timeSec: number,
+  zoom: number
+): void {
+  if (count <= 0) return;
+  const tuftCount = zoom >= 0.85 ? 5 : zoom >= 0.58 ? 3 : 2;
+  const sway0 = Math.sin(timeSec * 2) * 1.15;
+  const sway1 = Math.sin(timeSec * 2 + 1.8) * 1.15;
+
+  ctx.strokeStyle = '#3f7825';
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  for (let t = 0; t < count; t++) {
+    const cx = xs[t];
+    const cy = ys[t];
+    const bladeH = bladeHeights[t];
+    const sway = phases[t] === 0 ? sway0 : sway1;
+    for (let i = 0; i < tuftCount; i++) {
+      const tuft = TALL_GRASS_TUFTS[i];
+      const bx = cx + tuft[0];
+      const by = cy + tuft[1];
+      ctx.moveTo(bx, by);
+      ctx.lineTo(bx - 1.5 + sway, by - bladeH);
+      ctx.moveTo(bx, by);
+      ctx.lineTo(bx + 1.5 + sway, by - bladeH + 1);
+    }
+  }
+  ctx.stroke();
+}
 
 const SURFACE_BASE_COLORS: Record<SurfaceType, string> = {
   grass: '#68a642',
@@ -58,7 +98,8 @@ export function drawGroundTile(
   timeSec: number,
   wear?: { grassHeight?: number; grazingHealth?: number; manure?: number; footingQuality?: number },
   biome: BiomeId = 'meadow',
-  isSnowy = false
+  isSnowy = false,
+  skipTallGrass = false
 ): void {
   const checker = (wx + wy) % 2 === 0 ? 4 : -4;
   const bDef = BIOME_DEFS[biome] ?? BIOME_DEFS.meadow;
@@ -91,6 +132,24 @@ export function drawGroundTile(
     ctx.fill();
   }
 
+  // Stroke the tile diamond border immediately while the diamond path is active
+  // (avoids accidentally re-stroking sub-paths like grass tufts, water waves, or cobble seams!)
+  if (surface === 'barn_floor') {
+    ctx.strokeStyle = 'rgba(52, 46, 40, 0.38)';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+  } else if (showGrid) {
+    ctx.strokeStyle =
+      surface === 'water' ? 'rgba(20, 60, 90, 0.25)' : 'rgba(28, 45, 20, 0.22)';
+    ctx.lineWidth = 0.8;
+    ctx.stroke();
+  } else {
+    // Subtle anti-seam stroke matching fill
+    ctx.strokeStyle = fill;
+    ctx.lineWidth = 0.6;
+    ctx.stroke();
+  }
+
   const cx = (quad[0].sx + quad[2].sx) * 0.5;
   const cy = (quad[0].sy + quad[2].sy) * 0.5;
 
@@ -104,24 +163,26 @@ export function drawGroundTile(
       ctx.ellipse(cx, cy, 13, 6, 0, 0, Math.PI * 2);
       ctx.fill();
     }
-    const grassH = wear.grassHeight ?? 20;
-    if (grassH > 58) {
-      const sway = Math.sin(timeSec * 2 + wx * 0.9 + wy * 0.7) * 1.2;
-      ctx.strokeStyle = '#3f7825';
-      ctx.lineWidth = 1.3;
-      const bladeH = grassH > 80 ? 7 : 5;
-      ctx.beginPath();
-      for (let i = 0; i < TALL_GRASS_TUFTS.length; i++) {
-        const dx = TALL_GRASS_TUFTS[i][0];
-        const dy = TALL_GRASS_TUFTS[i][1];
-        const bx = cx + dx;
-        const by = cy + dy;
-        ctx.moveTo(bx, by);
-        ctx.lineTo(bx - 1.5 + sway, by - bladeH);
-        ctx.moveTo(bx, by);
-        ctx.lineTo(bx + 1.5 + sway, by - bladeH + 1);
+    if (!skipTallGrass) {
+      const grassH = wear.grassHeight ?? 20;
+      if (grassH > 58) {
+        const sway = Math.sin(timeSec * 2 + wx * 0.9 + wy * 0.7) * 1.2;
+        ctx.strokeStyle = '#3f7825';
+        ctx.lineWidth = 1.3;
+        const bladeH = grassH > 80 ? 7 : 5;
+        ctx.beginPath();
+        for (let i = 0; i < TALL_GRASS_TUFTS.length; i++) {
+          const dx = TALL_GRASS_TUFTS[i][0];
+          const dy = TALL_GRASS_TUFTS[i][1];
+          const bx = cx + dx;
+          const by = cy + dy;
+          ctx.moveTo(bx, by);
+          ctx.lineTo(bx - 1.5 + sway, by - bladeH);
+          ctx.moveTo(bx, by);
+          ctx.lineTo(bx + 1.5 + sway, by - bladeH + 1);
+        }
+        ctx.stroke();
       }
-      ctx.stroke();
     }
     if ((wear.manure ?? 0) > 42) {
       ctx.fillStyle = '#5c4124';
@@ -157,10 +218,6 @@ export function drawGroundTile(
     ctx.fillRect(cx + 5, cy + 2, 2, 2);
     ctx.fillRect(cx - 2, cy + 4, 2, 1.5);
   } else if (surface === 'barn_floor') {
-    // Rubber-matted concrete seam lines
-    ctx.strokeStyle = 'rgba(52, 46, 40, 0.38)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
     ctx.fillStyle = 'rgba(255, 245, 225, 0.08)';
     ctx.fillRect(cx - 6, cy - 2, 12, 4);
   } else if (surface === 'sand' || surface === 'fiber_sand') {
@@ -184,15 +241,15 @@ export function drawGroundTile(
     ctx.fillRect(cx + 3, cy + 3, 3, 1.8);
     ctx.fillRect(cx - 1, cy - 4, 2.5, 1.8);
   } else if (surface === 'wood_bridge') {
-    // Timber bridge planks with side guard rails
+    // Timber bridge planks (single batched path)
     ctx.strokeStyle = '#5c3c1e';
     ctx.lineWidth = 1.4;
+    ctx.beginPath();
     for (let i = -2; i <= 2; i++) {
-      ctx.beginPath();
       ctx.moveTo(cx - 14 + i * 3, cy - 5 + i * 2);
       ctx.lineTo(cx + 10 + i * 3, cy + 5 + i * 2);
-      ctx.stroke();
     }
+    ctx.stroke();
   } else if (surface === 'track_dirt' || surface === 'track_turf') {
     // Racing surface lanes + white rail trim
     ctx.strokeStyle =
@@ -209,18 +266,6 @@ export function drawGroundTile(
       ctx.lineTo(cx + 9, cy + 3);
       ctx.stroke();
     }
-  }
-
-  if (showGrid) {
-    ctx.strokeStyle =
-      surface === 'water' ? 'rgba(20, 60, 90, 0.25)' : 'rgba(28, 45, 20, 0.22)';
-    ctx.lineWidth = 0.8;
-    ctx.stroke();
-  } else {
-    // Subtle anti-seam stroke matching fill
-    ctx.strokeStyle = fill;
-    ctx.lineWidth = 0.6;
-    ctx.stroke();
   }
 }
 

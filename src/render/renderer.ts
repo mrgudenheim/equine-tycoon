@@ -13,11 +13,11 @@ import { getGroundskeeperTractorSet } from '../sim/systems/maintenance';
 import {
   getEdge,
   getEdgeDurability,
-  getTileCornerHeights,
   isInBounds,
 } from '../sim/world/tileGrid';
 import type { CameraState } from './camera';
 import {
+  drawBatchedTallGrass,
   drawEdgeStructure,
   drawGroundTile,
   drawIslandSkirt,
@@ -33,10 +33,10 @@ import {
 } from './entitySprites';
 import { getNextTrackCursor } from '../sim/world/raceTrackBuilder';
 import {
+  fillTilePolygon,
   getEdgeVertices,
   getEdgeVisualHeight,
   getTilePolygon,
-  unrotateTile,
   vertexToIso,
   type ScreenPoint,
 } from './isoMath';
@@ -54,6 +54,30 @@ const ridersByTile = new Map<number, WorldState['testRiders']>();
 const guestsByTile = new Map<number, WorldState['guests']>();
 const horsesByTile = new Map<number, WorldState['horses']>();
 const staffByTile = new Map<number, WorldState['staff']>();
+
+// Reusable hot-loop scratch buffers (eliminates tens of thousands of per-frame object allocations)
+const scratchQuad: [ScreenPoint, ScreenPoint, ScreenPoint, ScreenPoint] = [
+  { sx: 0, sy: 0 },
+  { sx: 0, sy: 0 },
+  { sx: 0, sy: 0 },
+  { sx: 0, sy: 0 },
+];
+const scratchEdge: EdgeCoord = { orientation: 'h', x: 0, y: 0 };
+
+let tallGrassCapacity = 0;
+let tallGrassX = new Float32Array(0);
+let tallGrassY = new Float32Array(0);
+let tallGrassH = new Uint8Array(0);
+let tallGrassPhase = new Uint8Array(0);
+
+function ensureTallGrassScratch(maxTiles: number): void {
+  if (tallGrassCapacity >= maxTiles) return;
+  tallGrassCapacity = maxTiles;
+  tallGrassX = new Float32Array(maxTiles);
+  tallGrassY = new Float32Array(maxTiles);
+  tallGrassH = new Uint8Array(maxTiles);
+  tallGrassPhase = new Uint8Array(maxTiles);
+}
 
 export interface RenderOptions {
   showGrid: boolean;
@@ -75,7 +99,7 @@ export interface RenderOptions {
 }
 
 /**
- * Compute sunlit slope shading value (-22..+22) based on tile corner height differences in rotated view.
+ * Compute sunlit slope shading value (-26..+26) based on tile corner height differences in rotated view.
  */
 function computeSlopeShade(
   heights: number[][],
@@ -83,51 +107,64 @@ function computeSlopeShade(
   wy: number,
   rotation: 0 | 1 | 2 | 3
 ): number {
-  const raw = getTileCornerHeights(heights, wx, wy);
-  // Shift corners into current view orientation (top, right, bottom, left)
-  const top = raw[rotation % 4];
-  const right = raw[(rotation + 1) % 4];
-  const bottom = raw[(rotation + 2) % 4];
-  const left = raw[(rotation + 3) % 4];
+  const h0 = heights[wy][wx];
+  const h1 = heights[wy][wx + 1];
+  const h2 = heights[wy + 1][wx + 1];
+  const h3 = heights[wy + 1][wx];
+  let top: number;
+  let right: number;
+  let bottom: number;
+  let left: number;
+  if (rotation === 0) {
+    top = h0; right = h1; bottom = h2; left = h3;
+  } else if (rotation === 1) {
+    top = h1; right = h2; bottom = h3; left = h0;
+  } else if (rotation === 2) {
+    top = h2; right = h3; bottom = h0; left = h1;
+  } else {
+    top = h3; right = h0; bottom = h1; left = h2;
+  }
   // Light comes from upper-left: higher top/left = sunlit, higher bottom/right = shaded
   const diff = (top - bottom) * 9 + (left - right) * 7;
-  return Math.max(-26, Math.min(26, diff));
+  return diff < -26 ? -26 : diff > 26 ? 26 : diff;
 }
 
-function getEdgeForRotatedSide(
+/**
+ * Fast zero-allocation edge check & draw for a rotated tile side:
+ * baseIdx: 0 = backRight, 1 = frontRight, 2 = frontLeft, 3 = backLeft.
+ */
+function drawEdgeForRotatedSide(
+  ctx: CanvasRenderingContext2D,
+  world: WorldState,
   wx: number,
   wy: number,
-  sideInRotView: 'backLeft' | 'backRight' | 'frontRight' | 'frontLeft',
-  rotation: 0 | 1 | 2 | 3
-): EdgeCoord {
-  // In rot 0:
-  //   backRight = North (h, x, y)
-  //   frontRight = East (v, x+1, y)
-  //   frontLeft = South (h, x, y+1)
-  //   backLeft = West (v, x, y)
-  // Actually let's check rotated vertex coords!
-  // With sx = (rvx - rvy)*32, sy = (rvx + rvy)*16:
-  //   corner (rx, ry) is TOP
-  //   corner (rx+1, ry) is RIGHT  -> edge from TOP to RIGHT is along rvy = ry (back-right)
-  //   corner (rx+1, ry+1) is BOTTOM -> edge from RIGHT to BOTTOM is along rvx = rx+1 (front-right)
-  //   corner (rx, ry+1) is LEFT -> edge from BOTTOM to LEFT is along rvy = ry+1 (front-left)
-  //   edge from LEFT to TOP is along rvx = rx (back-left)
-  const worldSides: EdgeCoord[] = [
-    { orientation: 'h', x: wx, y: wy },         // 0: N (between (x,y)-(x+1,y))
-    { orientation: 'v', x: wx + 1, y: wy },     // 1: E (between (x+1,y)-(x+1,y+1))
-    { orientation: 'h', x: wx, y: wy + 1 },     // 2: S (between (x,y+1)-(x+1,y+1))
-    { orientation: 'v', x: wx, y: wy },         // 3: W (between (x,y)-(x,y+1))
-  ];
-  const baseIdx =
-    sideInRotView === 'backRight'
-      ? 0
-      : sideInRotView === 'frontRight'
-        ? 1
-        : sideInRotView === 'frontLeft'
-          ? 2
-          : 3;
-  // Rotating the camera by `rotation` shifts which world edge occupies each view side
-  return worldSides[(baseIdx + rotation) % 4];
+  baseIdx: 0 | 1 | 2 | 3,
+  rotation: 0 | 1 | 2 | 3,
+  showMaintOverlay: boolean
+): void {
+  const side = (baseIdx + rotation) & 3;
+  if (side === 0) {
+    if (world.hEdges[wy][wx] === 'none') return;
+    scratchEdge.orientation = 'h';
+    scratchEdge.x = wx;
+    scratchEdge.y = wy;
+  } else if (side === 1) {
+    if (world.vEdges[wy][wx + 1] === 'none') return;
+    scratchEdge.orientation = 'v';
+    scratchEdge.x = wx + 1;
+    scratchEdge.y = wy;
+  } else if (side === 2) {
+    if (world.hEdges[wy + 1][wx] === 'none') return;
+    scratchEdge.orientation = 'h';
+    scratchEdge.x = wx;
+    scratchEdge.y = wy + 1;
+  } else {
+    if (world.vEdges[wy][wx] === 'none') return;
+    scratchEdge.orientation = 'v';
+    scratchEdge.x = wx;
+    scratchEdge.y = wy;
+  }
+  drawEdgeCoord(ctx, world, scratchEdge, rotation, 1, showMaintOverlay);
 }
 
 function drawEdgeCoord(
@@ -229,35 +266,54 @@ export function renderWorld(
     return approxY >= viewMinY && approxY - 72 <= viewMaxY;
   };
 
-  // PASS 1: Ground tiles + island skirts (back-to-front by rotated depth, frustum-culled)
-  for (let depth = 0; depth <= (size - 1) * 2; depth++) {
-    const rxStart = Math.max(0, depth - (size - 1));
-    const rxEnd = Math.min(size - 1, depth);
+  // PASS 1: Ground tiles + island skirts (back-to-front by rotated depth, frustum-culled, zero per-tile allocations)
+  const maxIdx = size - 1;
+  const isSnowy = world.weather === 'snowy';
+  ensureTallGrassScratch(size * size);
+  let tallGrassCount = 0;
+
+  for (let depth = 0; depth <= maxIdx * 2; depth++) {
+    const rxStart = Math.max(0, depth - maxIdx);
+    const rxEnd = Math.min(maxIdx, depth);
     for (let rx = rxStart; rx <= rxEnd; rx++) {
       const ry = depth - rx;
       if (!isRotatedTileVisible(rx, ry)) continue;
-      const [wx, wy] = unrotateTile(rx, ry, rot, size);
+      let wx: number;
+      let wy: number;
+      if (rot === 0) {
+        wx = rx; wy = ry;
+      } else if (rot === 1) {
+        wx = maxIdx - ry; wy = rx;
+      } else if (rot === 2) {
+        wx = maxIdx - rx; wy = maxIdx - ry;
+      } else {
+        wx = ry; wy = maxIdx - rx;
+      }
       const tile = tiles[wy][wx];
-      const quad = getTilePolygon(wx, wy, heights, rot, size);
+      fillTilePolygon(wx, wy, heights, rot, size, scratchQuad);
       const slopeShade = computeSlopeShade(heights, wx, wy, rot);
       drawGroundTile(
         ctx,
-        quad,
+        scratchQuad,
         tile.surface,
         wx,
         wy,
         slopeShade,
         opts.showGrid,
         opts.timeSec,
-        {
-          grassHeight: tile.grassHeight,
-          grazingHealth: tile.grazingHealth,
-          manure: tile.manure,
-          footingQuality: tile.footingQuality,
-        },
+        tile,
         biome,
-        world.weather === 'snowy'
+        isSnowy,
+        true
       );
+
+      if (tile.surface === 'grass' && (tile.grassHeight ?? 20) > 58) {
+        tallGrassX[tallGrassCount] = (scratchQuad[0].sx + scratchQuad[2].sx) * 0.5;
+        tallGrassY[tallGrassCount] = (scratchQuad[0].sy + scratchQuad[2].sy) * 0.5;
+        tallGrassH[tallGrassCount] = (tile.grassHeight ?? 20) > 80 ? 7 : 5;
+        tallGrassPhase[tallGrassCount] = (wx + wy) & 1;
+        tallGrassCount++;
+      }
 
       // Maintenance Heatmap Overlay highlights overgrown grass, manure, worn turf, dirty stalls & wilted flowers
       if (opts.showMaintenanceOverlay) {
@@ -290,7 +346,7 @@ export function renderWorld(
         if (severity !== 'none') {
           fillQuadOverlay(
             ctx,
-            quad,
+            scratchQuad,
             severity === 'crit' ? 'rgba(255, 55, 45, 0.38)' : 'rgba(255, 185, 45, 0.30)',
             severity === 'crit' ? '#ff3b30' : '#ffb82e',
             1.4
@@ -299,13 +355,27 @@ export function renderWorld(
       }
 
       // Draw diorama earth skirt on the two front-most edges of the island
-      if (rx === size - 1) {
-        drawIslandSkirt(ctx, quad[1], quad[2], 24, true, biome);
+      if (rx === maxIdx) {
+        drawIslandSkirt(ctx, scratchQuad[1], scratchQuad[2], 24, true, biome);
       }
-      if (ry === size - 1) {
-        drawIslandSkirt(ctx, quad[3], quad[2], 24, false, biome);
+      if (ry === maxIdx) {
+        drawIslandSkirt(ctx, scratchQuad[3], scratchQuad[2], 24, false, biome);
       }
     }
+  }
+
+  // PASS 1.1: Batched Tall Grass Tufts across all visible overgrown tiles in ONE single stroke call
+  if (tallGrassCount > 0) {
+    drawBatchedTallGrass(
+      ctx,
+      tallGrassX,
+      tallGrassY,
+      tallGrassH,
+      tallGrassPhase,
+      tallGrassCount,
+      opts.timeSec,
+      cam.zoom
+    );
   }
 
   // PASS 1.5: Selection & Facility Region Highlights on Ground
@@ -463,30 +533,39 @@ export function renderWorld(
     INTERIOR_BARN_TOOLS.has(opts.activeTool);
   const tractorStaffIds = getGroundskeeperTractorSet(world);
 
-  for (let depth = 0; depth <= (size - 1) * 2; depth++) {
-    const rxStart = Math.max(0, depth - (size - 1));
-    const rxEnd = Math.min(size - 1, depth);
+  const showMaint = Boolean(opts.showMaintenanceOverlay);
+  for (let depth = 0; depth <= maxIdx * 2; depth++) {
+    const rxStart = Math.max(0, depth - maxIdx);
+    const rxEnd = Math.min(maxIdx, depth);
     for (let rx = rxStart; rx <= rxEnd; rx++) {
       const ry = depth - rx;
       if (!isRotatedTileVisible(rx, ry)) continue;
-      const [wx, wy] = unrotateTile(rx, ry, rot, size);
+      let wx: number;
+      let wy: number;
+      if (rot === 0) {
+        wx = rx; wy = ry;
+      } else if (rot === 1) {
+        wx = maxIdx - ry; wy = rx;
+      } else if (rot === 2) {
+        wx = maxIdx - rx; wy = maxIdx - ry;
+      } else {
+        wx = ry; wy = maxIdx - rx;
+      }
 
-      // Far outer border back edges (drawn once before tile interior)
+      // Far outer border back edges (drawn once before tile interior; zero-alloc skip when empty)
       if (ry === 0) {
-        const backRight = getEdgeForRotatedSide(wx, wy, 'backRight', rot);
-        drawEdgeCoord(ctx, world, backRight, rot, 1, Boolean(opts.showMaintenanceOverlay));
+        drawEdgeForRotatedSide(ctx, world, wx, wy, 0, rot, showMaint);
       }
       if (rx === 0) {
-        const backLeft = getEdgeForRotatedSide(wx, wy, 'backLeft', rot);
-        drawEdgeCoord(ctx, world, backLeft, rot, 1, Boolean(opts.showMaintenanceOverlay));
+        drawEdgeForRotatedSide(ctx, world, wx, wy, 3, rot, showMaint);
       }
 
       // Tile interior object
       const tile = tiles[wy][wx];
       if (tile.object) {
-        const quad = getTilePolygon(wx, wy, heights, rot, size);
-        const cx = (quad[0].sx + quad[2].sx) * 0.5;
-        const cy = (quad[0].sy + quad[2].sy) * 0.5;
+        fillTilePolygon(wx, wy, heights, rot, size, scratchQuad);
+        const cx = (scratchQuad[0].sx + scratchQuad[2].sx) * 0.5;
+        const cy = (scratchQuad[0].sy + scratchQuad[2].sy) * 0.5;
         drawTileObject(ctx, cx, cy, tile.object.type, 1, {
           troughLevel: tile.object.troughLevel,
           tackCondition: tile.object.tackCondition,
@@ -539,10 +618,8 @@ export function renderWorld(
       }
 
       // Front edges (owned by this tile, standing in front of this tile's object & behind next tiles!)
-      const frontRight = getEdgeForRotatedSide(wx, wy, 'frontRight', rot);
-      const frontLeft = getEdgeForRotatedSide(wx, wy, 'frontLeft', rot);
-      drawEdgeCoord(ctx, world, frontRight, rot, 1, Boolean(opts.showMaintenanceOverlay));
-      drawEdgeCoord(ctx, world, frontLeft, rot, 1, Boolean(opts.showMaintenanceOverlay));
+      drawEdgeForRotatedSide(ctx, world, wx, wy, 1, rot, showMaint);
+      drawEdgeForRotatedSide(ctx, world, wx, wy, 2, rot, showMaint);
     }
   }
 

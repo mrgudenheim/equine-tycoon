@@ -113,6 +113,69 @@ export function vertexToIso(
 }
 
 /**
+ * Write the 4 screen points of a tile diamond into `out` in clockwise order starting from
+ * the top-most corner in the current rotated view (zero heap allocations for hot render loops).
+ */
+export function fillTilePolygon(
+  x: number,
+  y: number,
+  heights: number[][],
+  rotation: Rotation,
+  size: number,
+  out: [ScreenPoint, ScreenPoint, ScreenPoint, ScreenPoint]
+): void {
+  const halfW = TILE_W * 0.5;
+  const halfH = TILE_H * 0.5;
+  const z0 = heights[y][x];
+  const z1 = heights[y][x + 1];
+  const z2 = heights[y + 1][x + 1];
+  const z3 = heights[y + 1][x];
+
+  let rvx0: number, rvy0: number;
+  let rvx1: number, rvy1: number;
+  let rvx2: number, rvy2: number;
+  let rvx3: number, rvy3: number;
+
+  if (rotation === 0) {
+    rvx0 = x; rvy0 = y;
+    rvx1 = x + 1; rvy1 = y;
+    rvx2 = x + 1; rvy2 = y + 1;
+    rvx3 = x; rvy3 = y + 1;
+    out[0].sx = (rvx0 - rvy0) * halfW; out[0].sy = (rvx0 + rvy0) * halfH - z0 * ELEV_PX;
+    out[1].sx = (rvx1 - rvy1) * halfW; out[1].sy = (rvx1 + rvy1) * halfH - z1 * ELEV_PX;
+    out[2].sx = (rvx2 - rvy2) * halfW; out[2].sy = (rvx2 + rvy2) * halfH - z2 * ELEV_PX;
+    out[3].sx = (rvx3 - rvy3) * halfW; out[3].sy = (rvx3 + rvy3) * halfH - z3 * ELEV_PX;
+  } else if (rotation === 1) {
+    rvx0 = y; rvy0 = size - (x + 1);
+    rvx1 = y + 1; rvy1 = size - (x + 1);
+    rvx2 = y + 1; rvy2 = size - x;
+    rvx3 = y; rvy3 = size - x;
+    out[0].sx = (rvx0 - rvy0) * halfW; out[0].sy = (rvx0 + rvy0) * halfH - z1 * ELEV_PX;
+    out[1].sx = (rvx1 - rvy1) * halfW; out[1].sy = (rvx1 + rvy1) * halfH - z2 * ELEV_PX;
+    out[2].sx = (rvx2 - rvy2) * halfW; out[2].sy = (rvx2 + rvy2) * halfH - z3 * ELEV_PX;
+    out[3].sx = (rvx3 - rvy3) * halfW; out[3].sy = (rvx3 + rvy3) * halfH - z0 * ELEV_PX;
+  } else if (rotation === 2) {
+    rvx0 = size - (x + 1); rvy0 = size - (y + 1);
+    rvx1 = size - x; rvy1 = size - (y + 1);
+    rvx2 = size - x; rvy2 = size - y;
+    rvx3 = size - (x + 1); rvy3 = size - y;
+    out[0].sx = (rvx0 - rvy0) * halfW; out[0].sy = (rvx0 + rvy0) * halfH - z2 * ELEV_PX;
+    out[1].sx = (rvx1 - rvy1) * halfW; out[1].sy = (rvx1 + rvy1) * halfH - z3 * ELEV_PX;
+    out[2].sx = (rvx2 - rvy2) * halfW; out[2].sy = (rvx2 + rvy2) * halfH - z0 * ELEV_PX;
+    out[3].sx = (rvx3 - rvy3) * halfW; out[3].sy = (rvx3 + rvy3) * halfH - z1 * ELEV_PX;
+  } else {
+    rvx0 = size - (y + 1); rvy0 = x;
+    rvx1 = size - y; rvy1 = x;
+    rvx2 = size - y; rvy2 = x + 1;
+    rvx3 = size - (y + 1); rvy3 = x + 1;
+    out[0].sx = (rvx0 - rvy0) * halfW; out[0].sy = (rvx0 + rvy0) * halfH - z3 * ELEV_PX;
+    out[1].sx = (rvx1 - rvy1) * halfW; out[1].sy = (rvx1 + rvy1) * halfH - z0 * ELEV_PX;
+    out[2].sx = (rvx2 - rvy2) * halfW; out[2].sy = (rvx2 + rvy2) * halfH - z1 * ELEV_PX;
+    out[3].sx = (rvx3 - rvy3) * halfW; out[3].sy = (rvx3 + rvy3) * halfH - z2 * ELEV_PX;
+  }
+}
+
+/**
  * Return the 4 screen points of a tile diamond in clockwise order starting from its top-most corner in rotated view.
  */
 export function getTilePolygon(
@@ -122,24 +185,14 @@ export function getTilePolygon(
   rotation: Rotation,
   size: number
 ): [ScreenPoint, ScreenPoint, ScreenPoint, ScreenPoint] {
-  // World corners of tile (x, y)
-  const corners: [number, number][] = [
-    [x, y],
-    [x + 1, y],
-    [x + 1, y + 1],
-    [x, y + 1],
+  const out: [ScreenPoint, ScreenPoint, ScreenPoint, ScreenPoint] = [
+    { sx: 0, sy: 0 },
+    { sx: 0, sy: 0 },
+    { sx: 0, sy: 0 },
+    { sx: 0, sy: 0 },
   ];
-  const pts = corners.map(([vx, vy]) =>
-    vertexToIso(vx, vy, heights[vy][vx], rotation, size)
-  );
-  // Rotate corner order so pts[0] is always the top corner in current camera rotation
-  const shift = rotation;
-  return [
-    pts[shift % 4],
-    pts[(shift + 1) % 4],
-    pts[(shift + 2) % 4],
-    pts[(shift + 3) % 4],
-  ];
+  fillTilePolygon(x, y, heights, rotation, size, out);
+  return out;
 }
 
 /**

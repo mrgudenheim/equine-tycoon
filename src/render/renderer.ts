@@ -101,8 +101,52 @@ export interface RenderOptions {
 }
 
 /**
- * Compute sunlit slope shading value (-26..+26) based on tile corner height differences in rotated view.
+ * Return the rotated quad side index (0..3) corresponding to the highest-elevation 3D cliff crest edge.
+ * Uses true world elevation (never screen sy!) so waterfalls and rock strata stay locked to gravity
+ * across all 4 camera rotations; tie-breaks toward the upstream water edge when present.
  */
+function computeCliffTopSide(
+  heights: number[][],
+  wx: number,
+  wy: number,
+  rotation: 0 | 1 | 2 | 3,
+  waterInDir = -1,
+  waterOutDir = -1
+): 0 | 1 | 2 | 3 {
+  const h0 = heights[wy][wx];
+  const h1 = heights[wy][wx + 1];
+  const h2 = heights[wy + 1][wx + 1];
+  const h3 = heights[wy + 1][wx];
+  let z0: number;
+  let z1: number;
+  let z2: number;
+  let z3: number;
+  if (rotation === 0) {
+    z0 = h0; z1 = h1; z2 = h2; z3 = h3;
+  } else if (rotation === 1) {
+    z0 = h1; z1 = h2; z2 = h3; z3 = h0;
+  } else if (rotation === 2) {
+    z0 = h2; z1 = h3; z2 = h0; z3 = h1;
+  } else {
+    z0 = h3; z1 = h0; z2 = h1; z3 = h2;
+  }
+  const preferredTopFromIn = waterInDir >= 0 ? ((waterInDir - rotation + 4) & 3) : -1;
+  const preferredTopFromOut = waterOutDir >= 0 ? (((waterOutDir - rotation + 4) + 2) & 3) : -1;
+  const bonus = (side: number) =>
+    (preferredTopFromIn === side ? 0.25 : 0) + (preferredTopFromOut === side ? 0.25 : 0);
+
+  const s0 = z0 + z1 + bonus(0);
+  const s1 = z1 + z2 + bonus(1);
+  const s2 = z2 + z3 + bonus(2);
+  const s3 = z3 + z0 + bonus(3);
+
+  let bestSide: 0 | 1 | 2 | 3 = 0;
+  let bestVal = s0;
+  if (s1 > bestVal) { bestVal = s1; bestSide = 1; }
+  if (s2 > bestVal) { bestVal = s2; bestSide = 2; }
+  if (s3 > bestVal) { bestSide = 3; }
+  return bestSide;
+}
 function computeSlopeShade(
   heights: number[][],
   wx: number,
@@ -296,6 +340,16 @@ export function renderWorld(
       const tileSpan = getTileHeightSpan(heights, wx, wy);
       const tileIsCliff = tileSpan >= 2;
       const flowIdx = wy * size + wx;
+      const cliffTopSide = tileIsCliff
+        ? computeCliffTopSide(
+            heights,
+            wx,
+            wy,
+            rot,
+            tile.surface === 'water' ? waterFlow.inDir[flowIdx] : -1,
+            tile.surface === 'water' ? waterFlow.outDir[flowIdx] : -1
+          )
+        : 0;
       fillTilePolygon(wx, wy, heights, rot, size, scratchQuad);
       const slopeShade = computeSlopeShade(heights, wx, wy, rot);
       drawGroundTile(
@@ -315,7 +369,8 @@ export function renderWorld(
         waterFlow.kind[flowIdx],
         waterFlow.inDir[flowIdx],
         waterFlow.outDir[flowIdx],
-        rot
+        rot,
+        cliffTopSide
       );
 
       if (!tileIsCliff && canTileGrowGrass(tile) && (tile.grassHeight ?? 20) > 58) {

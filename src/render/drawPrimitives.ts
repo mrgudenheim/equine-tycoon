@@ -202,7 +202,8 @@ export function drawGroundTile(
   waterFlowKind = 0,
   waterInDir = -1,
   waterOutDir = -1,
-  cameraRotation: 0 | 1 | 2 | 3 = 0
+  cameraRotation: 0 | 1 | 2 | 3 = 0,
+  cliffTopSide: 0 | 1 | 2 | 3 = 0
 ): void {
   const bDef = BIOME_DEFS[biome] ?? BIOME_DEFS.meadow;
 
@@ -222,12 +223,11 @@ export function drawGroundTile(
     ctx.lineWidth = 0.8;
     ctx.stroke();
 
-    // Sort 4 corners into upper lip (2 smallest sy) & lower plunge edge (2 largest sy), left-to-right
-    const sorted = [quad[0], quad[1], quad[2], quad[3]].sort((a, b) => a.sy - b.sy);
-    const topL = sorted[0].sx <= sorted[1].sx ? sorted[0] : sorted[1];
-    const topR = sorted[0].sx <= sorted[1].sx ? sorted[1] : sorted[0];
-    const botL = sorted[2].sx <= sorted[3].sx ? sorted[2] : sorted[3];
-    const botR = sorted[2].sx <= sorted[3].sx ? sorted[3] : sorted[2];
+    // True 3D upper crest edge (cliffTopSide) -> matching lower plunge edge (rotation-invariant, never twists!)
+    const topL = quad[cliffTopSide];
+    const topR = quad[(cliffTopSide + 1) & 3];
+    const botR = quad[(cliffTopSide + 2) & 3];
+    const botL = quad[(cliffTopSide + 3) & 3];
 
     const lerpPt = (a: ScreenPoint, b: ScreenPoint, t: number): [number, number] => [
       a.sx + (b.sx - a.sx) * t,
@@ -328,18 +328,22 @@ export function drawGroundTile(
     ctx.lineWidth = 0.9;
     ctx.stroke();
 
-    // Stratified sedimentary / granite fracture lines across the rock face
+    // True horizontal geological rock strata parallel to the 3D cliff crest (rotation-invariant!)
+    const topL = quad[cliffTopSide];
+    const topR = quad[(cliffTopSide + 1) & 3];
+    const botR = quad[(cliffTopSide + 2) & 3];
+    const botL = quad[(cliffTopSide + 3) & 3];
     const jitter = (((wx * 13 + wy * 7) % 5) - 2) * 0.03;
     const t1 = 0.33 + jitter;
     const t2 = 0.67 - jitter * 0.8;
-    const ax1 = quad[0].sx + (quad[3].sx - quad[0].sx) * t1;
-    const ay1 = quad[0].sy + (quad[3].sy - quad[0].sy) * t1;
-    const bx1 = quad[1].sx + (quad[2].sx - quad[1].sx) * t1;
-    const by1 = quad[1].sy + (quad[2].sy - quad[1].sy) * t1;
-    const ax2 = quad[0].sx + (quad[3].sx - quad[0].sx) * t2;
-    const ay2 = quad[0].sy + (quad[3].sy - quad[0].sy) * t2;
-    const bx2 = quad[1].sx + (quad[2].sx - quad[1].sx) * t2;
-    const by2 = quad[1].sy + (quad[2].sy - quad[1].sy) * t2;
+    const ax1 = topL.sx + (botL.sx - topL.sx) * t1;
+    const ay1 = topL.sy + (botL.sy - topL.sy) * t1;
+    const bx1 = topR.sx + (botR.sx - topR.sx) * t1;
+    const by1 = topR.sy + (botR.sy - topR.sy) * t1;
+    const ax2 = topL.sx + (botL.sx - topL.sx) * t2;
+    const ay2 = topL.sy + (botL.sy - topL.sy) * t2;
+    const bx2 = topR.sx + (botR.sx - topR.sx) * t2;
+    const by2 = topR.sy + (botR.sy - topR.sy) * t2;
 
     ctx.strokeStyle = cliffPal.darkStrata;
     ctx.lineWidth = 1.35;

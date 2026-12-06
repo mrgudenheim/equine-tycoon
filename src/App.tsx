@@ -71,6 +71,8 @@ import type {
   FeedPlan,
   FloatingEffect,
   GroundskeeperDuties,
+  QuickPastureFence,
+  RectBuildPlan,
   Rotation,
   ScenarioId,
   SelectionTarget,
@@ -86,9 +88,11 @@ import { findArenaAtTile } from './sim/world/arenaBuilder';
 import { findBarnAtTile } from './sim/world/barnBuilder';
 import {
   applyEdgeTool,
+  applyRectBuild,
   applyTileTool,
   canApplyEdgeTool,
   canApplyTileTool,
+  planRectBuild,
   pushNews,
 } from './sim/world/buildActions';
 import { findPastureAtTile } from './sim/world/pastureBuilder';
@@ -162,6 +166,8 @@ export function App() {
   const [zonePaintStaffId, setZonePaintStaffId] = useState<string | null>(null);
   const [zoneEraseMode, setZoneEraseMode] = useState(false);
   const [touchPaintLock, setTouchPaintLock] = useState(false);
+  const [quickPastureFence, setQuickPastureFence] = useState<QuickPastureFence>('fence_wood');
+  const [rectAnchorTile, setRectAnchorTile] = useState<TileCoord | null>(null);
   const [mobileDrawer, setMobileDrawer] = useState<MobileDrawerKind>('none');
   const [showGrid, setShowGrid] = useState(true);
   const [cutawayRoofs, setCutawayRoofs] = useState(false);
@@ -227,8 +233,20 @@ export function App() {
   zoneEraseRef.current = zoneEraseMode;
   const touchPaintLockRef = useRef(touchPaintLock);
   touchPaintLockRef.current = touchPaintLock;
+  const quickPastureFenceRef = useRef(quickPastureFence);
+  quickPastureFenceRef.current = quickPastureFence;
+  const rectAnchorRef = useRef<TileCoord | null>(rectAnchorTile);
+  rectAnchorRef.current = rectAnchorTile;
+  const rectDragStartRef = useRef<TileCoord | null>(null);
+  const rectPreviewRef = useRef<RectBuildPlan | null>(null);
   const isCompactRef = useRef(isCompact);
   isCompactRef.current = isCompact;
+
+  const clearRectBuildState = useCallback(() => {
+    rectDragStartRef.current = null;
+    rectPreviewRef.current = null;
+    setRectAnchorTile(null);
+  }, []);
   const activeTrackRef = useRef<string | null>(activeTrackId);
   activeTrackRef.current = activeTrackId;
   const trackFootingRef = useRef<'dirt' | 'turf'>(trackFooting);
@@ -341,6 +359,45 @@ export function App() {
         });
       } else {
         setCursorTooltip(null);
+      }
+      return;
+    }
+
+    if (def.target === 'rect' && (tool === 'barn_rect' || tool === 'pasture_rect')) {
+      hoverEdgeRef.current = null;
+      const startCorner = rectDragStartRef.current ?? rectAnchorRef.current;
+      if (tile && startCorner) {
+        const plan = planRectBuild(
+          world,
+          tool,
+          startCorner,
+          tile,
+          quickPastureFenceRef.current,
+          cam.rotation
+        );
+        rectPreviewRef.current = plan;
+        hoverCheckRef.current = { ok: plan.ok, cost: plan.cost, reason: plan.reason };
+        setCursorTooltip({
+          x: tipX,
+          y: tipY,
+          text: plan.ok
+            ? `${plan.width}×${plan.height} ${def.shortLabel} (-$${plan.cost.toLocaleString()})`
+            : `${plan.width}×${plan.height}: ${plan.reason ?? 'Invalid'}`,
+          valid: plan.ok,
+        });
+      } else {
+        rectPreviewRef.current = null;
+        hoverCheckRef.current = tile ? { ok: true, cost: 0 } : null;
+        if (tile && !isTouch) {
+          setCursorTooltip({
+            x: tipX,
+            y: tipY,
+            text: `Drag corner-to-corner: ${def.shortLabel}`,
+            valid: true,
+          });
+        } else {
+          setCursorTooltip(null);
+        }
       }
       return;
     }
@@ -572,6 +629,45 @@ export function App() {
     [bumpHud, pushUndoSnapshot, showToast]
   );
 
+  const commitRectBuild = useCallback(
+    (start: TileCoord, end: TileCoord) => {
+      const tool = toolRef.current;
+      if (tool !== 'barn_rect' && tool !== 'pasture_rect') return;
+      const world = worldRef.current;
+      const plan = planRectBuild(
+        world,
+        tool,
+        start,
+        end,
+        quickPastureFenceRef.current,
+        camRef.current.rotation
+      );
+      if (!plan.ok) {
+        if (plan.reason) showToast(plan.reason);
+        return;
+      }
+      pushUndoSnapshot();
+      const res = applyRectBuild(
+        world,
+        tool,
+        start,
+        end,
+        quickPastureFenceRef.current,
+        camRef.current.rotation
+      );
+      if (res.ok) {
+        playSfx('place');
+        showToast(
+          `Built ${plan.width}×${plan.height} ${tool === 'barn_rect' ? 'Barn' : 'Pasture'} (-$${res.cost.toLocaleString()})`
+        );
+        bumpHud();
+      } else if (res.reason) {
+        showToast(res.reason);
+      }
+    },
+    [bumpHud, pushUndoSnapshot, showToast]
+  );
+
   // Main 60 FPS Render Loop + 10 Hz Simulation Tick + WASD Camera Pan
   useEffect(() => {
     let rafId = 0;
@@ -632,6 +728,8 @@ export function App() {
             hoverTile: hoverTileRef.current,
             hoverEdge: hoverEdgeRef.current,
             hoverCheck: hoverCheckRef.current,
+            rectPreview: rectPreviewRef.current,
+            rectAnchor: rectAnchorRef.current,
             selection: selectionRef.current,
             floatingEffects: floatingEffectsRef.current,
             timeSec: now / 1000,
@@ -673,8 +771,14 @@ export function App() {
         setShowMaintenanceOverlay((v) => !v);
       } else if (e.code === 'KeyX') {
         setZonePaintStaffId(null);
+        clearRectBuildState();
         setActiveTool((cur) => (cur === 'bulldoze' ? 'inspect' : 'bulldoze'));
       } else if (e.code === 'Escape') {
+        if (rectDragStartRef.current || rectAnchorRef.current) {
+          clearRectBuildState();
+          setCursorTooltip(null);
+          return;
+        }
         setOpenModal('none');
         setZonePaintStaffId(null);
         setActiveTool('inspect');
@@ -710,6 +814,11 @@ export function App() {
         // Ignore if capture unsupported
       }
       if (e.button === 2 || e.button === 1) {
+        if (e.button === 2 && (rectDragStartRef.current || rectAnchorRef.current)) {
+          clearRectBuildState();
+          setCursorTooltip(null);
+          return;
+        }
         isPanningRef.current = true;
         panStartRef.current = {
           x: e.clientX,
@@ -720,6 +829,15 @@ export function App() {
         return;
       }
       if (e.button === 0) {
+        const curTool = toolRef.current;
+        if (curTool === 'barn_rect' || curTool === 'pasture_rect') {
+          updateHover(e.clientX, e.clientY, false);
+          if (hoverTileRef.current) {
+            rectDragStartRef.current = { ...hoverTileRef.current };
+            updateHover(e.clientX, e.clientY, false);
+          }
+          return;
+        }
         updateHover(e.clientX, e.clientY, false);
         lastDragKeyRef.current = null;
         strokeSavedRef.current = false;
@@ -773,8 +891,15 @@ export function App() {
             lastDragKeyRef.current = null;
             strokeSavedRef.current = false;
             updateHover(downClientX, downClientY, true);
-            executeAtHover(true);
-            updateHover(downClientX, downClientY, true);
+            if (toolRef.current === 'barn_rect' || toolRef.current === 'pasture_rect') {
+              if (hoverTileRef.current) {
+                rectDragStartRef.current = { ...hoverTileRef.current };
+                updateHover(downClientX, downClientY, true);
+              }
+            } else {
+              executeAtHover(true);
+              updateHover(downClientX, downClientY, true);
+            }
           }
         }, TOUCH_PAINT_GRACE_MS);
       }
@@ -783,6 +908,8 @@ export function App() {
       sess.hadMultiTouch = true;
       sess.mode = 'pinching';
       isPaintingRef.current = false;
+      rectDragStartRef.current = null;
+      rectPreviewRef.current = null;
       hoverTileRef.current = null;
       hoverEdgeRef.current = null;
       setCursorTooltip(null);
@@ -800,7 +927,12 @@ export function App() {
         return;
       }
       updateHover(e.clientX, e.clientY, false);
-      if (isPaintingRef.current && toolRef.current !== 'inspect') {
+      if (
+        isPaintingRef.current &&
+        toolRef.current !== 'inspect' &&
+        toolRef.current !== 'barn_rect' &&
+        toolRef.current !== 'pasture_rect'
+      ) {
         if (
           toolRef.current !== 'terrain_raise' &&
           toolRef.current !== 'terrain_lower'
@@ -853,7 +985,13 @@ export function App() {
         lastDragKeyRef.current = null;
         strokeSavedRef.current = false;
         updateHover(sess.startClientX, sess.startClientY, true);
-        executeAtHover(true);
+        if (toolRef.current === 'barn_rect' || toolRef.current === 'pasture_rect') {
+          if (hoverTileRef.current) {
+            rectDragStartRef.current = { ...hoverTileRef.current };
+          }
+        } else {
+          executeAtHover(true);
+        }
       } else {
         // Default: 1-finger drag always pans cleanly!
         sess.mode = 'panning';
@@ -869,6 +1007,8 @@ export function App() {
       updateHover(e.clientX, e.clientY, true);
       if (
         toolRef.current !== 'inspect' &&
+        toolRef.current !== 'barn_rect' &&
+        toolRef.current !== 'pasture_rect' &&
         toolRef.current !== 'terrain_raise' &&
         toolRef.current !== 'terrain_lower'
       ) {
@@ -880,6 +1020,21 @@ export function App() {
 
   const handlePointerUpOrCancel = (e: React.PointerEvent<HTMLCanvasElement>) => {
     if (e.pointerType === 'mouse') {
+      if (
+        e.type === 'pointerup' &&
+        rectDragStartRef.current &&
+        (toolRef.current === 'barn_rect' || toolRef.current === 'pasture_rect')
+      ) {
+        updateHover(e.clientX, e.clientY, false);
+        const start = rectDragStartRef.current;
+        const end = hoverTileRef.current ?? start;
+        clearRectBuildState();
+        commitRectBuild(start, end);
+        updateHover(e.clientX, e.clientY, false);
+      } else {
+        rectDragStartRef.current = null;
+        rectPreviewRef.current = null;
+      }
       isPanningRef.current = false;
       isPaintingRef.current = false;
       lastDragKeyRef.current = null;
@@ -893,7 +1048,21 @@ export function App() {
     clearTouchPaintTimer();
     activePointersRef.current.delete(e.pointerId);
 
-    // Clean single tap (no multi-touch, minimal movement) executes tool or inspects
+    // If finishing a Paint-Lock rectangle drag on touch, commit the rectangle now!
+    if (
+      e.type === 'pointerup' &&
+      sess.mode === 'painting' &&
+      rectDragStartRef.current &&
+      (toolRef.current === 'barn_rect' || toolRef.current === 'pasture_rect')
+    ) {
+      updateHover(e.clientX, e.clientY, true);
+      const start = rectDragStartRef.current;
+      const end = hoverTileRef.current ?? start;
+      clearRectBuildState();
+      commitRectBuild(start, end);
+    }
+
+    // Clean single tap (no multi-touch, minimal movement) executes tool, inspects, or sets rect corner
     if (
       e.type === 'pointerup' &&
       sess.mode === 'pending_tap' &&
@@ -901,9 +1070,23 @@ export function App() {
       sess.maxTravelPx <= TOUCH_DRAG_THRESHOLD_PX
     ) {
       updateHover(e.clientX, e.clientY, true);
-      lastDragKeyRef.current = null;
-      strokeSavedRef.current = false;
-      executeAtHover(true);
+      if (toolRef.current === 'barn_rect' || toolRef.current === 'pasture_rect') {
+        const tapped = hoverTileRef.current;
+        if (tapped) {
+          if (!rectAnchorRef.current) {
+            setRectAnchorTile({ ...tapped });
+            showToast('Corner 1 set! Pan if needed, then tap opposite corner to build.');
+          } else {
+            const start = rectAnchorRef.current;
+            clearRectBuildState();
+            commitRectBuild(start, tapped);
+          }
+        }
+      } else {
+        lastDragKeyRef.current = null;
+        strokeSavedRef.current = false;
+        executeAtHover(true);
+      }
     }
 
     if (activePointersRef.current.size === 1 && rect) {
@@ -949,6 +1132,7 @@ export function App() {
   const handleSelectCategory = (cat: ToolCategory) => {
     setZonePaintStaffId(null);
     setZoneEraseMode(false);
+    clearRectBuildState();
     setActiveCategory(cat);
     const first = Object.values(TOOL_DEFS).find(
       (t) => t.category === cat && t.id !== 'zone_paint' && t.id !== 'track_start_place'
@@ -978,6 +1162,7 @@ export function App() {
       setZonePaintStaffId(null);
       setZoneEraseMode(false);
       setTouchPaintLock(false);
+      clearRectBuildState();
       setMobileDrawer('none');
       setActiveTrackId(null);
       setTrackBuilderOpen(false);
@@ -999,6 +1184,7 @@ export function App() {
     setZonePaintStaffId(null);
     setZoneEraseMode(false);
     setTouchPaintLock(false);
+    clearRectBuildState();
     setMobileDrawer('none');
     setActiveTrackId(null);
     setTrackBuilderOpen(false);
@@ -1017,6 +1203,7 @@ export function App() {
   const handleStartZonePaint = (staffId: string) => {
     setZonePaintStaffId(staffId);
     setZoneEraseMode(false);
+    clearRectBuildState();
     setActiveTool('zone_paint');
     setMobileDrawer('none');
     if (isCompact) {
@@ -1092,11 +1279,13 @@ export function App() {
           }}
           onSelectInspect={() => {
             setZonePaintStaffId(null);
+            clearRectBuildState();
             setActiveTool('inspect');
             setCursorTooltip(null);
           }}
           onToggleBulldoze={() => {
             setZonePaintStaffId(null);
+            clearRectBuildState();
             setActiveTool((cur) => (cur === 'bulldoze' ? 'inspect' : 'bulldoze'));
           }}
           onUndo={handleUndo}
@@ -1134,11 +1323,13 @@ export function App() {
             <BuildToolbar
               activeCategory={activeCategory}
               activeTool={activeTool}
+              quickPastureFence={quickPastureFence}
               isCompact={isCompact}
               onSelectCategory={handleSelectCategory}
               onSelectTool={(t) => {
                 setZonePaintStaffId(null);
                 setZoneEraseMode(false);
+                clearRectBuildState();
                 setActiveTool(t);
                 if (isCompact) {
                   setMobileDrawer('none');
@@ -1146,9 +1337,11 @@ export function App() {
                   setShowOverview(false);
                 }
               }}
+              onChangeQuickPastureFence={setQuickPastureFence}
               onOpenTrackBuilder={() => {
                 setZonePaintStaffId(null);
                 setZoneEraseMode(false);
+                clearRectBuildState();
                 setActiveTrackId(null);
                 setTrackBuilderOpen(true);
                 setActiveTool('track_start_place');
@@ -1363,6 +1556,8 @@ export function App() {
             activeDrawer={mobileDrawer}
             canUndo={undoCount > 0}
             touchPaintLock={touchPaintLock}
+            quickPastureFence={quickPastureFence}
+            hasRectAnchor={rectAnchorTile !== null}
             cutawayRoofs={cutawayRoofs}
             showFacilityOverlay={showFacilityOverlay}
             showMaintenanceOverlay={showMaintenanceOverlay}
@@ -1380,6 +1575,7 @@ export function App() {
               setZonePaintStaffId(null);
               setZoneEraseMode(false);
               setTouchPaintLock(false);
+              clearRectBuildState();
               setActiveTool('inspect');
               setMobileDrawer('none');
               setCursorTooltip(null);
@@ -1387,6 +1583,7 @@ export function App() {
             onToggleBulldoze={() => {
               setZonePaintStaffId(null);
               setZoneEraseMode(false);
+              clearRectBuildState();
               setMobileDrawer('none');
               setSelection(null);
               setShowOverview(false);
@@ -1398,6 +1595,16 @@ export function App() {
             }}
             onUndo={handleUndo}
             onTogglePaintLock={() => setTouchPaintLock((v) => !v)}
+            onCycleQuickPastureFence={() =>
+              setQuickPastureFence((cur) =>
+                cur === 'fence_wood'
+                  ? 'fence_white'
+                  : cur === 'fence_white'
+                    ? 'fence_stone'
+                    : 'fence_wood'
+              )
+            }
+            onCancelRectAnchor={clearRectBuildState}
             onRotateCamera={(d) => {
               camRef.current = rotateCamera(camRef.current, d, world.size);
             }}

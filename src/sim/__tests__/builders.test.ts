@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { deserializeWorld, serializeWorld } from '../persistence/serializer';
-import { applyEdgeTool, applyTileTool } from '../world/buildActions';
-import { createInitialWorld } from '../world/tileGrid';
+import { applyEdgeTool, applyRectBuild, applyTileTool, planRectBuild } from '../world/buildActions';
+import { createInitialWorld, getEdge } from '../world/tileGrid';
 
 describe('terrain, barn & pasture tile-by-tile builders', () => {
   it('maintains max 1-step elevation difference when sculpting terrain', () => {
@@ -129,5 +129,60 @@ describe('terrain, barn & pasture tile-by-tile builders', () => {
     expect(restored.barns[0].name).toBe('Golden Oak Barn');
     expect(restored.barns[0].enclosed).toBe(true);
     expect(restored.barns[0].stallCount).toBe(1);
+  });
+
+  it('supports Quick Barn and Quick Pasture drag-region builders with centered door/gate & validation', () => {
+    const world = createInitialWorld(24);
+    // Ensure a clean flat grass patch at x=10..17, y=7..9 for deterministic testing
+    for (let vy = 7; vy <= 10; vy++) {
+      for (let vx = 10; vx <= 18; vx++) {
+        world.heights[vy][vx] = 0;
+      }
+    }
+    for (let y = 7; y <= 9; y++) {
+      for (let x = 10; x <= 17; x++) {
+        world.tiles[y][x].surface = 'grass';
+        world.tiles[y][x].object = null;
+      }
+    }
+    const startCash = world.cash;
+
+    // 1. Quick Barn rejects 1x3 (too narrow)
+    expect(planRectBuild(world, 'barn_rect', { x: 10, y: 7 }, { x: 10, y: 9 }).ok).toBe(false);
+
+    // Build a 4x3 Quick Barn at x=10..13, y=7..9
+    const barnRes = applyRectBuild(world, 'barn_rect', { x: 10, y: 7 }, { x: 13, y: 9 }, 'fence_wood', 0);
+    expect(barnRes.ok).toBe(true);
+    expect(world.barns.length).toBe(1);
+    expect(world.barns[0].enclosed).toBe(true);
+    expect(world.barns[0].tiles.length).toBe(12);
+    expect(world.barns[0].doorCount).toBe(1);
+    // Centered south edge (x=11, y=10) has the auto-placed Sliding Barn Door
+    expect(getEdge(world, { orientation: 'h', x: 11, y: 10 })).toBe('barn_door');
+    expect(world.cash).toBe(startCash - barnRes.cost);
+
+    // 2. Quick Pasture adjacent to the barn's east wall (x=14..17, y=7..9) preserves barn walls & adds 1 gate
+    const pastureRes = applyRectBuild(
+      world,
+      'pasture_rect',
+      { x: 14, y: 7 },
+      { x: 17, y: 9 },
+      'fence_white',
+      0
+    );
+    expect(pastureRes.ok).toBe(true);
+    expect(world.pastures.length).toBe(1);
+    expect(world.pastures[0].tileCount).toBe(12);
+    expect(world.pastures[0].capacity).toBe(3);
+    expect(world.pastures[0].gateCount).toBe(1);
+    // Barn east wall at v(14, 7..9) must remain barn_wall (not overwritten by white fence)
+    expect(getEdge(world, { orientation: 'v', x: 14, y: 7 })).toBe('barn_wall');
+    expect(getEdge(world, { orientation: 'h', x: 15, y: 10 })).toBe('pasture_gate');
+    expect(getEdge(world, { orientation: 'h', x: 14, y: 7 })).toBe('fence_white');
+    // Barn remains enclosed
+    expect(world.barns[0].enclosed).toBe(true);
+
+    // 3. Quick Pasture rejects < 4 tiles
+    expect(planRectBuild(world, 'pasture_rect', { x: 4, y: 4 }, { x: 5, y: 4 }).ok).toBe(false);
   });
 });

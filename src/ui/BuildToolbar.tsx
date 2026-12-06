@@ -1,22 +1,32 @@
 import { TOOL_CATEGORIES, TOOL_DEFS } from '../sim/config';
-import type { BuildTool, ToolCategory } from '../sim/types';
+import type { BuildTool, QuickPastureFence, ToolCategory } from '../sim/types';
 
 interface BuildToolbarProps {
   activeCategory: ToolCategory;
   activeTool: BuildTool;
+  quickPastureFence: QuickPastureFence;
   isCompact?: boolean;
   onSelectCategory: (cat: ToolCategory) => void;
   onSelectTool: (tool: BuildTool) => void;
+  onChangeQuickPastureFence: (fence: QuickPastureFence) => void;
   onOpenTrackBuilder: () => void;
   onCloseDrawer?: () => void;
 }
 
+const FENCE_STYLES: { id: QuickPastureFence; label: string; icon: string; cost: number }[] = [
+  { id: 'fence_wood', label: 'Wood', icon: '🪵', cost: 18 },
+  { id: 'fence_white', label: 'White', icon: '⬜', cost: 28 },
+  { id: 'fence_stone', label: 'Stone', icon: '🪨', cost: 36 },
+];
+
 export function BuildToolbar({
   activeCategory,
   activeTool,
+  quickPastureFence,
   isCompact = false,
   onSelectCategory,
   onSelectTool,
+  onChangeQuickPastureFence,
   onOpenTrackBuilder,
   onCloseDrawer,
 }: BuildToolbarProps) {
@@ -77,7 +87,9 @@ export function BuildToolbar({
           >
             <div className="tool-card-top">
               <span>{t.icon}</span>
-              <span className="tool-cost">{t.cost > 0 ? `$${t.cost}` : 'Free'}</span>
+              <span className="tool-cost">
+                {t.target === 'rect' ? 'Drag' : t.cost > 0 ? `$${t.cost}` : 'Free'}
+              </span>
             </div>
             <span className="tool-name">{t.shortLabel}</span>
           </button>
@@ -88,6 +100,32 @@ export function BuildToolbar({
         <strong>{currentDef.label}</strong>
         {currentDef.cost > 0 ? ` — $${currentDef.cost}` : ''}
         <div style={{ marginTop: 3 }}>{currentDef.description}</div>
+        {activeTool === 'pasture_rect' && (
+          <div style={{ marginTop: 6 }}>
+            <div style={{ fontSize: 10, fontWeight: 700, marginBottom: 4, color: '#2b5936' }}>
+              Fence Style (per edge):
+            </div>
+            <div className="pill-row">
+              {FENCE_STYLES.map((fs) => (
+                <button
+                  key={fs.id}
+                  className={`pill-chip ${quickPastureFence === fs.id ? 'active' : ''}`}
+                  onClick={() => onChangeQuickPastureFence(fs.id)}
+                >
+                  {fs.icon} {fs.label} (${fs.cost})
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {currentDef.target === 'rect' && (
+          <div style={{ marginTop: 4, color: '#2b5936', fontWeight: 600 }}>
+            Tip:{' '}
+            {isCompact
+              ? 'Tap Corner 1, then tap Corner 2 (or enable Paint to drag).'
+              : 'Click & drag corner-to-corner (Right-click or Esc cancels).'}
+          </div>
+        )}
         {currentDef.target === 'edge' && (
           <div style={{ marginTop: 4, color: '#2b5936', fontWeight: 600 }}>
             Tip: {isCompact ? 'Tap (or enable Paint to drag)' : 'Click or drag'} along tile borders

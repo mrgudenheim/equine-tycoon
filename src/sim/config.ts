@@ -33,7 +33,7 @@ export interface ToolDefinition {
   shortLabel: string;
   category: ToolCategory;
   cost: number;
-  target: 'tile' | 'edge' | 'either';
+  target: 'tile' | 'edge' | 'either' | 'rect';
   description: string;
   icon: string;
   surface?: SurfaceType;
@@ -214,6 +214,17 @@ export const TOOL_DEFS: Record<BuildTool, ToolDefinition> = {
     surface: 'wood_bridge',
   },
   // Barn
+  barn_rect: {
+    id: 'barn_rect',
+    label: 'Quick Barn (Drag Region)',
+    shortLabel: 'Quick Barn',
+    category: 'barn',
+    cost: 0,
+    target: 'rect',
+    description:
+      'Drag a flat region (min 2×2) to build Barn Foundation, perimeter Barn Walls & 1 centered Sliding Door in one step.',
+    icon: '🏗️',
+  },
   barn_floor: {
     id: 'barn_floor',
     label: 'Barn Foundation',
@@ -304,6 +315,17 @@ export const TOOL_DEFS: Record<BuildTool, ToolDefinition> = {
     object: 'wash_bay',
   },
   // Pasture
+  pasture_rect: {
+    id: 'pasture_rect',
+    label: 'Quick Pasture (Drag Region)',
+    shortLabel: 'Quick Pasture',
+    category: 'pasture',
+    cost: 0,
+    target: 'rect',
+    description:
+      'Drag a grass/dirt region (min 4 tiles) to build perimeter Fencing & 1 centered Pasture Gate in one step.',
+    icon: '📐',
+  },
   fence_wood: {
     id: 'fence_wood',
     label: 'Wood Post & Rail',

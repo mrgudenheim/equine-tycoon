@@ -3,7 +3,11 @@ import type {
   ActionResult,
   BuildTool,
   EdgeCoord,
+  EdgeType,
+  QuickPastureFence,
+  RectBuildPlan,
   Rotation,
+  TileCoord,
   TileObjectType,
   WorldState,
 } from '../types';
@@ -467,4 +471,208 @@ export function applyEdgeTool(
   }
 
   return { ok: false, cost: 0, reason: 'Unsupported edge action' };
+}
+
+/**
+ * Compute a full rectangular construction plan for Quick Barn (foundation + walls + centered door)
+ * or Quick Pasture (perimeter fences + centered gate).
+ */
+export function planRectBuild(
+  world: WorldState,
+  tool: 'barn_rect' | 'pasture_rect',
+  start: TileCoord,
+  end: TileCoord,
+  fenceStyle: QuickPastureFence = 'fence_wood',
+  cameraRotation: Rotation = 0
+): RectBuildPlan {
+  const minX = Math.max(0, Math.min(start.x, end.x));
+  const maxX = Math.min(world.size - 1, Math.max(start.x, end.x));
+  const minY = Math.max(0, Math.min(start.y, end.y));
+  const maxY = Math.min(world.size - 1, Math.max(start.y, end.y));
+  const width = maxX - minX + 1;
+  const height = maxY - minY + 1;
+
+  const tiles: TileCoord[] = [];
+  for (let y = minY; y <= maxY; y++) {
+    for (let x = minX; x <= maxX; x++) {
+      tiles.push({ x, y });
+    }
+  }
+
+  // Pick centered candidate entrance edge on each of the 4 sides, ordered by camera front side first
+  const midX = Math.floor((minX + maxX) / 2);
+  const midY = Math.floor((minY + maxY) / 2);
+  const sideCandidates: { edge: EdgeCoord; outside: TileCoord }[] = [
+    { edge: { orientation: 'h', x: midX, y: maxY + 1 }, outside: { x: midX, y: maxY + 1 } }, // South (front in rot 0)
+    { edge: { orientation: 'v', x: minX, y: midY }, outside: { x: minX - 1, y: midY } },     // West (front in rot 1)
+    { edge: { orientation: 'h', x: midX, y: minY }, outside: { x: midX, y: minY - 1 } },     // North (front in rot 2)
+    { edge: { orientation: 'v', x: maxX + 1, y: midY }, outside: { x: maxX + 1, y: midY } }, // East (front in rot 3)
+  ];
+  const orderedSides = [0, 1, 2, 3].map((i) => sideCandidates[(cameraRotation + i) % 4]);
+
+  const pickEntranceEdge = (forBarn: boolean): EdgeCoord => {
+    for (const c of orderedSides) {
+      if (!isInBounds(c.outside.x, c.outside.y, world.size)) continue;
+      const outTile = world.tiles[c.outside.y][c.outside.x];
+      if (outTile.surface === 'water') continue;
+      const curEdge = getEdge(world, c.edge);
+      if (!forBarn && isBarnEdge(curEdge)) continue;
+      return c.edge;
+    }
+    return orderedSides[0].edge;
+  };
+
+  const entranceEdge = pickEntranceEdge(tool === 'barn_rect');
+  const isEntrance = (e: EdgeCoord) =>
+    e.orientation === entranceEdge.orientation &&
+    e.x === entranceEdge.x &&
+    e.y === entranceEdge.y;
+
+  // Gather perimeter edges
+  const perimeter: EdgeCoord[] = [];
+  for (let x = minX; x <= maxX; x++) {
+    perimeter.push({ orientation: 'h', x, y: minY });
+    perimeter.push({ orientation: 'h', x, y: maxY + 1 });
+  }
+  for (let y = minY; y <= maxY; y++) {
+    perimeter.push({ orientation: 'v', x: minX, y });
+    perimeter.push({ orientation: 'v', x: maxX + 1, y });
+  }
+
+  const edges: { edge: EdgeCoord; type: EdgeType }[] = [];
+  let cost = 0;
+  let invalidReason: string | undefined;
+
+  if (tool === 'barn_rect') {
+    if (width < 2 || height < 2) {
+      invalidReason = 'Quick Barn needs at least 2×2 tiles';
+    }
+    const floorCost = TOOL_DEFS.barn_floor.cost;
+    const wallCost = TOOL_DEFS.barn_wall.cost;
+    const doorCost = TOOL_DEFS.barn_door.cost;
+
+    for (const c of tiles) {
+      const t = world.tiles[c.y][c.x];
+      if (t.surface === 'water') {
+        invalidReason = invalidReason ?? 'Cannot build barn over water';
+      } else if (t.surface === 'track_dirt' || t.surface === 'track_turf') {
+        invalidReason = invalidReason ?? 'Cannot build barn over a Race Track';
+      } else if (!isTileFlat(world.heights, c.x, c.y)) {
+        invalidReason = invalidReason ?? 'Barn requires flat terrain across the whole region';
+      } else if (t.surface !== 'barn_floor' && t.object !== null) {
+        invalidReason = invalidReason ?? 'Clear trees, rocks or objects inside the region first';
+      }
+      if (t.surface !== 'barn_floor') {
+        cost += floorCost;
+      }
+    }
+
+    for (const e of perimeter) {
+      const cur = getEdge(world, e);
+      const desired: EdgeType = isEntrance(e) ? 'barn_door' : 'barn_wall';
+      // Preserve existing doors/windows when expanding alongside an existing barn
+      if (desired === 'barn_wall' && (cur === 'barn_door' || cur === 'barn_window')) {
+        edges.push({ edge: e, type: cur });
+        continue;
+      }
+      edges.push({ edge: e, type: desired });
+      if (cur !== desired) {
+        cost += desired === 'barn_door' ? doorCost : wallCost;
+      }
+    }
+  } else {
+    // Quick Pasture
+    if (tiles.length < 4) {
+      invalidReason = 'Quick Pasture needs at least 4 tiles (e.g. 2×2)';
+    }
+    const fenceCost = TOOL_DEFS[fenceStyle].cost;
+    const gateCost = TOOL_DEFS.pasture_gate.cost;
+
+    for (const c of tiles) {
+      const t = world.tiles[c.y][c.x];
+      if (t.surface !== 'grass' && t.surface !== 'dirt') {
+        invalidReason =
+          invalidReason ?? 'Quick Pasture requires grass or dirt tiles (no water, paths, or floors)';
+      }
+    }
+
+    for (const e of perimeter) {
+      const cur = getEdge(world, e);
+      // Keep existing barn walls/doors intact as a natural boundary of the pasture
+      if (isBarnEdge(cur)) {
+        continue;
+      }
+      const desired: EdgeType = isEntrance(e) ? 'pasture_gate' : fenceStyle;
+      if (desired === fenceStyle && cur === 'pasture_gate') {
+        edges.push({ edge: e, type: cur });
+        continue;
+      }
+      edges.push({ edge: e, type: desired });
+      if (cur !== desired) {
+        cost += desired === 'pasture_gate' ? gateCost : fenceCost;
+      }
+    }
+  }
+
+  if (!invalidReason && world.cash < cost) {
+    invalidReason = `Insufficient funds ($${cost.toLocaleString()} needed)`;
+  }
+
+  return {
+    tool,
+    ok: !invalidReason,
+    cost,
+    reason: invalidReason,
+    minX,
+    maxX,
+    minY,
+    maxY,
+    width,
+    height,
+    tiles,
+    edges,
+  };
+}
+
+/**
+ * Execute a Quick Barn or Quick Pasture rectangular build in a single atomic transaction.
+ */
+export function applyRectBuild(
+  world: WorldState,
+  tool: 'barn_rect' | 'pasture_rect',
+  start: TileCoord,
+  end: TileCoord,
+  fenceStyle: QuickPastureFence = 'fence_wood',
+  cameraRotation: Rotation = 0
+): ActionResult & { plan: RectBuildPlan } {
+  const prevBarns = world.barns.filter(
+    (b) => b.enclosed && b.doorCount > 0 && b.stallCount > 0
+  ).length;
+  const prevPastures = world.pastures.filter((p) => p.gateCount > 0).length;
+
+  const plan = planRectBuild(world, tool, start, end, fenceStyle, cameraRotation);
+  if (!plan.ok) {
+    return { ok: false, cost: plan.cost, reason: plan.reason, plan };
+  }
+
+  if (tool === 'barn_rect') {
+    for (const c of plan.tiles) {
+      const t = world.tiles[c.y][c.x];
+      if (t.surface !== 'barn_floor') {
+        t.surface = 'barn_floor';
+      }
+    }
+  }
+
+  for (const { edge, type } of plan.edges) {
+    if (getEdge(world, edge) !== type) {
+      setEdge(world, edge, type);
+    }
+  }
+
+  world.cash -= plan.cost;
+  recordExpense(world, 'constructionAndRepairs', plan.cost);
+  finalizeFacilityRefresh(world, prevBarns, prevPastures);
+
+  return { ok: true, cost: plan.cost, plan };
 }

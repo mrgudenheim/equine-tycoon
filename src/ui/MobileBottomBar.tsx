@@ -1,5 +1,5 @@
 import { TOOL_DEFS } from '../sim/config';
-import type { BuildTool, WorldState } from '../sim/types';
+import type { BuildTool, QuickPastureFence, WorldState } from '../sim/types';
 
 export type MobileDrawerKind = 'none' | 'build' | 'manage' | 'menu';
 
@@ -9,6 +9,8 @@ interface MobileBottomBarProps {
   activeDrawer: MobileDrawerKind;
   canUndo: boolean;
   touchPaintLock: boolean;
+  quickPastureFence: QuickPastureFence;
+  hasRectAnchor: boolean;
   cutawayRoofs: boolean;
   showFacilityOverlay: boolean;
   showMaintenanceOverlay: boolean;
@@ -20,6 +22,8 @@ interface MobileBottomBarProps {
   onToggleBulldoze: () => void;
   onUndo: () => void;
   onTogglePaintLock: () => void;
+  onCycleQuickPastureFence: () => void;
+  onCancelRectAnchor: () => void;
   onRotateCamera: (delta: -1 | 1) => void;
   onToggleCutaway: () => void;
   onToggleOverlay: () => void;
@@ -44,6 +48,8 @@ export function MobileBottomBar({
   activeDrawer,
   canUndo,
   touchPaintLock,
+  quickPastureFence,
+  hasRectAnchor,
   cutawayRoofs,
   showFacilityOverlay,
   showMaintenanceOverlay,
@@ -55,6 +61,8 @@ export function MobileBottomBar({
   onToggleBulldoze,
   onUndo,
   onTogglePaintLock,
+  onCycleQuickPastureFence,
+  onCancelRectAnchor,
   onRotateCamera,
   onToggleCutaway,
   onToggleOverlay,
@@ -131,11 +139,30 @@ export function MobileBottomBar({
             <div className="mobile-active-tool-info">
               <span className="mobile-active-tool-icon">{currentDef.icon}</span>
               <span className="mobile-active-tool-label">
-                {currentDef.shortLabel}
-                {currentDef.cost > 0 ? ` ($${currentDef.cost})` : ''}
+                {hasRectAnchor
+                  ? 'Tap 2nd corner'
+                  : `${currentDef.shortLabel}${currentDef.cost > 0 ? ` ($${currentDef.cost})` : ''}`}
               </span>
             </div>
             <div className="mobile-active-tool-actions">
+              {hasRectAnchor && (
+                <button className="rct-btn danger" onClick={onCancelRectAnchor}>
+                  Cancel
+                </button>
+              )}
+              {activeTool === 'pasture_rect' && (
+                <button
+                  className="rct-btn"
+                  onClick={onCycleQuickPastureFence}
+                  title="Tap to switch Quick Pasture fence style"
+                >
+                  {quickPastureFence === 'fence_white'
+                    ? '⬜ White'
+                    : quickPastureFence === 'fence_stone'
+                      ? '🪨 Stone'
+                      : '🪵 Wood'}
+                </button>
+              )}
               {supportsDragPaint && (
                 <button
                   className={`rct-btn ${touchPaintLock ? 'active-accent' : ''}`}

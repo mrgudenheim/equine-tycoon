@@ -603,6 +603,7 @@ export type BuildTool =
   | 'surface_bridle_trail'
   | 'surface_wood_bridge'
   // Barn
+  | 'barn_rect'
   | 'barn_floor'
   | 'barn_wall'
   | 'barn_window'
@@ -612,6 +613,7 @@ export type BuildTool =
   | 'obj_tack_rack'
   | 'obj_wash_bay'
   // Pasture
+  | 'pasture_rect'
   | 'fence_wood'
   | 'fence_white'
   | 'fence_stone'
@@ -820,6 +822,23 @@ export interface WorldState {
   clock: GameClock;
   news: NewsEntry[];
   nextId: number;
+}
+
+export type QuickPastureFence = 'fence_wood' | 'fence_white' | 'fence_stone';
+
+export interface RectBuildPlan {
+  tool: 'barn_rect' | 'pasture_rect';
+  ok: boolean;
+  cost: number;
+  reason?: string;
+  minX: number;
+  maxX: number;
+  minY: number;
+  maxY: number;
+  width: number;
+  height: number;
+  tiles: TileCoord[];
+  edges: { edge: EdgeCoord; type: EdgeType }[];
 }
 
 export interface ActionResult {

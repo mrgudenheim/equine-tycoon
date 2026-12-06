@@ -4,6 +4,7 @@ import type {
   BuildTool,
   EdgeCoord,
   FloatingEffect,
+  RectBuildPlan,
   SelectionTarget,
   TileCoord,
   WorldState,
@@ -51,6 +52,8 @@ export interface RenderOptions {
   hoverTile: TileCoord | null;
   hoverEdge: EdgeCoord | null;
   hoverCheck: ActionResult | null;
+  rectPreview?: RectBuildPlan | null;
+  rectAnchor?: TileCoord | null;
   selection: SelectionTarget;
   floatingEffects?: FloatingEffect[];
   timeSec: number;
@@ -562,7 +565,42 @@ export function renderWorld(
   // PASS 4: Live Build Ghost Preview
   const def = TOOL_DEFS[opts.activeTool];
   const valid = opts.hoverCheck?.ok ?? true;
-  if (opts.activeTool !== 'inspect') {
+  if (opts.rectPreview) {
+    const plan = opts.rectPreview;
+    const fillCol = plan.ok ? 'rgba(72, 245, 124, 0.28)' : 'rgba(255, 77, 77, 0.34)';
+    const strokeCol = plan.ok ? '#45f57a' : '#ff4d4d';
+    for (const c of plan.tiles) {
+      if (!isInBounds(c.x, c.y, size)) continue;
+      const quad = getTilePolygon(c.x, c.y, heights, rot, size);
+      fillQuadOverlay(ctx, quad, fillCol, strokeCol, 1.5);
+    }
+    // Sort perimeter edges back-to-front by screen Y so 3D walls & fences overlap cleanly
+    const sortedEdges = plan.edges
+      .map((item) => {
+        const [[vx1, vy1], [vx2, vy2]] = getEdgeVertices(item.edge);
+        const p1 = vertexToIso(vx1, vy1, heights[vy1][vx1], rot, size);
+        const p2 = vertexToIso(vx2, vy2, heights[vy2][vx2], rot, size);
+        return { item, p1, p2, midY: (p1.sy + p2.sy) * 0.5 };
+      })
+      .sort((a, b) => a.midY - b.midY);
+
+    for (const { item, p1, p2 } of sortedEdges) {
+      drawEdgeStructure(ctx, p1, p2, item.type, plan.ok ? 0.78 : 0.45);
+      // Highlight auto-placed Door / Gate with a bright gold ground seam so it stands out!
+      if (item.type === 'barn_door' || item.type === 'pasture_gate') {
+        ctx.beginPath();
+        ctx.moveTo(p1.sx, p1.sy);
+        ctx.lineTo(p2.sx, p2.sy);
+        ctx.strokeStyle = '#ffd966';
+        ctx.lineWidth = 3.5;
+        ctx.stroke();
+      }
+    }
+  } else if (opts.rectAnchor && isInBounds(opts.rectAnchor.x, opts.rectAnchor.y, size)) {
+    const quad = getTilePolygon(opts.rectAnchor.x, opts.rectAnchor.y, heights, rot, size);
+    const pulse = 0.28 + Math.sin(opts.timeSec * 5) * 0.14;
+    fillQuadOverlay(ctx, quad, `rgba(255, 217, 102, ${pulse.toFixed(2)})`, '#ffd966', 2.8);
+  } else if (opts.activeTool !== 'inspect') {
     if ((def.target === 'edge' || (def.target === 'either' && opts.hoverEdge)) && opts.hoverEdge) {
       const [[vx1, vy1], [vx2, vy2]] = getEdgeVertices(opts.hoverEdge);
       const p1 = vertexToIso(vx1, vy1, heights[vy1][vx1], rot, size);

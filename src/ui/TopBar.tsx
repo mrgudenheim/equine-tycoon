@@ -257,6 +257,16 @@ export function TopBar({
           <button className="rct-btn danger" onClick={onReset} title="Start a Fresh Estate / Scenario">
             New
           </button>
+          <a
+            className="rct-btn"
+            href="./manual.html"
+            target="_blank"
+            rel="noopener noreferrer"
+            style={{ textDecoration: 'none' }}
+            title="Open Owner's Brochure & Player Manual (new tab)"
+          >
+            📖 Manual
+          </a>
         </div>
       </div>
     </header>

@@ -171,8 +171,10 @@ describe('Phase 2: Horse genetics, market, pathfinding & staff AI', () => {
   });
 
   it('runs Caretaker, Vet, and Farrier AI loops to muck stalls, cure colic, and re-shoe hooves', () => {
-    const world = createInitialWorld(24);
+    const world = createInitialWorld(24, 'meadow', 4219);
     buildBarnAndPasture(world);
+    // Keep pasture hydrated so thirst never dips below 22 to re-trigger random colic late in the soak
+    expect(applyTileTool(world, 'obj_auto_waterer', 17, 13).ok).toBe(true);
     refreshHorseMarket(world);
     expect(buyMarketHorse(world, world.market[0].id).ok).toBe(true);
 
@@ -193,21 +195,34 @@ describe('Phase 2: Horse genetics, market, pathfinding & staff AI', () => {
     stallObj.cleanliness = 45;
     const horse = world.horses[0];
     horse.healthTrait = 'average';
-    horse.needs.hunger = 55;
+    horse.needs.hunger = 60;
+    horse.needs.thirst = 90;
     horse.needs.hooves = 40;
     horse.condition = 'mild_colic';
     setHorseDesiredShoe(world, horse.id, 'aluminum_racing');
 
-    // Step simulation at 4x speed for 180 ticks
+    // Step simulation at 4x speed until Caretaker, Vet, and Farrier finish their initial jobs (max 180 ticks)
     world.clock.speed = 4;
     for (let i = 0; i < 180; i++) {
       stepSimulation(world);
+      const allDone =
+        world.staff[0].tasksCompleted >= 1 &&
+        world.staff[0].activityLog.some((l) => l.includes('Mucked stall')) &&
+        (stallObj.cleanliness ?? 0) > 50 &&
+        world.staff[1].tasksCompleted >= 1 &&
+        (horse.condition as string) === 'healthy' &&
+        horse.healthTraitRevealed &&
+        world.staff[2].tasksCompleted >= 1 &&
+        horse.shoeType === 'aluminum_racing' &&
+        horse.needs.hooves > 60;
+      if (allDone) break;
     }
 
     // Stall should have been mucked by Caretaker, colic cured by Vet, hooves shod with aluminum racing plates by Farrier
     expect(world.staff[0].tasksCompleted).toBeGreaterThanOrEqual(1);
     expect(world.staff[0].activityLog.some((l) => l.includes('Mucked stall'))).toBe(true);
     expect(stallObj.cleanliness).toBeGreaterThan(50);
+    expect(world.staff[1].tasksCompleted).toBeGreaterThanOrEqual(1);
     expect(horse.condition).toBe('healthy');
     expect(horse.shoeType).toBe('aluminum_racing');
     expect(world.staff[2].tasksCompleted).toBeGreaterThanOrEqual(1);

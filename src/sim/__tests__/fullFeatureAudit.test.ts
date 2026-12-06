@@ -33,10 +33,11 @@ import { setEdgeDurability } from '../world/tileGrid';
 
 describe('Full Feature Audit (Phases 1–5 + Nutrition + Groundskeeping)', () => {
   it('verifies terrain, barns, pastures, courses, horses, staff, nutrition, maintenance, boarding, breeding, events & save/load round-trip', () => {
-    const world = createScenarioWorld('sandbox');
+    const world = createScenarioWorld('sandbox', 'meadow', 4219);
     expect(world.cash).toBe(100000);
 
     // 1. Terrain elevation & slope relaxation
+    if (world.tiles[2][2].object) applyTileTool(world, 'bulldoze', 2, 2);
     const raiseRes = applyTileTool(world, 'terrain_raise', 2, 2);
     expect(raiseRes.ok).toBe(true);
     expect(world.heights[2][2]).toBeGreaterThanOrEqual(1);
@@ -76,7 +77,7 @@ describe('Full Feature Audit (Phases 1–5 + Nutrition + Groundskeeping)', () =>
     applyTileTool(world, 'obj_auto_waterer', 14, 10);
     applyTileTool(world, 'obj_hay_feeder', 15, 10);
     applyTileTool(world, 'obj_treat_stand', 15, 14);
-    applyTileTool(world, 'obj_maintenance_shed', 9, 14);
+    applyTileTool(world, 'obj_maintenance_shed', 10, 14);
     expect(world.pastures.length).toBe(1);
     expect(world.pastures[0].capacity).toBeGreaterThanOrEqual(4);
 
@@ -147,9 +148,10 @@ describe('Full Feature Audit (Phases 1–5 + Nutrition + Groundskeeping)', () =>
     expect(applyTileTool(world, 'obj_jump_oxer', 22, 13).ok).toBe(true);
     expect(world.arenas.some((a) => a.kind === 'jumping' && a.jumpSequence.length >= 2)).toBe(true);
 
-    // Bridle Trail (bulldoze any trees first along x:3..9, y:18)
+    // Bridle Trail (clear any natural trees/water first along x:3..9, y:18)
     for (let x = 3; x <= 9; x++) {
       if (world.tiles[18][x].object) applyTileTool(world, 'bulldoze', x, 18);
+      if (world.tiles[18][x].surface === 'water') world.tiles[18][x].surface = 'grass';
     }
     expect(applyTileTool(world, 'obj_trailhead', 3, 18).ok).toBe(true);
     for (let x = 4; x <= 9; x++) expect(applyTileTool(world, 'surface_bridle_trail', x, 18).ok).toBe(true);

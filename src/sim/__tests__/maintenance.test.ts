@@ -8,6 +8,7 @@ import {
   getTractorCapacity,
   groundskeeperHasTractor,
   hasMaintenanceShed,
+  isTileAdjacentToWater,
   quickRepairPastureFences,
   stepMaintenance,
 } from '../systems/maintenance';
@@ -198,5 +199,56 @@ describe('Groundskeeping & Estate Maintenance', () => {
     expect(flowerTile.grassHeight).toBeLessThanOrEqual(20);
     expect(boulderTile.grassHeight).toBeLessThanOrEqual(20);
     expect(outcropTile.grassHeight).toBeLessThanOrEqual(20);
+  });
+
+  it('hydrates flowers adjacent to water tiles and refreshes flowers, troughs & pasture turf during rainfall', () => {
+    const world = createInitialWorld(24);
+    world.clock.month = 7; // Hot Summer
+    world.weather = 'sunny';
+
+    // Paint a water tile at (10, 12) and place flowers next to it (11, 12) plus dry-land flowers at (14, 12)
+    world.tiles[12][10].surface = 'water';
+    world.tiles[12][10].object = null;
+    expect(applyTileTool(world, 'obj_flowers', 11, 12).ok).toBe(true);
+    expect(applyTileTool(world, 'obj_flowers', 14, 12).ok).toBe(true);
+    expect(isTileAdjacentToWater(world, 11, 12)).toBe(true);
+    expect(isTileAdjacentToWater(world, 14, 12)).toBe(false);
+
+    // Start waterside flowers partly dry (40%) and dry-land flowers full (100%)
+    world.tiles[12][11].flowerWater = 40;
+    world.tiles[12][14].flowerWater = 100;
+
+    for (let i = 0; i < 40; i++) {
+      stepMaintenance(world, 4);
+    }
+    // Waterside flowers self-hydrated upward; dry-land flowers dried out in summer sun
+    expect(world.tiles[12][11].flowerWater).toBeGreaterThan(70);
+    expect(world.tiles[12][14].flowerWater).toBeLessThan(95);
+
+    // Now switch to rainy weather -> dry-land flowers hydrate, outdoor trough refills, indoor trough still drains
+    world.tiles[12][14].flowerWater = 30;
+    world.tiles[14][14].surface = 'grass';
+    world.tiles[14][14].object = { type: 'water_trough', facing: 0, troughLevel: 50 };
+    world.tiles[14][15].surface = 'barn_floor';
+    world.tiles[14][15].object = { type: 'water_trough', facing: 0, troughLevel: 50 };
+
+    // Compare resting grass turf recovery in sunny vs rainy weather
+    const sunnyTurf = createInitialWorld(24);
+    sunnyTurf.clock.month = 7;
+    sunnyTurf.weather = 'sunny';
+    sunnyTurf.tiles[15][15].grazingHealth = 40;
+
+    world.weather = 'rainy';
+    world.tiles[15][15].grazingHealth = 40;
+
+    for (let i = 0; i < 40; i++) {
+      stepMaintenance(world, 4);
+      stepMaintenance(sunnyTurf, 4);
+    }
+
+    expect(world.tiles[12][14].flowerWater).toBeGreaterThan(70);
+    expect(world.tiles[14][14].object!.troughLevel!).toBeGreaterThan(55);
+    expect(world.tiles[14][15].object!.troughLevel!).toBeLessThan(50);
+    expect(world.tiles[15][15].grazingHealth!).toBeGreaterThan(sunnyTurf.tiles[15][15].grazingHealth!);
   });
 });

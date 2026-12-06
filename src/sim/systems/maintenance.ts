@@ -79,6 +79,31 @@ export function canTileGrowGrass(tile: {
   return objType !== 'flowers' && objType !== 'rock_boulder' && objType !== 'rock_outcrop';
 }
 
+/**
+ * Returns true if tile (x, y) shares a cardinal edge with a water tile (or a wood bridge spanning water).
+ * Used for natural soil irrigation of flowers and waterside turf recovery.
+ */
+export function isTileAdjacentToWater(world: WorldState, x: number, y: number): boolean {
+  const { size, tiles } = world;
+  if (y > 0) {
+    const s = tiles[y - 1][x].surface;
+    if (s === 'water' || s === 'wood_bridge') return true;
+  }
+  if (y + 1 < size) {
+    const s = tiles[y + 1][x].surface;
+    if (s === 'water' || s === 'wood_bridge') return true;
+  }
+  if (x > 0) {
+    const s = tiles[y][x - 1].surface;
+    if (s === 'water' || s === 'wood_bridge') return true;
+  }
+  if (x + 1 < size) {
+    const s = tiles[y][x + 1].surface;
+    if (s === 'water' || s === 'wood_bridge') return true;
+  }
+  return false;
+}
+
 // Reusable flat typed arrays for stepMaintenance (eliminates per-tick allocations & string keys)
 let maintScratchSize = 0;
 let maintScratchSeed = -1;
@@ -122,8 +147,11 @@ export function stepMaintenance(world: WorldState, stepFactor: number): void {
 
   const biomeDef = BIOME_DEFS[world.biome ?? 'meadow'] ?? BIOME_DEFS.meadow;
   const season = getSeasonInfo(world.clock.month).season;
+  const isRainy = world.weather === 'rainy';
   const growthMult =
     season === 'Spring' ? 1.15 : season === 'Summer' ? 1.0 : season === 'Autumn' ? 0.55 : 0.05;
+  const rainGrowthMult = isRainy ? 1.15 : 1.0;
+  const rainRecoveryMult = isRainy ? 1.45 : 1.0;
 
   horseTileCounts.fill(0);
   pastureIdxByTile.fill(-1);
@@ -177,14 +205,20 @@ export function stepMaintenance(world: WorldState, stepFactor: number): void {
           const tileVariance = grassPatchVariance[idx];
           tile.grassHeight = clamp100(
             (tile.grassHeight ?? 20) +
-              0.024 * growthMult * biomeDef.grassGrowthMult * tileVariance * stepFactor
+              0.024 * growthMult * rainGrowthMult * biomeDef.grassGrowthMult * tileVariance * stepFactor
           );
           // Resting pastures (no horses assigned) naturally regrow lush grazing turf!
           if (pi < 0 || !pastureIsActive[pi]) {
             if ((tile.grazingHealth ?? 100) < 100) {
+              const watersideMult = isTileAdjacentToWater(world, x, y) ? 1.25 : 1.0;
               tile.grazingHealth = clamp100(
                 (tile.grazingHealth ?? 100) +
-                  0.06 * growthMult * biomeDef.grazingRecoveryMult * stepFactor
+                  0.06 *
+                    growthMult *
+                    rainRecoveryMult *
+                    watersideMult *
+                    biomeDef.grazingRecoveryMult *
+                    stepFactor
               );
             }
           }
@@ -195,16 +229,25 @@ export function stepMaintenance(world: WorldState, stepFactor: number): void {
         const drinkingMult = pi >= 0 && pastureIsActive[pi] ? 1.8 : 0.6;
         // Cold snowfall chills/freezes standard troughs faster (Heated Auto-Waterers stay frost-free!)
         const snowChillMult = world.weather === 'snowy' ? 1.6 : 1.0;
+        const rainRefill = isRainy && tile.surface !== 'barn_floor' ? 0.12 : 0;
         tile.object.troughLevel = clamp100(
-          (tile.object.troughLevel ?? 100) - 0.055 * drinkingMult * snowChillMult * stepFactor
+          (tile.object.troughLevel ?? 100) +
+            (rainRefill - 0.055 * drinkingMult * snowChillMult) * stepFactor
         );
       } else if (tile.object?.type === 'tack_rack') {
         // Daily leather dust & routine tack use wears condition slowly when horses are stabled
         const useRate = world.horses.length > 0 ? 0.032 : 0.008;
         tile.object.tackCondition = clamp100((tile.object.tackCondition ?? 100) - useRate * stepFactor);
       } else if (tile.object?.type === 'flowers') {
-        const heatMult = season === 'Summer' ? 1.5 : season === 'Winter' ? 0.4 : 1.0;
-        tile.flowerWater = clamp100((tile.flowerWater ?? 100) - 0.045 * heatMult * stepFactor);
+        const nearWater = isTileAdjacentToWater(world, x, y);
+        if (isRainy || nearWater) {
+          // Rainfall and adjacent water tiles naturally keep flower beds hydrated
+          const hydrateRate = isRainy && nearWater ? 0.4 : isRainy ? 0.3 : 0.22;
+          tile.flowerWater = clamp100((tile.flowerWater ?? 100) + hydrateRate * stepFactor);
+        } else {
+          const heatMult = season === 'Summer' ? 1.5 : season === 'Winter' ? 0.4 : 1.0;
+          tile.flowerWater = clamp100((tile.flowerWater ?? 100) - 0.045 * heatMult * stepFactor);
+        }
       }
     }
   }

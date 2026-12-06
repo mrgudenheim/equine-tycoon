@@ -9,7 +9,7 @@ import {
 } from '../sim/config';
 import { getAllStallTiles, getPastureHorseCount, isStallOccupied } from '../sim/entities/horseSim';
 import { getStaffSkillProgress } from '../sim/entities/staffSim';
-import { groundskeeperHasTractor } from '../sim/systems/maintenance';
+import { groundskeeperHasTractor, isTileAdjacentToWater } from '../sim/systems/maintenance';
 import {
   cloneFeedPlan,
   getVetDietRecommendation,
@@ -1220,15 +1220,32 @@ export function InspectorWindow({
           {tile.object?.type === 'water_trough' && (
             <>
               <span className="kv-label">Water Level</span>
-              <span className="kv-value">{Math.round(tile.object.troughLevel ?? 100)}%</span>
+              <span className="kv-value">
+                {Math.round(tile.object.troughLevel ?? 100)}%
+                {world.weather === 'rainy' && tile.surface !== 'barn_floor' ? ' 🌧️' : ''}
+              </span>
             </>
           )}
-          {tile.object?.type === 'flowers' && (
-            <>
-              <span className="kv-label">Flower Hydration</span>
-              <span className="kv-value">{Math.round(tile.flowerWater ?? 100)}%</span>
-            </>
-          )}
+          {tile.object?.type === 'flowers' && (() => {
+            const nearWater = isTileAdjacentToWater(world, tile.x, tile.y);
+            const rainy = world.weather === 'rainy';
+            const tag =
+              nearWater && rainy
+                ? ' (Rain & Waterside)'
+                : rainy
+                  ? ' (Rain)'
+                  : nearWater
+                    ? ' (Waterside)'
+                    : '';
+            return (
+              <>
+                <span className="kv-label">Flower Hydration</span>
+                <span className="kv-value">
+                  {Math.round(tile.flowerWater ?? 100)}%{tag}
+                </span>
+              </>
+            );
+          })()}
           </div>
           {isWaterfall && (
             <div className="vet-tip-box" style={{ marginTop: 8 }}>

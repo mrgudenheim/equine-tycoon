@@ -9,16 +9,40 @@ import type {
   HorseStatBlock,
 } from '../types';
 
+const STANDALONE_HORSE_NAMES = [
+  // Warm & Spirited
+  'Amigo', 'Tango', 'Bandit', 'Cisco', 'Zorro', 'Rumba', 'Salsa', 'Fiesta',
+  'Rio', 'Chico', 'Vegas', 'Bravo', 'Samba', 'Mambo',
+  // Western & Trail Classics
+  'Ranger', 'Dakota', 'Cheyenne', 'Canyon', 'Sierra', 'Maverick', 'Outlaw', 'Trigger',
+  'Laredo', 'Wyatt', 'Sedona', 'Mesa', 'Colt', 'Buck', 'Cody', 'Custer', 'Tex',
+  // Calm & Graceful
+  'Haven', 'Solace', 'Harbor', 'Shiloh', 'Kestrel', 'Sienna', 'Savannah', 'Eden',
+  'Skye', 'Aspen', 'Lark', 'Vesper', 'Aria', 'Nova',
+  // Classic Barn Favorites
+  'Scout', 'Nutmeg', 'Pippin', 'Cinnamon', 'Pepper', 'Winnie', 'Tucker', 'Brandy',
+  'Daisy', 'Sundance', 'Rocco', 'Milo', 'Rusty', 'Barnaby', 'Mocha', 'Freckles',
+  'Truffle', 'Pebble', 'Nala', 'Bluebell', 'Otis',
+];
+
 const HORSE_NAME_PREFIXES = [
   'Willow', 'Copper', 'Meadow', 'Silver', 'Golden', 'Shadow', 'Clover', 'Amber',
   'Storm', 'Autumn', 'Velvet', 'Bramble', 'Maple', 'Cinder', 'Starlight', 'Juniper',
   'Saffron', 'River', 'Heather', 'Thistle', 'Cobalt', 'Apollo', 'Duchess', 'Biscuit',
+  'Cedar', 'Briar', 'Hazel', 'Alder', 'Sorrel', 'Ivy', 'Fern', 'Oak',
+  'Rowan', 'Sage', 'Laurel', 'Linden', 'Birch', 'Acorn', 'Dandelion', 'Gorse',
+  'Crimson', 'Ivory', 'Obsidian', 'Sapphire', 'Emerald', 'Frost', 'Solstice', 'Horizon',
+  'Dusk', 'Dawn', 'Zephyr', 'Tempest', 'Eclipse', 'Aurora', 'Onyx', 'Pearl',
+  'Highland', 'Sovereign', 'Noble', 'Baron', 'Celtic', 'Gaelic', 'Avalon', 'Pegasus',
+  'Athena', 'Orion', 'Valkyrie', 'Phoenix', 'Sable', 'Regal',
 ];
 
 const HORSE_NAME_SUFFIXES = [
   'Breeze', 'Runner', 'Crown', 'Echo', 'Spirit', 'Dancer', 'Blaze', 'Star',
   'Whisper', 'Stride', 'Charm', 'Brook', 'Crest', 'Song', 'Mist', 'Fury',
-  'Belle', 'Duke', 'Arrow', 'Grace', '', '', '', '',
+  'Belle', 'Duke', 'Arrow', 'Grace', 'Comet', 'Gale', 'Dream', 'Valor',
+  'Knight', 'Flame', 'Drift', 'Cloud', 'Pride', 'Sigh', 'Lark', 'Fable',
+  'Quest', 'Flash', 'Heart', 'Rhythm', 'Wing', 'Spark', 'Glory', 'Voyage',
 ];
 
 function clampStat(v: number): number {
@@ -154,9 +178,20 @@ export function generateRandomGenetics(
 }
 
 export function generateHorseName(rng: () => number = Math.random): string {
+  // ~32% chance for a classic standalone single-word barn name (Amigo, Tango, Ranger, Haven, etc.)
+  if (rng() < 0.32) {
+    return STANDALONE_HORSE_NAMES[Math.floor(rng() * STANDALONE_HORSE_NAMES.length)];
+  }
   const pre = HORSE_NAME_PREFIXES[Math.floor(rng() * HORSE_NAME_PREFIXES.length)];
-  const suf = HORSE_NAME_SUFFIXES[Math.floor(rng() * HORSE_NAME_SUFFIXES.length)];
-  return suf ? `${pre} ${suf}` : pre;
+  // ~10% chance of a standalone prefix (e.g., Willow, Juniper, Zephyr)
+  if (rng() < 0.1) {
+    return pre;
+  }
+  let suf = HORSE_NAME_SUFFIXES[Math.floor(rng() * HORSE_NAME_SUFFIXES.length)];
+  if (suf === pre) {
+    suf = HORSE_NAME_SUFFIXES[(HORSE_NAME_SUFFIXES.indexOf(suf) + 1) % HORSE_NAME_SUFFIXES.length];
+  }
+  return `${pre} ${suf}`;
 }
 
 export function computeHorseMarketValue(

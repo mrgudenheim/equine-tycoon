@@ -20,6 +20,12 @@ const RIVAL_HORSES = [
   ['Velvet Crown', 'Silverbrook Stud'],
   ['Thunder Bolt', 'Briarwood Downs'],
   ['Celtic Star', 'Cloverfield Club'],
+  ['Emerald Tempest', 'Thornfield Stables'],
+  ['Gilded Arrow', 'Windermere Manor'],
+  ['Midnight Lark', 'Ravenswood Stud'],
+  ['Copper Solstice', 'Pinecrest Club'],
+  ['Ivory Horizon', 'Foxglove Farm'],
+  ['Highland Flame', 'Greystone Estate'],
 ];
 
 export interface EligibleCourseOption {

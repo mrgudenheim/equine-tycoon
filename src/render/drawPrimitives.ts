@@ -625,7 +625,8 @@ export function drawGroundTile(
     ctx.fillRect(cx + 3, cy + 3, 3, 1.8);
     ctx.fillRect(cx - 1, cy - 4, 2.5, 1.8);
   } else if (surface === 'wood_bridge') {
-    // 🌉 3D Isometric Timber Bridge suspended over live water (with visible water margins, pilings, plank deck & back railing)
+    // 🌉 3D Isometric Timber Bridge suspended over live water with grounded shoreline ramps,
+    // visible water margins, pilings, plank deck & back railing
     const screenAxis = ((bridgeAxis + cameraRotation) & 1) as 0 | 1;
     const p00 = quad[0];
     const p10 = screenAxis === 0 ? quad[1] : quad[3];
@@ -639,9 +640,18 @@ export function drawGroundTile(
 
     const hasBackBridge = (bridgeSideMask & 1) !== 0;
     const hasFrontBridge = (bridgeSideMask & 2) !== 0;
+    const rampStart = (bridgeSideMask & 4) !== 0;
+    const rampEnd = (bridgeSideMask & 8) !== 0;
     const vStart = hasBackBridge ? 0 : 0.18;
     const vEnd = hasFrontBridge ? 1 : 0.82;
     const deckZ = 3.6;
+    const rampLen = 1 / 3;
+    const zAt = (u: number) => {
+      let f = 1;
+      if (rampStart && u < rampLen) f = Math.min(f, Math.max(0, u / rampLen));
+      if (rampEnd && u > 1 - rampLen) f = Math.min(f, Math.max(0, (1 - u) / rampLen));
+      return deckZ * f;
+    };
 
     // 1. Subtle animated water ripple highlights peeking out along the exposed water edges
     ctx.strokeStyle = 'rgba(225, 246, 255, 0.5)';
@@ -658,28 +668,43 @@ export function drawGroundTile(
     }
     ctx.stroke();
 
-    // 2. Soft drop shadow cast by the elevated bridge onto the water below
+    // 2. Soft drop shadow cast by the elevated bridge onto the water below (tucked inward at land ramps)
+    const shU0 = rampStart ? 0.14 : 0;
+    const shU1 = rampEnd ? 0.86 : 1;
     ctx.fillStyle = 'rgba(10, 32, 48, 0.34)';
     ctx.beginPath();
-    ctx.moveTo(bX(0, Math.min(1, vStart + 0.05)), bY(0, Math.min(1, vStart + 0.05), -1.2));
-    ctx.lineTo(bX(1, Math.min(1, vStart + 0.05)), bY(1, Math.min(1, vStart + 0.05), -1.2));
-    ctx.lineTo(bX(1, Math.min(1, vEnd + 0.09)), bY(1, Math.min(1, vEnd + 0.09), -1.2));
-    ctx.lineTo(bX(0, Math.min(1, vEnd + 0.09)), bY(0, Math.min(1, vEnd + 0.09), -1.2));
+    ctx.moveTo(bX(shU0, Math.min(1, vStart + 0.05)), bY(shU0, Math.min(1, vStart + 0.05), -1.2));
+    ctx.lineTo(bX(shU1, Math.min(1, vStart + 0.05)), bY(shU1, Math.min(1, vStart + 0.05), -1.2));
+    ctx.lineTo(bX(shU1, Math.min(1, vEnd + 0.09)), bY(shU1, Math.min(1, vEnd + 0.09), -1.2));
+    ctx.lineTo(bX(shU0, Math.min(1, vEnd + 0.09)), bY(shU0, Math.min(1, vEnd + 0.09), -1.2));
     ctx.closePath();
     ctx.fill();
 
-    // 3. Back wooden railing (drawn behind deck & Pass 2 horses/guests)
+    // 3. Back wooden railing (sloped smoothly onto shoreline banks, drawn behind deck & Pass 2 entities)
     if (!hasBackBridge) {
-      drawBridgeRailingStrip(ctx, p00, p10, p01, p11, 0.19, deckZ, isSnowy, true);
+      drawBridgeRailingStrip(
+        ctx,
+        p00,
+        p10,
+        p01,
+        p11,
+        0.19,
+        deckZ,
+        rampStart,
+        rampEnd,
+        isSnowy,
+        true
+      );
     }
 
-    // 4. Timber support pilings & water-line foam on the front water edge
+    // 4. Timber support pilings & water-line foam on the front water edge (shifted inside land ramps)
     if (!hasFrontBridge) {
+      const pilingUs = [rampStart ? 0.34 : 0.16, rampEnd ? 0.66 : 0.84];
       ctx.strokeStyle = '#432914';
       ctx.lineWidth = 2.4;
       ctx.beginPath();
-      for (const pu of [0.16, 0.84]) {
-        ctx.moveTo(bX(pu, 0.81), bY(pu, 0.81, deckZ - 0.5));
+      for (const pu of pilingUs) {
+        ctx.moveTo(bX(pu, 0.81), bY(pu, 0.81, zAt(pu) - 0.5));
         ctx.lineTo(bX(pu, 0.81), bY(pu, 0.81, -1.6));
       }
       ctx.stroke();
@@ -688,7 +713,7 @@ export function drawGroundTile(
       ctx.strokeStyle = 'rgba(232, 248, 255, 0.65)';
       ctx.lineWidth = 1;
       ctx.beginPath();
-      for (const pu of [0.16, 0.84]) {
+      for (const pu of pilingUs) {
         const px = bX(pu, 0.81);
         const py = bY(pu, 0.81, -1.4);
         ctx.moveTo(px - 2.6, py);
@@ -696,13 +721,18 @@ export function drawGroundTile(
       }
       ctx.stroke();
 
-      // 3D front timber fascia beam giving the bridge real slab thickness above the water
+      // 3D front timber fascia beam following the exact ramp contour down onto land
+      const knots = [0, rampLen, 1 - rampLen, 1];
       ctx.fillStyle = shadeHex('#623e20', slopeShade - 4);
       ctx.beginPath();
-      ctx.moveTo(bX(0, vEnd), bY(0, vEnd, deckZ));
-      ctx.lineTo(bX(1, vEnd), bY(1, vEnd, deckZ));
-      ctx.lineTo(bX(1, vEnd), bY(1, vEnd, 0.6));
-      ctx.lineTo(bX(0, vEnd), bY(0, vEnd, 0.6));
+      ctx.moveTo(bX(knots[0], vEnd), bY(knots[0], vEnd, zAt(knots[0])));
+      for (let i = 1; i < knots.length; i++) {
+        ctx.lineTo(bX(knots[i], vEnd), bY(knots[i], vEnd, zAt(knots[i])));
+      }
+      for (let i = knots.length - 1; i >= 0; i--) {
+        const u = knots[i];
+        ctx.lineTo(bX(u, vEnd), bY(u, vEnd, Math.max(0, zAt(u) - 3.0)));
+      }
       ctx.closePath();
       ctx.fill();
       ctx.strokeStyle = '#3f2612';
@@ -710,30 +740,44 @@ export function drawGroundTile(
       ctx.stroke();
     }
 
-    // 5. Raised timber plank deck
-    ctx.fillStyle = shadeHex('#b37f4c', slopeShade);
-    ctx.beginPath();
-    ctx.moveTo(bX(0, vStart), bY(0, vStart, deckZ));
-    ctx.lineTo(bX(1, vStart), bY(1, vStart, deckZ));
-    ctx.lineTo(bX(1, vEnd), bY(1, vEnd, deckZ));
-    ctx.lineTo(bX(0, vEnd), bY(0, vEnd, deckZ));
-    ctx.closePath();
-    ctx.fill();
-
-    // Subtle alternating plank tones so individual boards read clearly
-    ctx.fillStyle = 'rgba(72, 42, 16, 0.14)';
-    ctx.beginPath();
+    // 5. Raised timber plank deck (6 individual planks following ramp slopes smoothly onto the banks)
     const plankCount = 6;
-    for (let k = 0; k < plankCount; k += 2) {
+    const deckColorLight = shadeHex('#b5814e', slopeShade);
+    const deckColorAlt = shadeHex('#a37141', slopeShade);
+    for (let k = 0; k < plankCount; k++) {
       const u0 = k / plankCount;
       const u1 = (k + 1) / plankCount;
-      ctx.moveTo(bX(u0, vStart), bY(u0, vStart, deckZ));
-      ctx.lineTo(bX(u1, vStart), bY(u1, vStart, deckZ));
-      ctx.lineTo(bX(u1, vEnd), bY(u1, vEnd, deckZ));
-      ctx.lineTo(bX(u0, vEnd), bY(u0, vEnd, deckZ));
+      const z0 = zAt(u0);
+      const z1 = zAt(u1);
+      ctx.fillStyle = k % 2 === 0 ? deckColorLight : deckColorAlt;
+      ctx.beginPath();
+      ctx.moveTo(bX(u0, vStart), bY(u0, vStart, z0));
+      ctx.lineTo(bX(u1, vStart), bY(u1, vStart, z1));
+      ctx.lineTo(bX(u1, vEnd), bY(u1, vEnd, z1));
+      ctx.lineTo(bX(u0, vEnd), bY(u0, vEnd, z0));
       ctx.closePath();
+      ctx.fill();
     }
-    ctx.fill();
+
+    // Grounded timber abutment threshold sills where the bridge lands on dry ground
+    const drawAbutmentSill = (uOuter: number, uInner: number) => {
+      const sv0 = Math.max(0, vStart - 0.03);
+      const sv1 = Math.min(1, vEnd + 0.03);
+      const zIn = zAt(uInner);
+      ctx.fillStyle = '#5c3c20';
+      ctx.beginPath();
+      ctx.moveTo(bX(uOuter, sv0), bY(uOuter, sv0, 0));
+      ctx.lineTo(bX(uInner, sv0), bY(uInner, sv0, zIn));
+      ctx.lineTo(bX(uInner, sv1), bY(uInner, sv1, zIn));
+      ctx.lineTo(bX(uOuter, sv1), bY(uOuter, sv1, 0));
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#3b2410';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+    };
+    if (rampStart) drawAbutmentSill(-0.02, 0.05);
+    if (rampEnd) drawAbutmentSill(1.02, 0.95);
 
     // Crisp dark plank seams running perpendicular to bridge travel direction
     ctx.strokeStyle = '#58371b';
@@ -741,22 +785,30 @@ export function drawGroundTile(
     ctx.beginPath();
     for (let k = 1; k < plankCount; k++) {
       const u = k / plankCount;
-      ctx.moveTo(bX(u, vStart), bY(u, vStart, deckZ));
-      ctx.lineTo(bX(u, vEnd), bY(u, vEnd, deckZ));
+      const z = zAt(u);
+      ctx.moveTo(bX(u, vStart), bY(u, vStart, z));
+      ctx.lineTo(bX(u, vEnd), bY(u, vEnd, z));
     }
     ctx.stroke();
 
     // Longitudinal wooden curb stringers framing the exposed edges of the deck
+    const curbKnots = [0, rampLen, 1 - rampLen, 1];
     ctx.strokeStyle = '#754b27';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
     if (!hasBackBridge) {
-      ctx.moveTo(bX(0, vStart + 0.015), bY(0, vStart + 0.015, deckZ));
-      ctx.lineTo(bX(1, vStart + 0.015), bY(1, vStart + 0.015, deckZ));
+      const vc = vStart + 0.015;
+      ctx.moveTo(bX(curbKnots[0], vc), bY(curbKnots[0], vc, zAt(curbKnots[0])));
+      for (let i = 1; i < curbKnots.length; i++) {
+        ctx.lineTo(bX(curbKnots[i], vc), bY(curbKnots[i], vc, zAt(curbKnots[i])));
+      }
     }
     if (!hasFrontBridge) {
-      ctx.moveTo(bX(0, vEnd - 0.015), bY(0, vEnd - 0.015, deckZ));
-      ctx.lineTo(bX(1, vEnd - 0.015), bY(1, vEnd - 0.015, deckZ));
+      const vc = vEnd - 0.015;
+      ctx.moveTo(bX(curbKnots[0], vc), bY(curbKnots[0], vc, zAt(curbKnots[0])));
+      for (let i = 1; i < curbKnots.length; i++) {
+        ctx.lineTo(bX(curbKnots[i], vc), bY(curbKnots[i], vc, zAt(curbKnots[i])));
+      }
     }
     ctx.stroke();
 
@@ -766,12 +818,18 @@ export function drawGroundTile(
       ctx.lineWidth = 1.3;
       ctx.beginPath();
       if (!hasBackBridge) {
-        ctx.moveTo(bX(0.04, vStart + 0.03), bY(0.04, vStart + 0.03, deckZ + 0.3));
-        ctx.lineTo(bX(0.96, vStart + 0.03), bY(0.96, vStart + 0.03, deckZ + 0.3));
+        const vc = vStart + 0.03;
+        ctx.moveTo(bX(0.04, vc), bY(0.04, vc, zAt(0.04) + 0.3));
+        ctx.lineTo(bX(rampLen, vc), bY(rampLen, vc, zAt(rampLen) + 0.3));
+        ctx.lineTo(bX(1 - rampLen, vc), bY(1 - rampLen, vc, zAt(1 - rampLen) + 0.3));
+        ctx.lineTo(bX(0.96, vc), bY(0.96, vc, zAt(0.96) + 0.3));
       }
       if (!hasFrontBridge) {
-        ctx.moveTo(bX(0.04, vEnd - 0.03), bY(0.04, vEnd - 0.03, deckZ + 0.3));
-        ctx.lineTo(bX(0.96, vEnd - 0.03), bY(0.96, vEnd - 0.03, deckZ + 0.3));
+        const vc = vEnd - 0.03;
+        ctx.moveTo(bX(0.04, vc), bY(0.04, vc, zAt(0.04) + 0.3));
+        ctx.lineTo(bX(rampLen, vc), bY(rampLen, vc, zAt(rampLen) + 0.3));
+        ctx.lineTo(bX(1 - rampLen, vc), bY(1 - rampLen, vc, zAt(1 - rampLen) + 0.3));
+        ctx.lineTo(bX(0.96, vc), bY(0.96, vc, zAt(0.96) + 0.3));
       }
       ctx.stroke();
     }
@@ -795,7 +853,8 @@ export function drawGroundTile(
 }
 
 /**
- * Draw one timber railing side (posts + twin horizontal handrails) along a wood_bridge flank.
+ * Draw one timber railing side (posts + twin horizontal handrails) along a wood_bridge flank,
+ * sloping smoothly onto dry land banks when rampStart or rampEnd is active.
  */
 function drawBridgeRailingStrip(
   ctx: CanvasRenderingContext2D,
@@ -805,6 +864,8 @@ function drawBridgeRailingStrip(
   p11: ScreenPoint,
   v: number,
   deckZ: number,
+  rampStart: boolean,
+  rampEnd: boolean,
   isSnowy: boolean,
   isBack: boolean
 ): void {
@@ -813,18 +874,32 @@ function drawBridgeRailingStrip(
   const bY = (u: number, z: number) =>
     (1 - u) * (1 - v) * p00.sy + u * (1 - v) * p10.sy + (1 - u) * v * p01.sy + u * v * p11.sy - z;
 
-  const postTopZ = deckZ + 7.8;
-  const midRailZ = deckZ + 3.8;
-  const topRailZ = deckZ + 7.1;
+  const rampLen = 1 / 3;
+  const zAt = (u: number) => {
+    let f = 1;
+    if (rampStart && u < rampLen) f = Math.min(f, Math.max(0, u / rampLen));
+    if (rampEnd && u > 1 - rampLen) f = Math.min(f, Math.max(0, (1 - u) / rampLen));
+    return deckZ * f;
+  };
 
-  // Vertical support posts
+  const knots = [0, rampLen, 1 - rampLen, 1];
+  const traceRail = (zOffset: number) => {
+    ctx.moveTo(bX(knots[0]), bY(knots[0], zAt(knots[0]) + zOffset));
+    for (let i = 1; i < knots.length; i++) {
+      ctx.lineTo(bX(knots[i]), bY(knots[i], zAt(knots[i]) + zOffset));
+    }
+  };
+
+  // Vertical support posts (anchored right at shoreline ends when ramping onto land)
+  const postUs = [rampStart ? 0.04 : 0.12, 0.5, rampEnd ? 0.96 : 0.88];
   ctx.strokeStyle = isBack ? '#57361a' : '#653f20';
   ctx.lineWidth = 2.0;
   ctx.beginPath();
-  for (const pu of [0.12, 0.5, 0.88]) {
+  for (const pu of postUs) {
     const px = bX(pu);
-    ctx.moveTo(px, bY(pu, deckZ - 0.3));
-    ctx.lineTo(px, bY(pu, postTopZ));
+    const zBase = zAt(pu);
+    ctx.moveTo(px, bY(pu, zBase - 0.3));
+    ctx.lineTo(px, bY(pu, zBase + 7.8));
   }
   ctx.stroke();
 
@@ -832,28 +907,23 @@ function drawBridgeRailingStrip(
   ctx.strokeStyle = '#472b14';
   ctx.lineWidth = 2.3;
   ctx.beginPath();
-  ctx.moveTo(bX(0), bY(0, midRailZ));
-  ctx.lineTo(bX(1), bY(1, midRailZ));
-  ctx.moveTo(bX(0), bY(0, topRailZ));
-  ctx.lineTo(bX(1), bY(1, topRailZ));
+  traceRail(3.8);
+  traceRail(7.1);
   ctx.stroke();
 
   // Sunlit oak rail top highlight
   ctx.strokeStyle = isBack ? '#8f6034' : '#a87544';
   ctx.lineWidth = 1.3;
   ctx.beginPath();
-  ctx.moveTo(bX(0), bY(0, midRailZ + 0.4));
-  ctx.lineTo(bX(1), bY(1, midRailZ + 0.4));
-  ctx.moveTo(bX(0), bY(0, topRailZ + 0.4));
-  ctx.lineTo(bX(1), bY(1, topRailZ + 0.4));
+  traceRail(4.2);
+  traceRail(7.5);
   ctx.stroke();
 
   if (isSnowy) {
     ctx.strokeStyle = 'rgba(240, 248, 255, 0.78)';
     ctx.lineWidth = 1.1;
     ctx.beginPath();
-    ctx.moveTo(bX(0.02), bY(0.02, topRailZ + 0.9));
-    ctx.lineTo(bX(0.98), bY(0.98, topRailZ + 0.9));
+    traceRail(8.0);
     ctx.stroke();
   }
 }
@@ -876,7 +946,19 @@ export function drawWoodBridgeFrontRail(
   const p10 = screenAxis === 0 ? quad[1] : quad[3];
   const p01 = screenAxis === 0 ? quad[3] : quad[1];
   const p11 = quad[2];
-  drawBridgeRailingStrip(ctx, p00, p10, p01, p11, 0.81, 3.6, isSnowy, false);
+  drawBridgeRailingStrip(
+    ctx,
+    p00,
+    p10,
+    p01,
+    p11,
+    0.81,
+    3.6,
+    (bridgeSideMask & 4) !== 0,
+    (bridgeSideMask & 8) !== 0,
+    isSnowy,
+    false
+  );
 }
 
 /**

@@ -104,10 +104,11 @@ export interface RenderOptions {
 
 /**
  * Return the rotated quad side index (0..3) corresponding to the highest-elevation 3D cliff crest edge.
- * Uses true world elevation (never screen sy!) so waterfalls and rock strata stay locked to gravity
- * across all 4 camera rotations; tie-breaks toward the upstream water edge when present.
+ * Evaluates strictly in world space first (0=N, 1=E, 2=S, 3=W) and rotates the winner ONCE at the end
+ * so waterfalls and rock strata are 100% invariant across all 4 camera rotations — even on corner
+ * cliffs where two world edges tie in elevation.
  */
-function computeCliffTopSide(
+export function computeCliffTopSide(
   heights: number[][],
   wx: number,
   wy: number,
@@ -119,35 +120,25 @@ function computeCliffTopSide(
   const h1 = heights[wy][wx + 1];
   const h2 = heights[wy + 1][wx + 1];
   const h3 = heights[wy + 1][wx];
-  let z0: number;
-  let z1: number;
-  let z2: number;
-  let z3: number;
-  if (rotation === 0) {
-    z0 = h0; z1 = h1; z2 = h2; z3 = h3;
-  } else if (rotation === 1) {
-    z0 = h1; z1 = h2; z2 = h3; z3 = h0;
-  } else if (rotation === 2) {
-    z0 = h2; z1 = h3; z2 = h0; z3 = h1;
-  } else {
-    z0 = h3; z1 = h0; z2 = h1; z3 = h2;
-  }
-  const preferredTopFromIn = waterInDir >= 0 ? ((waterInDir - rotation + 4) & 3) : -1;
-  const preferredTopFromOut = waterOutDir >= 0 ? (((waterOutDir - rotation + 4) + 2) & 3) : -1;
-  const bonus = (side: number) =>
-    (preferredTopFromIn === side ? 0.25 : 0) + (preferredTopFromOut === side ? 0.25 : 0);
 
-  const s0 = z0 + z1 + bonus(0);
-  const s1 = z1 + z2 + bonus(1);
-  const s2 = z2 + z3 + bonus(2);
-  const s3 = z3 + z0 + bonus(3);
+  // Prefer cascading cleanly INTO the downstream water neighbor (opposite of waterOutDir),
+  // with secondary preference for the upstream water neighbor (waterInDir).
+  const crestFromOut = waterOutDir >= 0 ? ((waterOutDir + 2) & 3) : -1;
+  const bonus = (worldSide: number) =>
+    (crestFromOut === worldSide ? 0.35 : 0) + (waterInDir === worldSide ? 0.2 : 0);
 
-  let bestSide: 0 | 1 | 2 | 3 = 0;
+  const s0 = h0 + h1 + bonus(0); // World North
+  const s1 = h1 + h2 + bonus(1); // World East
+  const s2 = h2 + h3 + bonus(2); // World South
+  const s3 = h3 + h0 + bonus(3); // World West
+
+  let bestWorldSide = 0;
   let bestVal = s0;
-  if (s1 > bestVal) { bestVal = s1; bestSide = 1; }
-  if (s2 > bestVal) { bestVal = s2; bestSide = 2; }
-  if (s3 > bestVal) { bestSide = 3; }
-  return bestSide;
+  if (s1 > bestVal) { bestVal = s1; bestWorldSide = 1; }
+  if (s2 > bestVal) { bestVal = s2; bestWorldSide = 2; }
+  if (s3 > bestVal) { bestWorldSide = 3; }
+
+  return ((bestWorldSide - rotation + 4) & 3) as 0 | 1 | 2 | 3;
 }
 function computeSlopeShade(
   heights: number[][],
@@ -349,12 +340,24 @@ export function renderWorld(
     const screenAxis = (axis + rot) & 1;
     const backWorldDir = ((screenAxis === 0 ? 0 : 3) + rot) & 3;
     const frontWorldDir = ((screenAxis === 0 ? 2 : 1) + rot) & 3;
-    const isBridgeAtDir = (d: number) => {
+    const startWorldDir = ((screenAxis === 0 ? 3 : 0) + rot) & 3;
+    const endWorldDir = ((screenAxis === 0 ? 1 : 2) + rot) & 3;
+    const surfAtDir = (d: number) => {
       const nx = wx + (d === 1 ? 1 : d === 3 ? -1 : 0);
       const ny = wy + (d === 2 ? 1 : d === 0 ? -1 : 0);
-      return nx >= 0 && ny >= 0 && nx < size && ny < size && tiles[ny][nx].surface === 'wood_bridge';
+      return nx >= 0 && ny >= 0 && nx < size && ny < size ? tiles[ny][nx].surface : null;
     };
-    return (isBridgeAtDir(backWorldDir) ? 1 : 0) | (isBridgeAtDir(frontWorldDir) ? 2 : 0);
+    const backS = surfAtDir(backWorldDir);
+    const frontS = surfAtDir(frontWorldDir);
+    const startS = surfAtDir(startWorldDir);
+    const endS = surfAtDir(endWorldDir);
+    const isLand = (s: string | null) => s !== null && s !== 'water' && s !== 'wood_bridge';
+    return (
+      (backS === 'wood_bridge' ? 1 : 0) |
+      (frontS === 'wood_bridge' ? 2 : 0) |
+      (isLand(startS) ? 4 : 0) |
+      (isLand(endS) ? 8 : 0)
+    );
   };
 
   // PASS 1: Ground tiles + island skirts (back-to-front by rotated depth, frustum-culled, zero per-tile allocations)

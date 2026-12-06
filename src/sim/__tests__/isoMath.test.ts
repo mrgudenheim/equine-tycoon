@@ -10,6 +10,7 @@ import {
   unrotateVertex,
   vertexToIso,
 } from '../../render/isoMath';
+import { computeCliffTopSide } from '../../render/renderer';
 import type { Rotation } from '../types';
 import { applyEdgeTool, applyTileTool } from '../world/buildActions';
 import { createInitialWorld } from '../world/tileGrid';
@@ -86,5 +87,35 @@ describe('isometric math & picking', () => {
 
     const picked = pickExistingEdgeAtIso(mx, my, world, 0);
     expect(picked).toEqual({ orientation: 'h', x: 11, y: 11 });
+  });
+
+  it('keeps cliff & waterfall top crest direction strictly invariant across all 4 camera rotations (even on tied corner cliffs)', () => {
+    const rots: Rotation[] = [0, 1, 2, 3];
+    // Test straight cliffs, 3-high-1-low outer corner cliffs, and 1-high-3-low inner corner cliffs
+    const cases: { corners: [number, number, number, number]; inDir: number; outDir: number; expectedWorldTop?: number }[] = [
+      { corners: [4, 4, 0, 0], inDir: -1, outDir: -1, expectedWorldTop: 0 }, // Straight North crest
+      { corners: [4, 4, 4, 0], inDir: -1, outDir: -1 }, // Tied N (8) & E (8) dry corner cliff
+      { corners: [4, 0, 0, 0], inDir: -1, outDir: -1 }, // Tied N (4) & W (4) corner cliff
+      // Corner waterfall: tied N & E high edges, water enters from E (1) and exits S (2) -> crest stays N (0) at all 4 rotations!
+      { corners: [4, 4, 4, 0], inDir: 1, outDir: 2, expectedWorldTop: 0 },
+      // Same corner waterfall with water entering N (0) and exiting W (3) -> crest stays E (1) at all 4 rotations!
+      { corners: [4, 4, 4, 0], inDir: 0, outDir: 3, expectedWorldTop: 1 },
+    ];
+
+    for (const c of cases) {
+      const heights = [
+        [c.corners[0], c.corners[1]],
+        [c.corners[3], c.corners[2]],
+      ];
+      const worldTops = rots.map((rot) => {
+        const quadSide = computeCliffTopSide(heights, 0, 0, rot, c.inDir, c.outDir);
+        return (quadSide + rot) & 3;
+      });
+      // Every rotation must map back to the exact same physical world crest edge!
+      expect(new Set(worldTops).size).toBe(1);
+      if (c.expectedWorldTop !== undefined) {
+        expect(worldTops[0]).toBe(c.expectedWorldTop);
+      }
+    }
   });
 });

@@ -12,6 +12,7 @@ import { HorsePortrait } from './HorsePortrait';
 
 interface HorseMarketModalProps {
   world: WorldState;
+  initialTab?: 'market' | 'herd' | 'breeding';
   onBuyHorse: (listingId: string) => void;
   onVetExam: (listingId: string) => void;
   onRefreshMarket: () => void;
@@ -31,6 +32,7 @@ function formatTrait(trait: string): string {
 
 export function HorseMarketModal({
   world,
+  initialTab = 'market',
   onBuyHorse,
   onVetExam,
   onRefreshMarket,
@@ -40,7 +42,7 @@ export function HorseMarketModal({
   onOpenBoarding,
   onClose,
 }: HorseMarketModalProps) {
-  const [tab, setTab] = useState<'market' | 'herd' | 'breeding'>('market');
+  const [tab, setTab] = useState<'market' | 'herd' | 'breeding'>(initialTab);
   const [selectedDamId, setSelectedDamId] = useState<string>('');
   const [selectedSireKey, setSelectedSireKey] = useState<string>('');
 

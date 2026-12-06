@@ -186,6 +186,7 @@ export function App() {
     'none' | 'horses' | 'staff' | 'feed' | 'finance' | 'events' | 'scenarios'
   >('none');
   const [financeInitialTab, setFinanceInitialTab] = useState<'ledger' | 'pricing' | 'boarding'>('ledger');
+  const [horseModalInitialTab, setHorseModalInitialTab] = useState<'market' | 'herd' | 'breeding'>('market');
   const [lastEventRecord, setLastEventRecord] = useState<CompetitionRecord | null>(null);
   const [audioMutedState, setAudioMutedState] = useState(() => isAudioMuted());
   const [trackBuilderOpen, setTrackBuilderOpen] = useState(false);
@@ -1406,7 +1407,10 @@ export function App() {
             world.clock.speed = spd;
             bumpHud();
           }}
-          onOpenHorseMarket={() => setOpenModal('horses')}
+            onOpenHorseMarket={() => {
+              setHorseModalInitialTab('market');
+              setOpenModal('horses');
+            }}
           onOpenStaffModal={() => setOpenModal('staff')}
           onOpenFeedRoom={() => setOpenModal('feed')}
           onOpenFinanceModal={(tab = 'ledger') => {
@@ -1682,6 +1686,17 @@ export function App() {
               setShowOverview(true);
               bumpHud();
             }}
+            onShowOverview={() => {
+              setSelection(null);
+              setShowOverview(true);
+            }}
+            onOpenHerd={() => {
+              setHorseModalInitialTab('herd');
+              setOpenModal('horses');
+            }}
+            onOpenStaffRoster={() => {
+              setOpenModal('staff');
+            }}
             onClose={() => {
               setSelection(null);
               setShowOverview(false);
@@ -1768,7 +1783,10 @@ export function App() {
               setSelection(null);
               setShowOverview(true);
             }}
-            onOpenHorseMarket={() => setOpenModal('horses')}
+              onOpenHorseMarket={() => {
+              setHorseModalInitialTab('market');
+              setOpenModal('horses');
+            }}
             onOpenStaffModal={() => setOpenModal('staff')}
             onOpenFeedRoom={() => setOpenModal('feed')}
             onOpenFinanceModal={(tab = 'ledger') => {
@@ -1921,6 +1939,7 @@ export function App() {
       {openModal === 'horses' && (
         <HorseMarketModal
           world={world}
+          initialTab={horseModalInitialTab}
           onBuyHorse={(listingId) => {
             const res = buyMarketHorse(world, listingId);
             if (res.ok) {

@@ -69,6 +69,9 @@ interface InspectorWindowProps {
   onStartZonePaint: (staffId: string) => void;
   onClearStaffZone: (staffId: string) => void;
   onFireStaff: (staffId: string) => void;
+  onShowOverview: () => void;
+  onOpenHerd: () => void;
+  onOpenStaffRoster: () => void;
   onClose: () => void;
 }
 
@@ -542,6 +545,8 @@ function HorseInspector({
   onSetFeedPlan,
   onGiveTreat,
   onSell,
+  onOpenHerd,
+  onShowOverview,
 }: {
   world: WorldState;
   horse: Horse;
@@ -552,6 +557,8 @@ function HorseInspector({
   onSetFeedPlan: (plan: FeedPlan | null) => void;
   onGiveTreat: (treat: TreatType) => void;
   onSell: () => void;
+  onOpenHerd: () => void;
+  onShowOverview: () => void;
 }) {
   const breed = BREED_DEFS[horse.breed];
   const allStalls = getAllStallTiles(world);
@@ -564,6 +571,15 @@ function HorseInspector({
 
   return (
     <>
+      <div className="inspector-quick-nav">
+        <button className="rct-btn" onClick={onOpenHerd}>
+          ← 🐴 My Herd
+        </button>
+        <button className="rct-btn" onClick={onShowOverview}>
+          📋 Overview
+        </button>
+      </div>
+
       <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8 }}>
         <HorsePortrait horse={horse} width={68} height={48} />
         <div style={{ flex: 1 }}>
@@ -889,6 +905,7 @@ function StaffInspector({
   onStartZonePaint,
   onClearZone,
   onFire,
+  onOpenStaffRoster,
 }: {
   member: StaffMember;
   hasTractor: boolean;
@@ -896,6 +913,7 @@ function StaffInspector({
   onStartZonePaint: () => void;
   onClearZone: () => void;
   onFire: () => void;
+  onOpenStaffRoster: () => void;
 }) {
   const def = STAFF_ROLE_DEFS[member.role];
   const skillProg = getStaffSkillProgress(member);
@@ -909,6 +927,12 @@ function StaffInspector({
 
   return (
     <>
+      <div className="inspector-quick-nav">
+        <button className="rct-btn" onClick={onOpenStaffRoster}>
+          ← 👷 Staff Roster
+        </button>
+      </div>
+
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
         <span className="zone-swatch" style={{ background: member.zoneColor }} />
         <div>
@@ -1027,6 +1051,9 @@ export function InspectorWindow({
   onStartZonePaint,
   onClearStaffZone,
   onFireStaff,
+  onShowOverview,
+  onOpenHerd,
+  onOpenStaffRoster,
   onClose,
 }: InspectorWindowProps) {
   if (!selection && !showOverview) return null;
@@ -1051,6 +1078,8 @@ export function InspectorWindow({
           onSetFeedPlan={(plan) => onSetHorseFeedPlan(horse.id, plan)}
           onGiveTreat={(treat) => onGiveTreat(horse.id, treat)}
           onSell={() => onSellHorse(horse.id)}
+          onOpenHerd={onOpenHerd}
+          onShowOverview={onShowOverview}
         />
       );
     }
@@ -1067,6 +1096,7 @@ export function InspectorWindow({
           onStartZonePaint={() => onStartZonePaint(member.id)}
           onClearZone={() => onClearStaffZone(member.id)}
           onFire={() => onFireStaff(member.id)}
+          onOpenStaffRoster={onOpenStaffRoster}
         />
       );
     }
@@ -1473,13 +1503,27 @@ export function InspectorWindow({
     );
   }
 
+  const isShowingItem = title !== 'Estate Facilities Overview';
+
   return (
     <aside className={`rct-window inspector-dock ${isCompact ? 'inspector-dock-mobile' : ''}`}>
       <div className={`rct-titlebar ${headerClass}`}>
         <span>{title}</span>
-        <button className="rct-close-btn" onClick={onClose} aria-label="Close Inspector">
-          ✕
-        </button>
+        <div className="rct-titlebar-actions">
+          {isShowingItem && (
+            <button
+              className="rct-titlebar-back"
+              onClick={onShowOverview}
+              title="Back to Estate Facilities Overview"
+              aria-label="Back to Estate Facilities Overview"
+            >
+              ← Overview
+            </button>
+          )}
+          <button className="rct-close-btn" onClick={onClose} aria-label="Close Inspector">
+            ✕
+          </button>
+        </div>
       </div>
       <div className="inspector-body">{content}</div>
     </aside>

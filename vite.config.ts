@@ -37,6 +37,7 @@ export default defineConfig({
       input: {
         main: path.resolve(__dirname, 'index.html'),
         trailer: path.resolve(__dirname, 'trailer.html'),
+        manual: path.resolve(__dirname, 'manual.html'),
       },
     },
   },

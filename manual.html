@@ -1,0 +1,1027 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Equine Tycoon — Owner's Estate Brochure &amp; Player Manual</title>
+    <style>
+      :root {
+        --desk: #17281c;
+        --paper: #f6eedb;
+        --paper-alt: #ede1c4;
+        --ink: #241b12;
+        --ink-muted: #5a4b38;
+        --forest: #244f32;
+        --forest-deep: #183622;
+        --barn: #8c3024;
+        --gold: #c7a24b;
+        --gold-soft: #e7d4a3;
+        --slate: #3b5362;
+        --border: #3d2e1e;
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        padding: 20px 16px 48px;
+        background: radial-gradient(circle at top, #233e2b 0%, var(--desk) 70%);
+        color: var(--ink);
+        font-family: "Segoe UI", system-ui, -apple-system, sans-serif;
+        line-height: 1.48;
+      }
+
+      .toolbar {
+        max-width: 1180px;
+        margin: 0 auto 16px;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        flex-wrap: wrap;
+        gap: 10px;
+        background: rgba(246, 238, 219, 0.96);
+        border: 2px solid var(--border);
+        border-radius: 6px;
+        padding: 9px 14px;
+        box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      }
+
+      .toolbar-brand {
+        font-family: Georgia, "Times New Roman", serif;
+        font-weight: 800;
+        font-size: 16px;
+        color: var(--forest);
+        letter-spacing: 0.4px;
+      }
+
+      .toolbar-actions {
+        display: flex;
+        gap: 8px;
+        flex-wrap: wrap;
+      }
+
+      .btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 12px;
+        border-radius: 4px;
+        border: 2px solid var(--border);
+        font-size: 13px;
+        font-weight: 700;
+        text-decoration: none;
+        cursor: pointer;
+        background: linear-gradient(180deg, #faf3e1 0%, #dfd0ae 100%);
+        color: var(--ink);
+      }
+
+      .btn.primary {
+        background: linear-gradient(180deg, #347247 0%, #224d2f 100%);
+        color: #fff9ea;
+        border-color: #142f1c;
+      }
+
+      .btn.barn {
+        background: linear-gradient(180deg, #a63d2f 0%, #78271d 100%);
+        color: #fff9ea;
+        border-color: #4a150f;
+      }
+
+      .brochure {
+        max-width: 1180px;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 24px;
+      }
+
+      /* Brochure Fold Sheet */
+      .sheet {
+        background: var(--paper);
+        border: 3px solid var(--border);
+        border-radius: 6px;
+        box-shadow:
+          inset 0 0 0 6px var(--paper),
+          inset 0 0 0 8px var(--gold),
+          0 16px 40px rgba(0, 0, 0, 0.45);
+        overflow: hidden;
+        position: relative;
+      }
+
+      /* Cover Spread */
+      .cover-grid {
+        display: grid;
+        grid-template-columns: 1.45fr 1fr;
+        gap: 0;
+      }
+
+      .cover-hero {
+        padding: 28px 28px 26px;
+        background: linear-gradient(160deg, var(--forest) 0%, var(--forest-deep) 100%);
+        color: #fbf5e6;
+        border-right: 3px double var(--gold);
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 16px;
+      }
+
+      .crest-pill {
+        display: inline-block;
+        align-self: flex-start;
+        padding: 4px 12px;
+        border-radius: 999px;
+        background: rgba(199, 162, 75, 0.22);
+        border: 1.5px solid var(--gold);
+        color: #f9e3a2;
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 1.2px;
+        text-transform: uppercase;
+      }
+
+      .cover-title {
+        margin: 8px 0 6px;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 46px;
+        line-height: 1.04;
+        letter-spacing: 0.6px;
+        color: #fffaf0;
+        text-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+      }
+
+      .cover-tagline {
+        margin: 0;
+        font-size: 15px;
+        color: #d9ebd8;
+        max-width: 560px;
+      }
+
+      .hero-frame {
+        border: 3px solid var(--gold);
+        border-radius: 6px;
+        overflow: hidden;
+        box-shadow: 0 10px 24px rgba(0, 0, 0, 0.4);
+        background: #102015;
+      }
+
+      .hero-frame img {
+        display: block;
+        width: 100%;
+        height: auto;
+      }
+
+      .hero-caption {
+        padding: 6px 10px;
+        font-size: 11.5px;
+        color: #f3e4b8;
+        background: rgba(16, 32, 21, 0.92);
+        text-align: center;
+      }
+
+      .cover-quickstart {
+        padding: 26px 24px;
+        background: linear-gradient(180deg, #faf3e1 0%, var(--paper) 100%);
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        gap: 14px;
+      }
+
+      .ribbon-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 7px 12px;
+        margin: 0 0 12px;
+        background: var(--barn);
+        color: #fff8ea;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 16px;
+        font-weight: 700;
+        letter-spacing: 0.3px;
+        border-radius: 4px;
+        border-bottom: 2px solid #591b13;
+      }
+
+      .ribbon-head.forest {
+        background: var(--forest);
+        border-bottom-color: var(--forest-deep);
+      }
+
+      .ribbon-head.slate {
+        background: var(--slate);
+        border-bottom-color: #253640;
+      }
+
+      .step-list {
+        list-style: none;
+        padding: 0;
+        margin: 0;
+        display: flex;
+        flex-direction: column;
+        gap: 9px;
+      }
+
+      .step-list li {
+        display: flex;
+        gap: 10px;
+        align-items: flex-start;
+        font-size: 13px;
+      }
+
+      .step-num {
+        flex-shrink: 0;
+        width: 22px;
+        height: 22px;
+        border-radius: 50%;
+        background: var(--forest);
+        color: #fff;
+        font-weight: 800;
+        font-size: 12px;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        margin-top: 1px;
+      }
+
+      /* 3-Column Tri-Fold Spreads */
+      .spread-banner {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 10px 22px;
+        background: linear-gradient(90deg, var(--forest-deep), var(--forest));
+        color: #fff8e8;
+        border-bottom: 2.5px solid var(--gold);
+      }
+
+      .spread-banner.barn-banner {
+        background: linear-gradient(90deg, #692118, var(--barn));
+      }
+
+      .spread-banner.slate-banner {
+        background: linear-gradient(90deg, #273945, var(--slate));
+      }
+
+      .spread-banner h2 {
+        margin: 0;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 19px;
+        letter-spacing: 0.4px;
+      }
+
+      .spread-tag {
+        font-size: 11px;
+        font-weight: 700;
+        text-transform: uppercase;
+        letter-spacing: 1.1px;
+        color: #f6e0a2;
+      }
+
+      .trifold {
+        display: grid;
+        grid-template-columns: repeat(3, 1fr);
+      }
+
+      .panel {
+        padding: 18px 20px 20px;
+        border-right: 1.5px dashed #b9a682;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .panel:last-child {
+        border-right: none;
+      }
+
+      .panel h3 {
+        margin: 0 0 2px;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 16px;
+        color: var(--forest);
+        border-bottom: 1.5px solid var(--gold-soft);
+        padding-bottom: 4px;
+      }
+
+      .panel p {
+        margin: 0;
+        font-size: 12.8px;
+        color: var(--ink);
+      }
+
+      .panel ul {
+        margin: 0;
+        padding-left: 17px;
+        font-size: 12.5px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+
+      .tip-box {
+        background: #e6f0e4;
+        border-left: 4px solid var(--forest);
+        border-radius: 0 4px 4px 0;
+        padding: 8px 10px;
+        font-size: 12px;
+        color: #1c3d25;
+      }
+
+      .tip-box.warn {
+        background: #f8e5d5;
+        border-left-color: var(--barn);
+        color: #5e2219;
+      }
+
+      .tip-box.gold {
+        background: #f7ecd1;
+        border-left-color: #b58724;
+        color: #4f3a10;
+      }
+
+      table.mini-table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 11.8px;
+        background: rgba(255, 252, 244, 0.75);
+        border: 1px solid #c9b997;
+      }
+
+      table.mini-table th {
+        background: #e5d8b8;
+        color: #2c2215;
+        text-align: left;
+        padding: 4px 6px;
+        font-weight: 800;
+        border-bottom: 1.5px solid #b5a37e;
+      }
+
+      table.mini-table td {
+        padding: 4px 6px;
+        border-bottom: 1px solid #dfd3b8;
+        vertical-align: top;
+      }
+
+      table.mini-table tr:last-child td {
+        border-bottom: none;
+      }
+
+      .kbd {
+        display: inline-block;
+        padding: 1px 5px;
+        font-family: Consolas, "Courier New", monospace;
+        font-size: 11px;
+        font-weight: 700;
+        background: #fffaf0;
+        border: 1px solid #8a7859;
+        border-bottom-width: 2px;
+        border-radius: 3px;
+        color: #2b2116;
+      }
+
+      .pill-group {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 5px;
+      }
+
+      .pill {
+        font-size: 11px;
+        font-weight: 700;
+        padding: 2px 7px;
+        border-radius: 999px;
+        background: var(--paper-alt);
+        border: 1px solid #b8a580;
+        color: #362a1b;
+      }
+
+      .scenario-card {
+        background: #fbf6e8;
+        border: 1px solid #c7b693;
+        border-radius: 4px;
+        padding: 6px 8px;
+        font-size: 12px;
+      }
+
+      .scenario-card strong {
+        color: var(--forest);
+      }
+
+      .footer-note {
+        text-align: center;
+        color: #cddcc9;
+        font-size: 12px;
+        margin-top: 8px;
+      }
+
+      @media (max-width: 960px) {
+        .cover-grid,
+        .trifold {
+          grid-template-columns: 1fr;
+        }
+        .cover-hero {
+          border-right: none;
+          border-bottom: 3px double var(--gold);
+        }
+        .panel {
+          border-right: none;
+          border-bottom: 1.5px dashed #b9a682;
+        }
+        .panel:last-child {
+          border-bottom: none;
+        }
+      }
+
+      @media print {
+        body {
+          background: #fff;
+          padding: 0;
+        }
+        .toolbar,
+        .footer-note {
+          display: none !important;
+        }
+        .sheet {
+          box-shadow: none;
+          break-inside: avoid;
+          page-break-after: always;
+          margin-bottom: 16px;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="toolbar">
+      <div class="toolbar-brand">🐴 Equine Tycoon — Official Owner's Brochure &amp; Field Guide</div>
+      <div class="toolbar-actions">
+        <a class="btn primary" href="./index.html">▶ Play Equine Tycoon</a>
+        <a class="btn barn" href="./trailer.html">🎬 Watch Live Trailer</a>
+        <button class="btn" onclick="window.print()">🖨️ Print / Save PDF</button>
+      </div>
+    </div>
+
+    <main class="brochure">
+      <!-- COVER SPREAD -->
+      <section class="sheet cover-grid">
+        <div class="cover-hero">
+          <div>
+            <span class="crest-pill">Owner's Welcome Brochure · v1.0</span>
+            <h1 class="cover-title">EQUINE TYCOON</h1>
+            <p class="cover-tagline">
+              Sculpt rolling countryside, build custom barns and fenced pastures, breed champion
+              bloodlines, manage nutrition and groundskeeping, and host Derby Race Days in your
+              own isometric equestrian estate.
+            </p>
+          </div>
+          <div class="hero-frame">
+            <img src="./docs/screenshot.png" alt="Equine Tycoon thriving equestrian estate overview" />
+            <div class="hero-caption">
+              Grand Timber Barn · Fenced Pastures · Show Jumping &amp; Dressage Arenas · Woodland Bridle Trail · Cross-Country · Race Track
+            </div>
+          </div>
+        </div>
+
+        <div class="cover-quickstart">
+          <div>
+            <div class="ribbon-head">🌱 Your First 5 Minutes</div>
+            <ol class="step-list">
+              <li>
+                <span class="step-num">1</span>
+                <span>
+                  <strong>Choose a Mode:</strong> Click <strong>🎯 Goals</strong> in the top bar to
+                  pick a guided scenario (<em>Meadowbrook Riding School</em> is ideal first) or
+                  <strong>Freeform Sandbox</strong> ($100,000).
+                </span>
+              </li>
+              <li>
+                <span class="step-num">2</span>
+                <span>
+                  <strong>Build a Barn:</strong> Under <em>Barns &amp; Stables</em>, lay a patch of
+                  <strong>Floor</strong>, surround all outer edges with <strong>Walls</strong> +
+                  at least one <strong>Sliding Door</strong> (roof auto-builds!), press
+                  <span class="kbd">R</span> for Roof Cutaway, and place <strong>Stalls</strong> &amp;
+                  a <strong>Hay Bin</strong>.
+                </span>
+              </li>
+              <li>
+                <span class="step-num">3</span>
+                <span>
+                  <strong>Enclose a Pasture:</strong> Under <em>Pastures</em>, draw a closed fence
+                  loop (4+ tiles) with a <strong>Pasture Gate</strong> and place a
+                  <strong>Water Trough</strong> or <strong>Heated Auto-Waterer</strong> inside.
+                </span>
+              </li>
+              <li>
+                <span class="step-num">4</span>
+                <span>
+                  <strong>Buy Horses &amp; Hire Staff:</strong> Open <strong>🐴 Horses</strong> to
+                  vet-check and buy your first mounts, then hire a <strong>Caretaker</strong> and
+                  <strong>Groundskeeper</strong> in <strong>👷 Staff</strong>.
+                </span>
+              </li>
+              <li>
+                <span class="step-num">5</span>
+                <span>
+                  <strong>Build Courses &amp; Earn Income:</strong> Add a Dressage/Jumping Arena,
+                  Bridle Trail, Cross-Country Course, or Race Track—then hire a
+                  <strong>Trainer</strong>, accept <strong>Boarders</strong>, and host
+                  <strong>🏆 Events</strong>!
+                </span>
+              </li>
+            </ol>
+          </div>
+
+          <div class="tip-box gold">
+            <strong>💡 Golden Rule of Estate Design:</strong> Connect your entrance gravel lane to
+            barn doors, pasture gates, and arena gates with <strong>Gravel</strong> or
+            <strong>Cobblestone Paths</strong>—staff and visitors walk much faster along paved paths!
+          </div>
+        </div>
+      </section>
+
+      <!-- SPREAD 1: CONSTRUCTION, COURSES & GROUNDSKEEPING -->
+      <section class="sheet">
+        <div class="spread-banner">
+          <h2>I. Estate Architecture, Courses &amp; Groundskeeping</h2>
+          <span class="spread-tag">Inside Spread · Construction &amp; Upkeep</span>
+        </div>
+
+        <div class="trifold">
+          <!-- Panel 1 -->
+          <article class="panel">
+            <h3>🏠 Terrain, Barns &amp; Pastures</h3>
+            <p>
+              Every facility is constructed piece-by-piece on a rotatable 36×36 isometric tile grid
+              with automatic smooth terraced slopes.
+            </p>
+            <ul>
+              <li>
+                <strong>Barns:</strong> Connect <em>Barn Floor</em> tiles and enclose outer edges
+                with <em>Walls</em>, <em>Windows</em> (+comfort/prestige), and <em>Sliding Doors</em>.
+                Press <span class="kbd">R</span> to toggle <strong>Roof Cutaway</strong>.
+              </li>
+              <li>
+                <strong>Barn Interiors:</strong> Place <strong>Horse Stalls</strong> (housing),
+                <strong>Hay &amp; Feed Bins</strong> (+120 feed storage capacity each),
+                <strong>Tack Racks</strong> (+prestige), and <strong>Wash Bays</strong> (+comfort &amp;
+                prestige).
+              </li>
+              <li>
+                <strong>Pastures:</strong> Any closed 4+ tile grass/dirt loop bounded by fences,
+                gates, barn walls, or ponds becomes a pasture (capacity = 1 horse per 4 tiles).
+              </li>
+              <li>
+                <strong>Fence Tiers:</strong> <em>Wood</em> wears fastest, <em>White Estate</em>
+                lasts ~2× longer, and <em>Stone Walls</em> are nearly maintenance-free.
+              </li>
+              <li>
+                <strong>Guest Treats Sign:</strong> Place a <strong>🥕 Carrot Treat Stand</strong>
+                by a pasture and toggle <em>Allow Guest Treats</em> in the Pasture Inspector.
+              </li>
+            </ul>
+            <div class="tip-box">
+              <strong>Mistake?</strong> Press <span class="kbd">X</span> for <strong>Bulldoze</strong>
+              (works on full-height walls, fences, and objects) or <span class="kbd">Ctrl+Z</span> to
+              undo up to 40 steps.
+            </div>
+          </article>
+
+          <!-- Panel 2 -->
+          <article class="panel">
+            <h3>🏇 Arenas, Trails, XC &amp; Race Tracks</h3>
+            <p>
+              Build four distinct riding venues—each scored live on <strong>0.0–10.0</strong>
+              ratings—and toggle <strong>Live Test Rides</strong> in any venue's Inspector!
+            </p>
+            <ul>
+              <li>
+                <strong>Dressage &amp; Show Jumping Arenas:</strong> Lay 9+ flat <em>Sand</em> or
+                premium <em>Fiber-Sand</em> tiles enclosed by <em>Arena Rails</em> + an
+                <em>Arena Gate</em>. Add <strong>Dressage Letters</strong> for Dressage, or
+                <strong>Cross-Rail, Vertical, Oxer &amp; Water Jumps</strong> (2+ tiles apart for
+                clean strides) for a Show Jumping Ring.
+              </li>
+              <li>
+                <strong>Bridle Trails:</strong> Place a <strong>Trailhead Mounting Block</strong>,
+                paint 6+ connected <em>Bridle Trail</em> tiles, and span ponds with
+                <strong>Wood Bridges</strong>. Loop back to the trailhead for a Scenic Loop bonus!
+              </li>
+              <li>
+                <strong>Cross-Country Courses:</strong> Anchor an <strong>XC Start Box</strong> and
+                place <em>Logs, Brush, Water Splashes</em>, and <em>Drop Banks</em> across rolling
+                hills—numbered jumps and routes connect automatically.
+              </li>
+              <li>
+                <strong>Directional Race Track Builder:</strong> Choose <em>Dirt</em> or
+                <em>Turf</em>, place a <em>Start Gate</em>, and snap Straights, Wide/Sharp Curves,
+                and a Finish Arch into a closed oval. Place <strong>Spectator Grandstands</strong>
+                nearby to multiply ticket revenue!
+              </li>
+            </ul>
+          </article>
+
+          <!-- Panel 3 -->
+          <article class="panel">
+            <h3>🚜 Groundskeeping &amp; Maintenance</h3>
+            <p>
+              A real equestrian estate lives and breathes—fields grow tall, hooves churn footing,
+              and wooden rails weather over time.
+            </p>
+            <ul>
+              <li>
+                <strong>Mowing &amp; Grazing Rotation:</strong> Unmowed grass grows tall seasonally.
+                Grazing wears turf and builds manure; resting an empty pasture regrows lush grass.
+              </li>
+              <li>
+                <strong>Fence Breakage &amp; Quick Repair:</strong> Fences that hit <code>0%</code>
+                visibly snap and tank Pasture safety. Let Groundskeepers repair them or click
+                <strong>🔧 Quick Repair</strong> in the Barn/Pasture Inspector.
+              </li>
+              <li>
+                <strong>Water &amp; Footing:</strong> Standard Water Troughs run dry and flowers
+                wilt without care—upgrade to <strong>🚰 Heated Auto-Waterers</strong> ($210) for
+                never-dry water! Live rides rut arena &amp; track footing until dragged.
+              </li>
+              <li>
+                <strong>🚜 Maintenance Shed ($450):</strong> Build one anywhere to give your
+                Groundskeepers a <strong>3× speed boost</strong> and a ride-on utility tractor!
+              </li>
+            </ul>
+            <div class="tip-box warn">
+              <strong>🔧 Maintenance Heatmap (<span class="kbd">M</span>):</strong> Press
+              <span class="kbd">M</span> anytime to highlight overgrown grass, dirty stalls, worn or
+              broken fences, manure buildup, low troughs, and wilted flowers in amber and red.
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <!-- SPREAD 2: HORSES, GENETICS, NUTRITION & BREEDING -->
+      <section class="sheet">
+        <div class="spread-banner barn-banner">
+          <h2>II. Horses, Coat Genetics, Nutrition &amp; Breeding Barn</h2>
+          <span class="spread-tag">Center Spread · Equine Care &amp; Bloodlines</span>
+        </div>
+
+        <div class="trifold">
+          <!-- Panel 4 -->
+          <article class="panel">
+            <h3>🐴 Breeds &amp; Horse Market</h3>
+            <p>
+              Seven horses rotate weekly in <strong>🐴 Horses → Market Listings</strong>. Always run
+              a <strong>🩺 Pre-Purchase Vet Exam</strong> ($75 with a staff Vet, $150 external) to
+              reveal hidden health traits (<em>Robust, Average, Sensitive Hooves, Colic Prone</em>).
+            </p>
+            <table class="mini-table">
+              <thead>
+                <tr>
+                  <th>Breed</th>
+                  <th>Specialty</th>
+                  <th>Top Stats</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><strong>Thoroughbred</strong></td>
+                  <td>Racing &amp; XC</td>
+                  <td>SPD 88 · STA 78</td>
+                </tr>
+                <tr>
+                  <td><strong>Dutch Warmblood</strong></td>
+                  <td>Dressage &amp; Jumping</td>
+                  <td>AGI 86 · GRC 86</td>
+                </tr>
+                <tr>
+                  <td><strong>Quarter Horse</strong></td>
+                  <td>Trails, Sprints, Lessons</td>
+                  <td>TMP 85 · SPD 82</td>
+                </tr>
+                <tr>
+                  <td><strong>Arabian</strong></td>
+                  <td>Endurance &amp; Trails</td>
+                  <td>STA 92 · GRC 80</td>
+                </tr>
+                <tr>
+                  <td><strong>Friesian</strong></td>
+                  <td>Dressage &amp; Prestige</td>
+                  <td>GRC 92 · TMP 82</td>
+                </tr>
+                <tr>
+                  <td><strong>Connemara Pony</strong></td>
+                  <td>Beginner Lessons</td>
+                  <td>TMP 92 · AGI 80</td>
+                </tr>
+              </tbody>
+            </table>
+            <p>
+              <strong>Daily Routine:</strong> Horses assigned both a Stall and a Pasture
+              automatically turn out during sunlit hours and rest in their stall at night.
+            </p>
+          </article>
+
+          <!-- Panel 5 -->
+          <article class="panel">
+            <h3>🌾 Nutrition, Supplements &amp; Treats</h3>
+            <p>
+              Manage bulk stock in <strong>🌾 Feed</strong> and set default plans per Barn or per
+              individual horse. Summer/Autumn harvests discount hay by 15–20%; Winter spikes prices
+              +45%—stock up with Barn Hay Bins or enable <strong>Auto-Restock</strong>!
+            </p>
+            <ul>
+              <li>
+                <strong>Forage:</strong> <em>Grass Hay</em> ($6) is safe and calm; <em>Alfalfa</em>
+                ($11) boosts energy recovery, athletic stamina, and foal potential.
+              </li>
+              <li>
+                <strong>Grain Tradeoff:</strong> <em>Light</em> (+25% energy) and
+                <em>Performance</em> (+55% energy) power training—but over-graining idle horses
+                makes them <strong>Hot!</strong> (lower effective Temperament &amp; higher colic risk).
+              </li>
+            </ul>
+            <table class="mini-table">
+              <thead>
+                <tr>
+                  <th>Supplement (Max 2)</th>
+                  <th>Benefit</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>🦶 Biotin ($7/d)</td>
+                  <td>−35% hoof wear (Sensitive Hooves)</td>
+                </tr>
+                <tr>
+                  <td>🦴 Joint ($9/d)</td>
+                  <td>Protects joints &amp; speeds health recovery</td>
+                </tr>
+                <tr>
+                  <td>🧘 Calming ($8/d)</td>
+                  <td>+14 Temperament (steadies hot mounts)</td>
+                </tr>
+                <tr>
+                  <td>🦠 Probiotic ($8/d)</td>
+                  <td>−65% colic risk (Colic Prone)</td>
+                </tr>
+                <tr>
+                  <td>✨ Omega Shine ($6/d)</td>
+                  <td>−40% groom decay &amp; +8% resale value</td>
+                </tr>
+              </tbody>
+            </table>
+            <div class="tip-box">
+              <strong>🥕 Hand-Fed Treats:</strong> Feed Carrots, Apples, or Peppermints in the Horse
+              Inspector to raise Happiness &amp; <strong>Bond</strong> (respect cooldowns to avoid
+              stomach aches!).
+            </div>
+          </article>
+
+          <!-- Panel 6 -->
+          <article class="panel">
+            <h3>🧬 Breeding Barn &amp; Farrier Shoeing</h3>
+            <p>
+              Open <strong>🐴 Horses → Breeding Barn</strong> to pair any healthy owned adult
+              <strong>Mare</strong> with an owned <strong>Stallion</strong> (free) or a champion from
+              the <strong>Stud Directory</strong>.
+            </p>
+            <ul>
+              <li>
+                <strong>Mendelian Coat Genetics:</strong> Real allele inheritance
+                (<code>E/e · A/a · Cr/cr · G/g · To/to</code>, blaze &amp; socks) produces Bay,
+                Chestnut, Palomino, Buckskin, Cremello, Jet Black, Dapple Gray, and Pinto foals.
+              </li>
+              <li>
+                <strong>Gestation &amp; Alfalfa Bonus:</strong> Pregnancy lasts 10 days. Feed the
+                expecting mare <strong>🌿 Alfalfa Hay</strong> to grant her foal a permanent
+                <strong>+5 genetic stat potential bonus</strong>!
+              </li>
+              <li>
+                <strong>Aging &amp; Pedigrees:</strong> Miniature foals mature from
+                <em>Foal → Yearling → Adult</em> (3+ yrs) and record full Sire &amp; Dam pedigrees.
+              </li>
+            </ul>
+            <table class="mini-table">
+              <thead>
+                <tr>
+                  <th>Shoe Type</th>
+                  <th>Cost</th>
+                  <th>Best For</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Barefoot Trim</td>
+                  <td>$35</td>
+                  <td>Pasture horses (lowest cost)</td>
+                </tr>
+                <tr>
+                  <td>Steel All-Purpose</td>
+                  <td>$70</td>
+                  <td>−35% hoof wear everyday work</td>
+                </tr>
+                <tr>
+                  <td>Aluminum Racing</td>
+                  <td>$115</td>
+                  <td>+6 Racing competition score</td>
+                </tr>
+                <tr>
+                  <td>Studded Jump/XC</td>
+                  <td>$120</td>
+                  <td>+6 Jumping &amp; XC score</td>
+                </tr>
+              </tbody>
+            </table>
+          </article>
+        </div>
+      </section>
+
+      <!-- SPREAD 3: STAFF, GUESTS, ECONOMY, COMPETITIONS & CONTROLS -->
+      <section class="sheet">
+        <div class="spread-banner slate-banner">
+          <h2>III. Staff, Visitors, Economy, Competitions &amp; Quick Reference</h2>
+          <span class="spread-tag">Back Spread · Operations &amp; Strategy</span>
+        </div>
+
+        <div class="trifold">
+          <!-- Panel 7 -->
+          <article class="panel">
+            <h3>👷 Staff Roster &amp; Work Zones</h3>
+            <p>
+              Hire specialists in <strong>👷 Staff</strong>. Click <strong>Paint Zone</strong> on
+              any staffer to drag colored tiles (<span class="kbd">Alt+Drag</span> to erase) so
+              they focus strictly on assigned barns, pastures, or arenas.
+            </p>
+            <table class="mini-table">
+              <thead>
+                <tr>
+                  <th>Role</th>
+                  <th>Hire / Mo</th>
+                  <th>Responsibilities</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>🧹 Caretaker</td>
+                  <td>$300 / $480</td>
+                  <td>Mucks stalls, feeds, waters &amp; grooms</td>
+                </tr>
+                <tr>
+                  <td>🩺 Vet</td>
+                  <td>$650 / $860</td>
+                  <td>Cures colic, wellness checks, 50% off exams</td>
+                </tr>
+                <tr>
+                  <td>🔨 Farrier</td>
+                  <td>$480 / $640</td>
+                  <td>Trims hooves, cures soreness, fits shoes</td>
+                </tr>
+                <tr>
+                  <td>🚜 Groundskeeper</td>
+                  <td>$380 / $540</td>
+                  <td>Mows, repairs fences, harrows, drags footing*</td>
+                </tr>
+                <tr>
+                  <td>🎓 Trainer</td>
+                  <td>$550 / $720</td>
+                  <td>Teaches paid lessons &amp; schools horses</td>
+                </tr>
+              </tbody>
+            </table>
+            <p style="font-size: 11.5px; color: var(--ink-muted)">
+              *Toggle individual Groundskeeper duties (<em>Mow, Fences, Harrow &amp; Footing, Paths
+              &amp; Flowers</em>) in the Staff Roster or Staff Inspector.
+            </p>
+            <div class="tip-box">
+              <strong>🎓 Training Pays Twice:</strong> Trainers earn Lesson Fees from students
+              <em>and</em> raise your horses' stats toward their genetic potential—boosting both
+              competition scores and resale prices!
+            </div>
+          </article>
+
+          <!-- Panel 8 -->
+          <article class="panel">
+            <h3>💰 Visitors, Boarding &amp; Finances</h3>
+            <p>
+              Open <strong>🤝 Board</strong> (Finance) to inspect your itemized monthly Ledger,
+              borrow/repay Bank Loans ($5,000 increments up to $30,000 at 4%/mo), tune pricing
+              sliders, and read live <strong>Visitor Thoughts</strong>.
+            </p>
+            <ul>
+              <li>
+                <strong>4 Visitor Types:</strong> <em>Trail Riders, Lesson Students, Horse
+                Boarders</em>, and <em>Spectators</em> arrive based on open venues, Estate Rating,
+                and Weather (place <strong>Trash Bins</strong> &amp; <strong>Benches</strong> to
+                keep paths spotless and guests happy).
+              </li>
+              <li>
+                <strong>Dynamic Weather:</strong> <em>☀️ Sunny</em>, <em>⛅ Partly Cloudy</em>, and
+                <em>🌧️ Rainy</em> days shift turnout demand and wear outdoor dirt footing faster.
+              </li>
+            </ul>
+            <table class="mini-table">
+              <thead>
+                <tr>
+                  <th>Boarding Tier</th>
+                  <th>Monthly</th>
+                  <th>Client Expectations</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td>Basic Stall</td>
+                  <td>~$440</td>
+                  <td>Clean stall + Grass Hay (Happy ≥ 55%)</td>
+                </tr>
+                <tr>
+                  <td>Full Turnout</td>
+                  <td>~$660</td>
+                  <td>Stall + safe Pasture turnout (≥ 65%)</td>
+                </tr>
+                <tr>
+                  <td>Premium Sport</td>
+                  <td>~$980</td>
+                  <td>Turnout + Alfalfa + Trainer (≥ 72%)</td>
+                </tr>
+              </tbody>
+            </table>
+            <div class="tip-box warn">
+              <strong>🤝 Client-Owned Horses:</strong> Boarded horses earn upfront deposits and
+              monthly fees, but cannot be sold or bred—neglecting them risks contract cancellation!
+            </div>
+          </article>
+
+          <!-- Panel 9 -->
+          <article class="panel">
+            <h3>🏆 Events, Scenarios &amp; Controls</h3>
+            <p>
+              Open <strong>🏆 Events</strong> to host <em>Dressage Classics, Show Jumping Grand
+              Prix, Cross-Country Trials</em>, or <em>Derby Race Days</em> across 3 tiers:
+            </p>
+            <div class="pill-group">
+              <span class="pill">Local: $120 → $350 1st</span>
+              <span class="pill">Regional: $280 → $950 1st</span>
+              <span class="pill">Grand: $600 → $2,400 1st</span>
+            </div>
+            <p>
+              Top-3 estate finishers earn cash purses and permanent <strong>Ribbons</strong> (+10%
+              market value each!). Linked Grandstands multiply spectator revenue.
+            </p>
+
+            <div style="display: flex; flex-direction: column; gap: 5px">
+              <div class="scenario-card">
+                <strong>🌱 Meadowbrook Riding School ($25k):</strong> Arena, 3 horses, Trainer,
+                Rating 550 &amp; $1,000 service income.
+              </div>
+              <div class="scenario-card">
+                <strong>🚩 Emerald Eventing Estate ($32k):</strong> Dressage, Jumping &amp; XC
+                courses + win a Ribbon.
+              </div>
+              <div class="scenario-card">
+                <strong>🏁 Grand Derby Downs ($40k):</strong> Thrill 5.5+ Race Track w/ Grandstand,
+                breed a foal &amp; win 1st at a Derby!
+              </div>
+              <div class="scenario-card">
+                <strong>🎨 Freeform Sandbox ($100k):</strong> Open rolling hills, zero pressure.
+              </div>
+            </div>
+
+            <table class="mini-table">
+              <thead>
+                <tr>
+                  <th>Control</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr>
+                  <td><span class="kbd">Right-Drag</span> / <span class="kbd">WASD</span></td>
+                  <td>Pan camera · <span class="kbd">Wheel</span> Zoom</td>
+                </tr>
+                <tr>
+                  <td><span class="kbd">Q</span> / <span class="kbd">E</span></td>
+                  <td>Rotate estate 90° (4-way view)</td>
+                </tr>
+                <tr>
+                  <td><span class="kbd">R</span> · <span class="kbd">M</span></td>
+                  <td>Roof Cutaway · Maintenance Heatmap</td>
+                </tr>
+                <tr>
+                  <td><span class="kbd">X</span> · <span class="kbd">Ctrl+Z</span></td>
+                  <td>Bulldoze · Undo (40 steps)</td>
+                </tr>
+              </tbody>
+            </table>
+          </article>
+        </div>
+      </section>
+    </main>
+
+    <div class="footer-note">
+      Equine Tycoon v1.0 · Use <strong>Save / Load</strong> in the top bar to persist your estate in
+      browser storage · Print this brochure anytime for an offline desk reference.
+    </div>
+  </body>
+</html>

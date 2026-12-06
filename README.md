@@ -80,8 +80,9 @@ npm run build
 npm run preview
 ```
 
-### Live Gameplay Trailer
-While running `npm run dev` (or from a deployed build), open `/trailer.html` (e.g., `http://127.0.0.1:5173/trailer.html`) to watch a live 44.5-second engine-rendered gameplay trailer with synthesized audio, or click **Record Video** to export a local `.mp4`/`.webm` copy.
+### Live Gameplay Trailer &amp; Player Manual
+- **Owner's Brochure Manual**: Open `/manual.html` (e.g., `http://127.0.0.1:5173/manual.html`) for a printable, tri-fold brochure guide covering every mechanic, breed, feed plan, staff role, course type, and shortcut.
+- **Live Gameplay Trailer**: Open `/trailer.html` (e.g., `http://127.0.0.1:5173/trailer.html`) to watch a live 44.5-second engine-rendered gameplay trailer with synthesized audio, or click **Record Video** to export a local `.mp4`/`.webm` copy.
 
 ---
 
@@ -89,6 +90,7 @@ While running `npm run dev` (or from a deployed build), open `/trailer.html` (e.
 
 ```text
 ├── index.html                   # Main game entry point
+├── manual.html                  # Printable brochure-style player manual
 ├── trailer.html                 # Live engine-rendered gameplay trailer player
 ├── vite.config.ts               # Multi-page Vite config (base: './' for static hosting)
 └── src/

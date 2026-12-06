@@ -301,7 +301,7 @@ export const TOOL_DEFS: Record<BuildTool, ToolDefinition> = {
     cost: 120,
     target: 'tile',
     description:
-      'Saddles & bridles (+14 Barn Prestige, +20% Trainer schooling/lesson speed, +$8 lesson value & +2% competition score while clean — Caretakers oil & clean tack).',
+      'Saddles & bridles (+14 Barn Prestige, +20% Trainer schooling/lesson speed, +$8 lesson value & +2% competition score while clean — Stablehands oil & clean tack).',
     icon: '🪑',
     object: 'tack_rack',
   },
@@ -810,9 +810,9 @@ export interface StaffRoleDefinition {
 }
 
 export const STAFF_ROLE_DEFS: Record<StaffRole, StaffRoleDefinition> = {
-  caretaker: {
-    role: 'caretaker',
-    label: 'Caretaker',
+  stablehand: {
+    role: 'stablehand',
+    label: 'Stablehand',
     icon: '🧹',
     hireCost: 300,
     baseMonthlyWage: 480,

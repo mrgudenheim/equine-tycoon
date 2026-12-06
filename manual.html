@@ -411,6 +411,54 @@
         color: var(--forest);
       }
 
+      .gallery-grid {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 16px;
+        padding: 18px 20px 20px;
+      }
+
+      .gallery-card {
+        background: #fbf6e8;
+        border: 2px solid #b5a079;
+        border-radius: 6px;
+        overflow: hidden;
+        box-shadow: 0 4px 12px rgba(36, 27, 18, 0.14);
+        display: flex;
+        flex-direction: column;
+      }
+
+      .gallery-card img {
+        display: block;
+        width: 100%;
+        height: auto;
+        border-bottom: 2px solid var(--gold);
+      }
+
+      .gallery-body {
+        padding: 10px 12px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+
+      .gallery-title {
+        margin: 0;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 15px;
+        color: var(--forest);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .gallery-body p {
+        margin: 0;
+        font-size: 12.2px;
+        color: var(--ink);
+      }
+
       .footer-note {
         text-align: center;
         color: #cddcc9;
@@ -420,7 +468,8 @@
 
       @media (max-width: 960px) {
         .cover-grid,
-        .trifold {
+        .trifold,
+        .gallery-grid {
           grid-template-columns: 1fr;
         }
         .cover-hero {
@@ -442,7 +491,55 @@
           padding: 0;
         }
         .toolbar,
-        .footer-note {
+        .gallery-grid {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 16px;
+        padding: 18px 20px 20px;
+      }
+
+      .gallery-card {
+        background: #fbf6e8;
+        border: 2px solid #b5a079;
+        border-radius: 6px;
+        overflow: hidden;
+        box-shadow: 0 4px 12px rgba(36, 27, 18, 0.14);
+        display: flex;
+        flex-direction: column;
+      }
+
+      .gallery-card img {
+        display: block;
+        width: 100%;
+        height: auto;
+        border-bottom: 2px solid var(--gold);
+      }
+
+      .gallery-body {
+        padding: 10px 12px 12px;
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+      }
+
+      .gallery-title {
+        margin: 0;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 15px;
+        color: var(--forest);
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+      }
+
+      .gallery-body p {
+        margin: 0;
+        font-size: 12.2px;
+        color: var(--ink);
+      }
+
+      .footer-note {
           display: none !important;
         }
         .sheet {
@@ -519,7 +616,7 @@
                 <span class="step-num">4</span>
                 <span>
                   <strong>Buy Horses &amp; Hire Staff:</strong> Open <strong>🐴 Horses</strong> to
-                  vet-check and buy your first mounts, then hire a <strong>Caretaker</strong> and
+                  vet-check and buy your first mounts, then hire a <strong>Stablehand</strong> and
                   <strong>Groundskeeper</strong> in <strong>👷 Staff</strong>.
                 </span>
               </li>
@@ -556,9 +653,17 @@
             <h3>🏠 Terrain, Barns &amp; Pastures</h3>
             <p>
               Every facility is constructed piece-by-piece on a rotatable 36×36 isometric tile grid
-              with automatic smooth terraced slopes.
+              with randomized per-biome terrain up to <strong>12 elevation tiers</strong>. Toggle
+              <strong>Smooth</strong> or <strong>Sheer Cliff</strong> mode on Raise/Lower Terrain to
+              sculpt gentle pastures or dramatic rock cliffs.
             </p>
             <ul>
+              <li>
+                <strong>Cliffs, Waterfalls &amp; Streams:</strong> Steep rock cliffs are impassable
+                until flattened—or paint <strong>Water</strong> directly onto cliffs and slopes to
+                create custom <strong>Waterfalls &amp; Flowing Streams</strong> (curved bends,
+                T-splits/merges, and scenic bonuses for nearby Trails &amp; XC courses!).
+              </li>
               <li>
                 <strong>Barns:</strong> Connect <em>Barn Floor</em> tiles and enclose outer edges
                 with <em>Walls</em>, <em>Windows</em> (+comfort/prestige), and <em>Sliding Doors</em>.
@@ -568,7 +673,7 @@
                 <strong>Barn Interiors:</strong> Place <strong>Horse Stalls</strong> (housing),
                 <strong>Hay &amp; Feed Bins</strong> (+120 feed storage capacity each),
                 <strong>Tack Racks</strong> (+prestige, +20% training/lesson speed, +$8 lesson
-                value &amp; +2% comp. score when kept clean by Caretakers), and
+                value &amp; +2% comp. score when kept clean by Stablehands), and
                 <strong>Wash Bays</strong> (+comfort &amp; prestige).
               </li>
               <li>
@@ -614,8 +719,10 @@
               </li>
               <li>
                 <strong>Bridle Trails:</strong> Place a <strong>Trailhead Mounting Block</strong>,
-                paint 6+ connected <em>Bridle Trail</em> tiles, and span ponds with
-                <strong>Wood Bridges</strong>. Loop back to the trailhead for a Scenic Loop bonus!
+                paint 6+ connected <em>Bridle Trail</em> tiles, and span ponds or gentle streams
+                with auto-orienting <strong>3D Wood Bridges</strong> (grounded shoreline ramps;
+                sheer waterfalls cannot be bridged). Route near waterfalls and loop back to the
+                trailhead for top Scenic ratings!
               </li>
               <li>
                 <strong>Cross-Country Courses:</strong> Anchor an <strong>XC Start Box</strong> and
@@ -640,8 +747,9 @@
             </p>
             <ul>
               <li>
-                <strong>Mowing &amp; Grazing Rotation:</strong> Unmowed grass grows tall seasonally.
-                Grazing wears turf and builds manure; resting an empty pasture regrows lush grass.
+                <strong>Mowing &amp; Grazing Rotation:</strong> Unmowed grass grows in organic
+                clumps across open fields. Grazing wears turf and builds manure; resting an empty
+                pasture regrows lush grass (even faster beside water or during rain).
               </li>
               <li>
                 <strong>Fence Breakage &amp; Quick Repair:</strong> Fences that hit <code>0%</code>
@@ -649,9 +757,11 @@
                 <strong>🔧 Quick Repair</strong> in the Barn/Pasture Inspector.
               </li>
               <li>
-                <strong>Water &amp; Footing:</strong> Standard Water Troughs run dry and flowers
-                wilt without care—upgrade to <strong>🚰 Heated Auto-Waterers</strong> ($210) for
-                never-dry water! Live rides rut arena &amp; track footing until dragged.
+                <strong>Water, Hydration &amp; Footing:</strong> Standard Water Troughs run dry and
+                dry-land flowers wilt without care—plant <strong>Flower Beds</strong> next to water
+                for passive irrigation, let <strong>Rainy weather</strong> hydrate flowers &amp;
+                top up outdoor troughs, or upgrade to <strong>🚰 Heated Auto-Waterers</strong> ($210)
+                for frost-free water! Live rides rut arena &amp; track footing until dragged.
               </li>
               <li>
                 <strong>🚜 Maintenance Shed ($450 + $80/mo):</strong> Each shed equips up to
@@ -880,7 +990,7 @@
               </thead>
               <tbody>
                 <tr>
-                  <td>🧹 Caretaker</td>
+                  <td>🧹 Stablehand</td>
                   <td>$300 / $480</td>
                   <td>Mucks stalls, feeds, waters, grooms &amp; oils tack</td>
                 </tr>
@@ -943,9 +1053,9 @@
               </li>
               <li>
                 <strong>Dynamic Weather:</strong> <em>☀️ Sunny</em>, <em>⛅ Partly Cloudy</em>,
-                <em>🌧️ Rainy</em>, and Winter <em>❄️ Snowy</em> days shift turnout demand, wear
-                outdoor dirt footing in rain, and chill standard troughs in snow (use Heated
-                Auto-Waterers &amp; Run-In Shelters!).
+                <em>🌧️ Rainy</em> (hydrates flowers, refills outdoor troughs &amp; refreshes resting
+                pastures, while dampening outdoor guest mood), and Winter <em>❄️ Snowy</em> days
+                (chills standard troughs—use Heated Auto-Waterers &amp; Run-In Shelters!).
               </li>
             </ul>
             <table class="mini-table">
@@ -1047,9 +1157,83 @@
                   <td><span class="kbd">X</span> · <span class="kbd">Ctrl+Z</span></td>
                   <td>Bulldoze · Undo (40 steps)</td>
                 </tr>
+                <tr>
+                  <td><span class="kbd">1×–8×</span> · Touch</td>
+                  <td>Top-bar speed · Pinch-zoom &amp; drag-pan on mobile</td>
+                </tr>
               </tbody>
             </table>
           </article>
+        </div>
+      </section>
+
+      <!-- SPREAD 4: SCENIC TERRAIN & BIOME ESTATE GALLERY -->
+      <section class="sheet">
+        <div class="spread-banner">
+          <h2>IV. Scenic Terrain, Waterfalls &amp; Biome Estate Gallery</h2>
+          <span class="spread-tag">Visual Showcase · Cliffs, Streams &amp; Bridges</span>
+        </div>
+
+        <div class="gallery-grid">
+          <figure class="gallery-card" style="margin: 0">
+            <img src="./docs/gallery-alpine.png" alt="Alpine Highlands estate with sheer granite cliffs, waterfall, stream T-split, and arched bridges" />
+            <figcaption class="gallery-body">
+              <h3 class="gallery-title">
+                <span>🏔️ Alpine Highlands Sanctuary</span>
+                <span class="pill">Granite Cliffs &amp; T-Split Stream</span>
+              </h3>
+              <p>
+                Sculpt towering sheer granite cliffs up to 12 elevation levels, paint a two-tier
+                mountain waterfall into a branching alpine creek, and link your stone pasture and
+                timber barn with grounded arched wood bridges.
+              </p>
+            </figcaption>
+          </figure>
+
+          <figure class="gallery-card" style="margin: 0">
+            <img src="./docs/gallery-desert.png" alt="Red Rock Ranch canyon estate with sandstone cliffs, oasis waterfall, barn, and show jumping arena" />
+            <figcaption class="gallery-body">
+              <h3 class="gallery-title">
+                <span>🏜️ Red Rock Canyon Ranch</span>
+                <span class="pill">Sandstone Mesas &amp; Oasis Arena</span>
+              </h3>
+              <p>
+                Carve terracotta canyon walls feeding a turquoise oasis pond and winding creek,
+                keep mounts hydrated with Heated Auto-Waterers in hot desert sun, and place a
+                Fiber-Sand Show Jumping Arena right beside the ranch barn.
+              </p>
+            </figcaption>
+          </figure>
+
+          <figure class="gallery-card" style="margin: 0">
+            <img src="./docs/gallery-autumn.png" alt="Autumn Maple Hollow estate with maple trees, winding stream, bridle trail bridges, and grazing horses" />
+            <figcaption class="gallery-body">
+              <h3 class="gallery-title">
+                <span>🍂 Autumn Maple Hollow Trail</span>
+                <span class="pill">Bridle Loop &amp; Waterside Flowers</span>
+              </h3>
+              <p>
+                Weave a scenic Woodland Bridle Trail across curved stream bends using paired 3D
+                timber bridges, line the banks with self-irrigating waterside flower beds, and equip
+                Groundskeepers from a Maintenance Shed beside your white-fenced pasture.
+              </p>
+            </figcaption>
+          </figure>
+
+          <figure class="gallery-card" style="margin: 0">
+            <img src="./docs/gallery-coastal.png" alt="Coastal Cliffs eventing estate with chalk bluffs, cove waterfall, long bridge, and cross-country jumps" />
+            <figcaption class="gallery-body">
+              <h3 class="gallery-title">
+                <span>🌊 Coastal Cliffs Eventing Estate</span>
+                <span class="pill">Chalk Bluffs &amp; Cove Crossing</span>
+              </h3>
+              <p>
+                Span an entire turquoise cove with a multi-tile timber bridge joining smoothly onto
+                both grassy banks, build stone walls impervious to salty sea air, and run an active
+                Cross-Country course right past a cliffside waterfall for maximum Scenic score.
+              </p>
+            </figcaption>
+          </figure>
         </div>
       </section>
     </main>

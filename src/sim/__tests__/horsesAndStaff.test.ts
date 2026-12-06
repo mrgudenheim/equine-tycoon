@@ -170,7 +170,7 @@ describe('Phase 2: Horse genetics, market, pathfinding & staff AI', () => {
     expect(world.cash).toBe(cashBeforeSell + val);
   });
 
-  it('runs Caretaker, Vet, and Farrier AI loops to muck stalls, cure colic, and re-shoe hooves', () => {
+  it('runs Stablehand, Vet, and Farrier AI loops to muck stalls, cure colic, and re-shoe hooves', () => {
     const world = createInitialWorld(24, 'meadow', 4219);
     buildBarnAndPasture(world);
     // Keep pasture hydrated so thirst never dips below 22 to re-trigger random colic late in the soak
@@ -178,16 +178,16 @@ describe('Phase 2: Horse genetics, market, pathfinding & staff AI', () => {
     refreshHorseMarket(world);
     expect(buyMarketHorse(world, world.market[0].id).ok).toBe(true);
 
-    expect(hireStaff(world, 'caretaker', 4).ok).toBe(true);
+    expect(hireStaff(world, 'stablehand', 4).ok).toBe(true);
     expect(hireStaff(world, 'vet', 4).ok).toBe(true);
     expect(hireStaff(world, 'farrier', 4).ok).toBe(true);
 
-    // Paint a zone tile on caretaker and verify serialization preserves it
-    const caretakerId = world.staff[0].id;
-    expect(paintStaffZoneTile(world, caretakerId, 12, 10, 'add')).toBe(true);
-    expect(paintStaffZoneTile(world, caretakerId, 16, 12, 'add')).toBe(true);
-    expect(paintStaffZoneTile(world, caretakerId, 16, 13, 'add')).toBe(true);
-    // Clear zone so caretaker can reach horse anywhere in pasture during soak test
+    // Paint a zone tile on stablehand and verify serialization preserves it
+    const stablehandId = world.staff[0].id;
+    expect(paintStaffZoneTile(world, stablehandId, 12, 10, 'add')).toBe(true);
+    expect(paintStaffZoneTile(world, stablehandId, 16, 12, 'add')).toBe(true);
+    expect(paintStaffZoneTile(world, stablehandId, 16, 13, 'add')).toBe(true);
+    // Clear zone so stablehand can reach horse anywhere in pasture during soak test
     world.staff[0].workZone = [];
 
     // Dirty the stall & trigger horse care needs
@@ -201,7 +201,7 @@ describe('Phase 2: Horse genetics, market, pathfinding & staff AI', () => {
     horse.condition = 'mild_colic';
     setHorseDesiredShoe(world, horse.id, 'aluminum_racing');
 
-    // Step simulation at 4x speed until Caretaker, Vet, and Farrier finish their initial jobs (max 180 ticks)
+    // Step simulation at 4x speed until Stablehand, Vet, and Farrier finish their initial jobs (max 180 ticks)
     world.clock.speed = 4;
     for (let i = 0; i < 180; i++) {
       stepSimulation(world);
@@ -218,7 +218,7 @@ describe('Phase 2: Horse genetics, market, pathfinding & staff AI', () => {
       if (allDone) break;
     }
 
-    // Stall should have been mucked by Caretaker, colic cured by Vet, hooves shod with aluminum racing plates by Farrier
+    // Stall should have been mucked by Stablehand, colic cured by Vet, hooves shod with aluminum racing plates by Farrier
     expect(world.staff[0].tasksCompleted).toBeGreaterThanOrEqual(1);
     expect(world.staff[0].activityLog.some((l) => l.includes('Mucked stall'))).toBe(true);
     expect(stallObj.cleanliness).toBeGreaterThan(50);
@@ -236,23 +236,23 @@ describe('Phase 2: Horse genetics, market, pathfinding & staff AI', () => {
     expect(restored.horses[0].shoeType).toBe('aluminum_racing');
   });
 
-  it('Caretaker leads horse on a lead rope from stall to pasture without teleporting', () => {
+  it('Stablehand leads horse on a lead rope from stall to pasture without teleporting', () => {
     const world = createInitialWorld(24);
     buildBarnAndPasture(world);
     refreshHorseMarket(world);
     expect(buyMarketHorse(world, world.market[0].id).ok).toBe(true);
-    expect(hireStaff(world, 'caretaker', 3).ok).toBe(true);
+    expect(hireStaff(world, 'stablehand', 3).ok).toBe(true);
 
     const horse = world.horses[0];
-    const caretaker = world.staff[0];
+    const stablehand = world.staff[0];
     const stall = horse.assignedStall!;
     const pasture = world.pastures.find((p) => p.id === horse.assignedPastureId)!;
 
-    // Place horse in its stall during sunlit turnout hours, caretaker nearby outside barn door
+    // Place horse in its stall during sunlit turnout hours, stablehand nearby outside barn door
     horse.x = stall.x + 0.5;
     horse.y = stall.y + 0.5;
-    caretaker.x = 12.5;
-    caretaker.y = 12.5;
+    stablehand.x = 12.5;
+    stablehand.y = 12.5;
     world.clock.tickInDay = 60;
     world.clock.speed = 1;
 
@@ -266,7 +266,7 @@ describe('Phase 2: Horse genetics, market, pathfinding & staff AI', () => {
     let arrivedInPasture = false;
     for (let t = 0; t < 240; t++) {
       stepSimulation(world);
-      if (horse.leadByStaffId === caretaker.id) {
+      if (horse.leadByStaffId === stablehand.id) {
         observedLeadRope = true;
       }
       const inPasture = pasture.tiles.some(
@@ -280,12 +280,12 @@ describe('Phase 2: Horse genetics, market, pathfinding & staff AI', () => {
 
     expect(observedLeadRope).toBe(true);
     expect(arrivedInPasture).toBe(true);
-    expect(caretaker.activityLog.some((l) => l.includes('Led'))).toBe(true);
+    expect(stablehand.activityLog.some((l) => l.includes('Led'))).toBe(true);
   });
 
   it('levels staff skill up on the job with a modest 10% loyalty raise and caps at 5 stars', () => {
     const world = createInitialWorld(24);
-    expect(hireStaff(world, 'caretaker', 1).ok).toBe(true);
+    expect(hireStaff(world, 'stablehand', 1).ok).toBe(true);
     const worker = world.staff[0];
     const startWage = worker.monthlyWage;
     expect(worker.skill).toBe(1);
@@ -315,7 +315,7 @@ describe('Phase 2: Horse genetics, market, pathfinding & staff AI', () => {
     expect(worker.skill).toBe(5);
   });
 
-  it('grants clean Tack Rack bonuses (+2% comp score, faster training) and Caretakers clean dirty tack', () => {
+  it('grants clean Tack Rack bonuses (+2% comp score, faster training) and Stablehands clean dirty tack', () => {
     const world = createInitialWorld(24);
     buildBarnAndPasture(world);
     // Place Tack & Saddle Rack inside barn (13, 11)
@@ -343,12 +343,12 @@ describe('Phase 2: Horse genetics, market, pathfinding & staff AI', () => {
     expect(hasCleanEstateTack(world)).toBe(false);
     expect(world.barns[0].ratings.prestige).toBeLessThan(cleanPrestige);
 
-    // Hire a Caretaker nearby and let them automatically clean & oil the dirty tack back to 100%
-    expect(hireStaff(world, 'caretaker', 3).ok).toBe(true);
-    const caretaker = world.staff[0];
-    caretaker.x = 12.5;
-    caretaker.y = 11.5;
-    // Keep horse happily turned out in pasture during daytime so Caretaker goes straight to clean_tack
+    // Hire a Stablehand nearby and let them automatically clean & oil the dirty tack back to 100%
+    expect(hireStaff(world, 'stablehand', 3).ok).toBe(true);
+    const stablehand = world.staff[0];
+    stablehand.x = 12.5;
+    stablehand.y = 11.5;
+    // Keep horse happily turned out in pasture during daytime so Stablehand goes straight to clean_tack
     const pasture = world.pastures[0];
     horse.x = pasture.tiles[0].x + 0.5;
     horse.y = pasture.tiles[0].y + 0.5;
@@ -364,7 +364,7 @@ describe('Phase 2: Horse genetics, market, pathfinding & staff AI', () => {
     }
 
     expect(world.tiles[11][13].object?.tackCondition).toBeGreaterThanOrEqual(95);
-    expect(caretaker.activityLog.some((l) => l.includes('Cleaned & oiled tack'))).toBe(true);
+    expect(stablehand.activityLog.some((l) => l.includes('Cleaned & oiled tack'))).toBe(true);
     expect(hasCleanTackForHorse(world, horse)).toBe(true);
   });
 
@@ -413,16 +413,16 @@ describe('Phase 2: Horse genetics, market, pathfinding & staff AI', () => {
     world.tiles[8][8].object!.cleanliness = 10;
     world.tiles[10][12].object!.cleanliness = 40;
 
-    expect(hireStaff(world, 'caretaker', 3).ok).toBe(true);
-    const caretaker = world.staff[0];
-    caretaker.x = 12.5;
-    caretaker.y = 11.5;
+    expect(hireStaff(world, 'stablehand', 3).ok).toBe(true);
+    const stablehand = world.staff[0];
+    stablehand.x = 12.5;
+    stablehand.y = 11.5;
     world.clock.speed = 1;
 
-    // On the very first tick, Caretaker tries (8,8), marks it unreachable, and immediately claims reachable (12,10)!
+    // On the very first tick, Stablehand tries (8,8), marks it unreachable, and immediately claims reachable (12,10)!
     stepSimulation(world);
-    expect(caretaker.currentTask?.kind).toBe('muck_stall');
-    expect(caretaker.currentTask?.targetTile).toEqual({ x: 12, y: 10 });
+    expect(stablehand.currentTask?.kind).toBe('muck_stall');
+    expect(stablehand.currentTask?.targetTile).toEqual({ x: 12, y: 10 });
 
     for (let t = 0; t < 40; t++) {
       stepSimulation(world);

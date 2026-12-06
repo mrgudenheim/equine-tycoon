@@ -410,7 +410,7 @@ function BarnInspector({
           >
             {(barn.tackCondition ?? 100) >= 50
               ? '✓ Clean tack: +20% training speed · +$8 lesson value · +2% comp. score'
-              : '⚠ Dirty tack (<50%): bonuses paused until a Caretaker cleans & oils it'}
+              : '⚠ Dirty tack (<50%): bonuses paused until a Stablehand cleans & oils it'}
           </div>
         </>
       )}
@@ -1451,7 +1451,7 @@ export function InspectorWindow({
         </div>
         {world.staff.length === 0 ? (
           <div style={{ color: '#6b5e4d', fontSize: 11 }}>
-            Click <strong>👷 Staff</strong> in the top bar to hire Caretakers, Vets &amp; Farriers.
+            Click <strong>👷 Staff</strong> in the top bar to hire Stablehands, Vets &amp; Farriers.
           </div>
         ) : (
           world.staff.map((s) => (

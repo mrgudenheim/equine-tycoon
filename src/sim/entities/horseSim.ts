@@ -395,7 +395,7 @@ export function stepHorses(world: WorldState, stepFactor: number): void {
       (stall === null || (isTurnoutHours && horse.needs.energy > 28 && !needsStallRest));
 
     if (horse.leadByStaffId) {
-      // Escorted by a Caretaker or Trainer — staffSim smoothly drives movement along the lead rope
+      // Escorted by a Stablehand or Trainer — staffSim smoothly drives movement along the lead rope
       horse.transitPath = undefined;
       horse.transitWaitTicks = 0;
     } else if (
@@ -471,10 +471,10 @@ export function stepHorses(world: WorldState, stepFactor: number): void {
             horse.transitWaitTicks = 0;
           }
         } else {
-          // Wait briefly for a Caretaker or Trainer to come lead the horse; if none hired/free, walk via A*
+          // Wait briefly for a Stablehand or Trainer to come lead the horse; if none hired/free, walk via A*
           horse.transitWaitTicks = (horse.transitWaitTicks ?? 0) + stepFactor;
           const hasHandlerStaff = world.staff.some(
-            (s) => s.role === 'caretaker' || s.role === 'trainer'
+            (s) => s.role === 'stablehand' || s.role === 'trainer'
           );
           const waitLimit = hasHandlerStaff ? 45 : 6;
           if (horse.transitWaitTicks >= waitLimit) {

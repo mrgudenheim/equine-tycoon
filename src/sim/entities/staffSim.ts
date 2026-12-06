@@ -381,7 +381,7 @@ function pickNextTask(world: WorldState, member: StaffMember): StaffTask | null 
     return inZone(tile);
   }
 
-  if (member.role === 'caretaker') {
+  if (member.role === 'stablehand') {
     // 0. Lead horses between stalls & pastures for turnout / bedtime
     const escort = findEscortTask();
     if (escort) return escort;

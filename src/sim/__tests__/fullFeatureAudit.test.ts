@@ -108,7 +108,7 @@ describe('Full Feature Audit (Phases 1–5 + Nutrition + Groundskeeping)', () =>
     expect(world.cash - cashBeforeSell).toBe(displayedVal);
 
     // 5. All 5 Staff roles + Work Zones + Groundskeeper duties
-    const roles = ['caretaker', 'vet', 'farrier', 'groundskeeper', 'trainer'] as const;
+    const roles = ['stablehand', 'vet', 'farrier', 'groundskeeper', 'trainer'] as const;
     for (const role of roles) {
       expect(hireStaff(world, role, 2).ok).toBe(true);
     }

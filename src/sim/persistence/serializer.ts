@@ -74,6 +74,9 @@ export function deserializeWorld(json: string): WorldState {
     );
   }
   for (const s of parsed.staff) {
+    if ((s.role as string) === 'caretaker') {
+      s.role = 'stablehand';
+    }
     if (s.role === 'groundskeeper' && !s.duties) {
       s.duties = { ...DEFAULT_GROUNDSKEEPER_DUTIES };
     }

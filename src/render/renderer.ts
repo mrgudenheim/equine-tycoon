@@ -751,7 +751,7 @@ export function renderWorld(
     }
   }
 
-  // Draw lead ropes connecting Caretakers/Trainers to horses they are actively leading or schooling
+  // Draw lead ropes connecting Stablehands/Trainers to horses they are actively leading or schooling
   for (const h of world.horses) {
     if (!h.leadByStaffId) continue;
     const handler = world.staff.find((s) => s.id === h.leadByStaffId);

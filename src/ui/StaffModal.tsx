@@ -24,7 +24,7 @@ interface StaffModalProps {
   onClose: () => void;
 }
 
-const ROLES: StaffRole[] = ['caretaker', 'groundskeeper', 'trainer', 'vet', 'farrier'];
+const ROLES: StaffRole[] = ['stablehand', 'groundskeeper', 'trainer', 'vet', 'farrier'];
 
 const DUTY_ITEMS: { key: keyof GroundskeeperDuties; label: string }[] = [
   { key: 'mowGrass', label: 'Mow Grass' },
@@ -165,7 +165,7 @@ export function StaffModal({
 
           {world.staff.length === 0 ? (
             <div className="empty-state">
-              No staff hired yet. Hire a <strong>Caretaker</strong> to muck stalls and feed
+              No staff hired yet. Hire a <strong>Stablehand</strong> to muck stalls and feed
               horses, a <strong>Farrier</strong> for hooves, and a <strong>Veterinarian</strong>{' '}
               for health checks!
             </div>

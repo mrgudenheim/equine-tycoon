@@ -318,8 +318,8 @@ export function createShowcaseEstate(): ShowcaseBundle {
     acceptBoardingInquiry(world, world.boardingInquiries[0].id);
   }
 
-  // 11. HIRE FULL 5-ROLE STAFF CREW (Caretaker, Vet, Farrier, Groundskeeper w/ tractor, Trainer)
-  hireStaff(world, 'caretaker', 3);
+  // 11. HIRE FULL 5-ROLE STAFF CREW (Stablehand, Vet, Farrier, Groundskeeper w/ tractor, Trainer)
+  hireStaff(world, 'stablehand', 3);
   hireStaff(world, 'vet', 3);
   hireStaff(world, 'farrier', 3);
   hireStaff(world, 'groundskeeper', 3);

@@ -190,7 +190,7 @@ describe('Phase 4: Boarding Contracts, Bank Loans, Trainers & Guest AI', () => {
     setupFullFacilityEstate(world);
     refreshBoardingInquiries(world);
     expect(acceptBoardingInquiry(world, world.boardingInquiries[0].id).ok).toBe(true);
-    expect(hireStaff(world, 'caretaker', 2).ok).toBe(true);
+    expect(hireStaff(world, 'stablehand', 2).ok).toBe(true);
     expect(borrowLoan(world).ok).toBe(true);
 
     const budget = getProjectedMonthlyBudget(world);

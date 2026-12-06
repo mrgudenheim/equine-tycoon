@@ -503,7 +503,7 @@ export interface MarketListing {
   listedDay: number;
 }
 
-export type StaffRole = 'caretaker' | 'vet' | 'farrier' | 'groundskeeper' | 'trainer';
+export type StaffRole = 'stablehand' | 'vet' | 'farrier' | 'groundskeeper' | 'trainer';
 
 export interface GroundskeeperDuties {
   mowGrass: boolean;

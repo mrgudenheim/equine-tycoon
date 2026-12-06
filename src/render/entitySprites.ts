@@ -220,7 +220,7 @@ export function drawHorseSprite(
   ctx.arc(neckTipX + 1.6, neckTipY - 0.3, 0.9, 0, Math.PI * 2);
   ctx.fill();
 
-  // Halter & brass snap ring when being led by a Caretaker or Trainer
+  // Halter & brass snap ring when being led by a Stablehand or Trainer
   if (horse.leadByStaffId) {
     ctx.strokeStyle = '#9e2b2b';
     ctx.lineWidth = 1.4;
@@ -258,7 +258,7 @@ export function drawHorseSprite(
 }
 
 /**
- * Draw a braided leather lead rope connecting a Caretaker or Trainer's hand to a horse's halter.
+ * Draw a braided leather lead rope connecting a Stablehand or Trainer's hand to a horse's halter.
  */
 export function drawLeadRope(
   ctx: CanvasRenderingContext2D,

@@ -119,7 +119,7 @@ export function recomputeBarns(world: WorldState): BarnFacility[] {
         tackRackCount > 0 ? Math.round(tackConditionSum / tackRackCount) : 100;
       if (hasTackRack && tackCondition < 50) {
         warnings.push(
-          'Tack & saddles need cleaning/oiling — Caretakers will polish tack to restore training, lesson & competition bonuses.'
+          'Tack & saddles need cleaning/oiling — Stablehands will polish tack to restore training, lesson & competition bonuses.'
         );
       }
 

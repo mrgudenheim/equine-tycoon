@@ -202,7 +202,7 @@ export function estimateEstateDailyFeedCost(world: WorldState): number {
 }
 
 /**
- * Consume feed & supplements for a single Caretaker feeding run.
+ * Consume feed & supplements for a single Stablehand feeding run.
  * Uses stored inventory first; falls back to seasonal auto-restock if enabled.
  */
 export function consumeFeedForHorse(

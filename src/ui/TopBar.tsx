@@ -193,7 +193,7 @@ export function TopBar({
         <button
           className="rct-btn"
           onClick={onOpenStaffModal}
-          title="Hire Caretakers, Vets & Farriers and assign Work Zones"
+          title="Hire Stablehands, Vets & Farriers and assign Work Zones"
         >
           👷 Staff ({world.staff.length})
         </button>

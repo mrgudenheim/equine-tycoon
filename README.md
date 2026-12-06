@@ -9,8 +9,8 @@
 ## Features
 
 ### Custom Isometric Construction & 6 Playable Biomes
-- **6 Playable Biomes**: Start any scenario or sandbox in **Countryside Meadow**, **Kentucky Bluegrass** (+40% pasture regrowth), **Red Rock Ranch** (sunny skies, higher thirst), **Alpine Highlands** (scenic mountain peaks, rockier hooves), **Coastal Cliffs** (mild winters, salty wood fence wear), or **Autumn Maple Hollow** (+0.9 scenic trails & harvest discounts)—each with distinct terrain generation, palettes, and gameplay modifiers.
-- **4-Way Rotatable Terrain & Scenery**: Sculpt hills and ponds with automatic terraced slope relaxation, smooth camera pan/zoom, 90° isometric rotation, and biome-styled **Oak & Pine Trees**, **Boulder Clusters**, **Rock Outcrops**, and **Flower Beds** that boost Estate Rating and trail/XC scenic scores.
+- **6 Playable Biomes & Randomized Terrain**: Start any scenario or sandbox in **Countryside Meadow**, **Kentucky Bluegrass** (+40% pasture regrowth), **Red Rock Ranch** (sunny skies, higher thirst), **Alpine Highlands** (scenic mountain peaks, rockier hooves), **Coastal Cliffs** (mild winters, salty wood fence wear), or **Autumn Maple Hollow** (+0.9 scenic trails & harvest discounts)—each generating fresh seeded terrain, biome-styled rock cliffs, natural streams, and gameplay modifiers.
+- **4-Way Rotatable Terrain, Sheer Cliffs, Waterfalls & 3D Bridges**: Sculpt hills up to 12 elevation tiers with **Smooth** or **Sheer Cliff** raise/lower slope modes, paint custom **Waterfalls & Flowing Streams** (complete with curved bends, T-splits/merges, and scenic bonuses for nearby Bridle Trails & Cross-Country courses), span ponds and gentle streams with auto-orienting **3D Timber Bridges** featuring grounded shoreline ramps, and decorate with biome-styled **Oak & Pine Trees**, **Boulder Clusters**, **Rock Outcrops**, and **Flower Beds**.
 - **Piece-by-Piece Timber Barns**: Lay barn foundations, walls, windows, and sliding barn doors—enclosed rooms automatically generate shingled roofs with a **Roof Cutaway (`R`)** toggle to place stalls, hay bins, tack racks, and wash bays inside.
 - **Dynamic Fenced Pastures**: Enclose any 4+ tile meadow with Wood, White Estate, or Stone fencing plus Pasture Gates, Water Troughs, Heated Auto-Waterers, Hay Feeders, Run-In Shelters, and Carrot Treat Stands.
 - **Bulldoze (`X`) & 40-Step Undo (`Ctrl+Z`)**: Full-height wall/fence removal and snapshot undo.
@@ -27,10 +27,10 @@
 - **Treats & Bond**: Hand-feed **Carrots**, **Apples**, and **Peppermints** to raise Bond and happiness with floating heart animations, or place **Carrot Treat Stands** beside pastures with per-pasture guest-feeding signs.
 
 ### Groundskeeping & Staff AI
-- **5 Staff Roles with Skill Tiers (`1★–5★`) & A\* Pathfinding**: Hire **Caretakers**, **Veterinarians**, **Farriers** (with 4 shoe types), **Groundskeepers**, and **Trainers** (who teach paid lessons and school horses). Staff work faster, walk quicker, and deliver stronger training at higher star tiers—and **level up on the job** up to `5★` as they complete tasks.
-- **Escorted Horse Leading & Rider Safety**: Caretakers and Trainers fetch and lead horses on a braided leather lead rope between stalls, pastures, arenas, and competition venues; hot mounts or rutted footing can cause minor riding tumbles requiring recovery rest.
+- **5 Staff Roles with Skill Tiers (`1★–5★`) & A\* Pathfinding**: Hire **Stablehands**, **Veterinarians**, **Farriers** (with 4 shoe types), **Groundskeepers**, and **Trainers** (who teach paid lessons and school horses). Staff work faster, walk quicker, and deliver stronger training at higher star tiers—and **level up on the job** up to `5★` as they complete tasks.
+- **Escorted Horse Leading & Rider Safety**: Stablehands and Trainers fetch and lead horses on a braided leather lead rope between stalls, pastures, arenas, and competition venues; hot mounts or rutted footing can cause minor riding tumbles requiring recovery rest.
 - **Work Zones & Duty Checkboxes**: Paint custom colored Work Zones on the map and toggle per-groundskeeper duties (`Mow Grass`, `Repair Fences`, `Harrow & Footing`, `Paths & Flowers`).
-- **Estate Maintenance & Tractor Shed**: Organic grass growth, grazing wear and pasture rotation, manure harrowing, material-based fence durability and breakage, Quick Repair actions, **Maintenance Sheds** ($80/mo upkeep, equipping 2 Groundskeepers per shed with a 3×-speed ride-on utility tractor), and a **Maintenance Heatmap Overlay (`M`)**.
+- **Estate Maintenance, Natural Hydration & Tractor Shed**: Map-wide organic patch grass growth, grazing wear and pasture rotation, **waterside & rainfall hydration** (flowers beside water stay irrigated, and rain hydrates flowers, refills outdoor troughs & boosts resting turf recovery), manure harrowing, material-based fence durability and breakage, Quick Repair actions, **Maintenance Sheds** ($80/mo upkeep, equipping 2 Groundskeepers per shed with a 3×-speed ride-on utility tractor), and a **Maintenance Heatmap Overlay (`M`)**.
 
 ### Arenas, Trails, Cross-Country & Race Tracks
 - **Dressage & Show Jumping Arenas**: Enclose Sand or Fiber-Sand with Arena Rails and Gates, then add Dressage Letters or Cross-Rail, Vertical, Oxer, and Water Jumps with auto-numbered course ordering and live `0.0–10.0` ratings.
@@ -40,7 +40,7 @@
 ### Guests, Boarding, Economy, Competitions & Scenarios
 - **Visitors, Boarding & Finances**: 4 visitor archetypes (`Trail Rider`, `Lesson Student`, `Horse Boarder`, `Spectator`) with live Visitor Thoughts, tiered monthly boarding contracts, dynamic weather (`Sunny`, `Partly Cloudy`, `Rainy`, `Snowy` in Winter), pricing sliders, bank loans, a **Projected Recurring Monthly Budget**, and browseable **Past Monthly Statements**.
 - **Competitions & Race Days**: Host Dressage Classics, Show Jumping Grand Prix, Cross-Country Trials, and Derby Race Days across 3 tiers to earn purses, spectator revenue, and permanent **Competition Ribbons** (+10% market value each).
-- **4 Playable Modes × 6 Biomes**: `Meadowbrook Riding School`, `Emerald Eventing Estate`, `Grand Derby Downs`, and `Freeform Sandbox` in any biome, plus procedural Web Audio SFX and browser `localStorage` Save/Load.
+- **4 Playable Modes × 6 Biomes & Mobile Touch Support**: `Meadowbrook Riding School`, `Emerald Eventing Estate`, `Grand Derby Downs`, and `Freeform Sandbox` in any biome, `1× / 2× / 4× / 8×` simulation speeds, responsive smartphone/tablet touch controls (pinch-zoom, drag-pan, compact drawers), procedural Web Audio SFX, and browser `localStorage` Save/Load.
 
 ---
 
@@ -73,7 +73,7 @@ npm run dev
 # Run TypeScript typechecking
 npm run typecheck
 
-# Run the Vitest unit & integration test suite (48 tests across 11 suites)
+# Run the Vitest unit & integration test suite (57 tests across 11 suites)
 npm run test
 
 # Build the static production bundle into dist/
@@ -84,7 +84,7 @@ npm run preview
 ```
 
 ### Live Gameplay Trailer &amp; Player Manual
-- **Owner's Brochure Manual**: Open `/manual.html` (e.g., `http://127.0.0.1:5173/manual.html`) for a printable, tri-fold brochure guide covering every mechanic, breed, feed plan, staff role, course type, and shortcut.
+- **Owner's Brochure Manual**: Open `/manual.html` (e.g., `http://127.0.0.1:5173/manual.html`) for a printable, tri-fold brochure guide covering every mechanic, breed, feed plan, staff role, course type, shortcut, and a **Scenic Biomes & Estate Gallery**.
 - **Live Gameplay Trailer**: Open `/trailer.html` (e.g., `http://127.0.0.1:5173/trailer.html`) to watch a live 44.5-second engine-rendered gameplay trailer with synthesized audio, or click **Record Video** to export a local `.mp4`/`.webm` copy.
 
 ---

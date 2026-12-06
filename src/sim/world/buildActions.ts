@@ -431,6 +431,13 @@ export function applyTileTool(
       tackCondition: def.object === 'tack_rack' ? 100 : undefined,
     };
     if (def.object === 'flowers') tile.flowerWater = 100;
+    if (
+      def.object === 'flowers' ||
+      def.object === 'rock_boulder' ||
+      def.object === 'rock_outcrop'
+    ) {
+      tile.grassHeight = 20;
+    }
     if (def.object === 'trailhead' && tile.surface !== 'wood_bridge') {
       tile.surface = 'bridle_trail';
     }

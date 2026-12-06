@@ -23,50 +23,131 @@ function shadeHex(hex: string, delta: number): string {
 
 const TALL_GRASS_TUFTS: readonly [number, number][] = [
   [-9, 0],
-  [5, 2],
+  [6, 2],
   [-2, -3],
   [10, -2],
-  [-4, 4],
+  [-5, 4],
 ];
 
+const BIOME_TALL_GRASS_PALETTE: Record<
+  BiomeId,
+  { medium: string; tall: string; seedHead: string }
+> = {
+  meadow: { medium: '#437d27', tall: '#2c5c19', seedHead: '#dcc568' },
+  bluegrass: { medium: '#357332', tall: '#215222', seedHead: '#d8cb74' },
+  alpine: { medium: '#3f7340', tall: '#27522a', seedHead: '#d6cb84' },
+  coastal: { medium: '#497d3b', tall: '#2f5e27', seedHead: '#e2d286' },
+  autumn: { medium: '#69782a', tall: '#525b1d', seedHead: '#d9913b' },
+  desert: { medium: '#8a8244', tall: '#6e632b', seedHead: '#e6ca75' },
+};
+
 /**
- * Draw all visible overgrown grass tufts across the entire viewport in ONE batched Canvas 2D stroke call,
- * with zoom-based LOD and two shared wind-sway phases (zero per-tile Math.sin or stroke flushes).
+ * Draw all visible medium-tall (58..80) and very-tall (>80) grass tufts across the entire viewport
+ * in at most 3 batched Canvas 2D stroke calls (medium blades, tall 3-blade fans, and biome-matched
+ * golden/russet seed-head tips) with zoom-based LOD and shared wind-sway phases.
  */
 export function drawBatchedTallGrass(
   ctx: CanvasRenderingContext2D,
   xs: Float32Array,
   ys: Float32Array,
-  bladeHeights: Uint8Array,
+  tiers: Uint8Array,
   phases: Uint8Array,
   count: number,
   timeSec: number,
-  zoom: number
+  zoom: number,
+  biome: BiomeId = 'meadow'
 ): void {
   if (count <= 0) return;
-  const tuftCount = zoom >= 0.85 ? 5 : zoom >= 0.58 ? 3 : 2;
+  const palette = BIOME_TALL_GRASS_PALETTE[biome] ?? BIOME_TALL_GRASS_PALETTE.meadow;
   const sway0 = Math.sin(timeSec * 2) * 1.15;
   const sway1 = Math.sin(timeSec * 2 + 1.8) * 1.15;
 
-  ctx.strokeStyle = '#3f7825';
-  ctx.lineWidth = 1.3;
-  ctx.beginPath();
+  const medTufts = zoom >= 0.85 ? 3 : 2;
+  const tallTufts = zoom >= 0.85 ? 5 : zoom >= 0.58 ? 4 : 3;
+  const threeBladeTall = zoom >= 0.58;
+
+  let hasMedium = false;
+  let hasTall = false;
   for (let t = 0; t < count; t++) {
-    const cx = xs[t];
-    const cy = ys[t];
-    const bladeH = bladeHeights[t];
-    const sway = phases[t] === 0 ? sway0 : sway1;
-    for (let i = 0; i < tuftCount; i++) {
-      const tuft = TALL_GRASS_TUFTS[i];
-      const bx = cx + tuft[0];
-      const by = cy + tuft[1];
-      ctx.moveTo(bx, by);
-      ctx.lineTo(bx - 1.5 + sway, by - bladeH);
-      ctx.moveTo(bx, by);
-      ctx.lineTo(bx + 1.5 + sway, by - bladeH + 1);
-    }
+    if (tiers[t] === 1) hasMedium = true;
+    else hasTall = true;
+    if (hasMedium && hasTall) break;
   }
-  ctx.stroke();
+
+  // Pass A: Medium tall grass (sparse, tidy-shaggy short green V-tufts)
+  if (hasMedium) {
+    ctx.strokeStyle = palette.medium;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    for (let t = 0; t < count; t++) {
+      if (tiers[t] !== 1) continue;
+      const cx = xs[t];
+      const cy = ys[t];
+      const sway = (phases[t] === 0 ? sway0 : sway1) * 0.65;
+      for (let i = 0; i < medTufts; i++) {
+        const tuft = TALL_GRASS_TUFTS[i];
+        const bx = cx + tuft[0];
+        const by = cy + tuft[1];
+        ctx.moveTo(bx, by);
+        ctx.lineTo(bx - 1.3 + sway, by - 4.5);
+        ctx.moveTo(bx, by);
+        ctx.lineTo(bx + 1.3 + sway, by - 4.0);
+      }
+    }
+    ctx.stroke();
+  }
+
+  // Pass B & C: Very tall / overgrown wild grass (taller, denser 3-blade fans + golden/biome seed heads)
+  if (hasTall) {
+    ctx.strokeStyle = palette.tall;
+    ctx.lineWidth = 1.55;
+    ctx.beginPath();
+    for (let t = 0; t < count; t++) {
+      if (tiers[t] !== 2) continue;
+      const cx = xs[t];
+      const cy = ys[t];
+      const sway = (phases[t] === 0 ? sway0 : sway1) * 1.4;
+      for (let i = 0; i < tallTufts; i++) {
+        const tuft = TALL_GRASS_TUFTS[i];
+        const bx = cx + tuft[0];
+        const by = cy + tuft[1];
+        ctx.moveTo(bx, by);
+        ctx.lineTo(bx - 2.5 + sway, by - 8.2);
+        if (threeBladeTall) {
+          ctx.moveTo(bx, by);
+          ctx.lineTo(bx + sway * 1.15, by - 9.4);
+        }
+        ctx.moveTo(bx, by);
+        ctx.lineTo(bx + 2.5 + sway, by - 7.6);
+      }
+    }
+    ctx.stroke();
+
+    // Seed-head tips on the tallest stalks (1 batched stroke across entire viewport)
+    ctx.save();
+    ctx.strokeStyle = palette.seedHead;
+    ctx.lineWidth = 2.0;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    const seedTufts = zoom >= 0.58 ? Math.min(4, tallTufts) : 2;
+    for (let t = 0; t < count; t++) {
+      if (tiers[t] !== 2) continue;
+      const cx = xs[t];
+      const cy = ys[t];
+      const sway = (phases[t] === 0 ? sway0 : sway1) * 1.4;
+      for (let i = 0; i < seedTufts; i++) {
+        const tuft = TALL_GRASS_TUFTS[i];
+        const bx = cx + tuft[0];
+        const by = cy + tuft[1];
+        const tipX = threeBladeTall ? bx + sway * 1.15 : bx - 2.5 + sway;
+        const tipY = threeBladeTall ? by - 9.4 : by - 8.2;
+        ctx.moveTo(tipX - 0.5, tipY + 1.2);
+        ctx.lineTo(tipX + 0.6, tipY - 1.1);
+      }
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
 }
 
 const SURFACE_BASE_COLORS: Record<SurfaceType, string> = {
@@ -111,10 +192,14 @@ export function drawGroundTile(
         : surface === 'water'
           ? bDef.waterHex
           : SURFACE_BASE_COLORS[surface];
+  const overgrownShade = surface === 'grass' && (wear?.grassHeight ?? 20) > 80 ? -7 : 0;
   const fill =
     surface === 'water'
       ? shadeHex(base, Math.round(Math.sin(timeSec * 2 + wx * 0.7 + wy * 0.5) * 7))
-      : shadeHex(base, slopeShade + (surface === 'grass' ? checker : Math.round(checker * 0.5)));
+      : shadeHex(
+          base,
+          slopeShade + overgrownShade + (surface === 'grass' ? checker : Math.round(checker * 0.5))
+        );
 
   ctx.beginPath();
   ctx.moveTo(quad[0].sx, quad[0].sy);
@@ -166,20 +251,31 @@ export function drawGroundTile(
     if (!skipTallGrass) {
       const grassH = wear.grassHeight ?? 20;
       if (grassH > 58) {
-        const sway = Math.sin(timeSec * 2 + wx * 0.9 + wy * 0.7) * 1.2;
-        ctx.strokeStyle = '#3f7825';
-        ctx.lineWidth = 1.3;
-        const bladeH = grassH > 80 ? 7 : 5;
+        const palette = BIOME_TALL_GRASS_PALETTE[biome] ?? BIOME_TALL_GRASS_PALETTE.meadow;
+        const isVeryTall = grassH > 80;
+        const sway = Math.sin(timeSec * 2 + wx * 0.9 + wy * 0.7) * (isVeryTall ? 1.5 : 0.8);
+        const tuftsToDraw = isVeryTall ? 5 : 3;
+        ctx.strokeStyle = isVeryTall ? palette.tall : palette.medium;
+        ctx.lineWidth = isVeryTall ? 1.55 : 1.1;
         ctx.beginPath();
-        for (let i = 0; i < TALL_GRASS_TUFTS.length; i++) {
+        for (let i = 0; i < tuftsToDraw; i++) {
           const dx = TALL_GRASS_TUFTS[i][0];
           const dy = TALL_GRASS_TUFTS[i][1];
           const bx = cx + dx;
           const by = cy + dy;
-          ctx.moveTo(bx, by);
-          ctx.lineTo(bx - 1.5 + sway, by - bladeH);
-          ctx.moveTo(bx, by);
-          ctx.lineTo(bx + 1.5 + sway, by - bladeH + 1);
+          if (isVeryTall) {
+            ctx.moveTo(bx, by);
+            ctx.lineTo(bx - 2.5 + sway, by - 8.2);
+            ctx.moveTo(bx, by);
+            ctx.lineTo(bx + sway * 1.15, by - 9.4);
+            ctx.moveTo(bx, by);
+            ctx.lineTo(bx + 2.5 + sway, by - 7.6);
+          } else {
+            ctx.moveTo(bx, by);
+            ctx.lineTo(bx - 1.3 + sway, by - 4.5);
+            ctx.moveTo(bx, by);
+            ctx.lineTo(bx + 1.3 + sway, by - 4.0);
+          }
         }
         ctx.stroke();
       }

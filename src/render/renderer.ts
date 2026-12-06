@@ -9,7 +9,7 @@ import type {
   TileCoord,
   WorldState,
 } from '../sim/types';
-import { getGroundskeeperTractorSet } from '../sim/systems/maintenance';
+import { canTileGrowGrass, getGroundskeeperTractorSet } from '../sim/systems/maintenance';
 import {
   getEdge,
   getEdgeDurability,
@@ -307,10 +307,10 @@ export function renderWorld(
         true
       );
 
-      if (tile.surface === 'grass' && (tile.grassHeight ?? 20) > 58) {
+      if (canTileGrowGrass(tile) && (tile.grassHeight ?? 20) > 58) {
         tallGrassX[tallGrassCount] = (scratchQuad[0].sx + scratchQuad[2].sx) * 0.5;
         tallGrassY[tallGrassCount] = (scratchQuad[0].sy + scratchQuad[2].sy) * 0.5;
-        tallGrassH[tallGrassCount] = (tile.grassHeight ?? 20) > 80 ? 7 : 5;
+        tallGrassH[tallGrassCount] = (tile.grassHeight ?? 20) > 80 ? 2 : 1;
         tallGrassPhase[tallGrassCount] = (wx + wy) & 1;
         tallGrassCount++;
       }
@@ -331,7 +331,7 @@ export function renderWorld(
           ((tile.manure ?? 0) > 42 || (tile.grazingHealth ?? 100) < 52)
         ) {
           severity = (tile.manure ?? 0) > 70 || (tile.grazingHealth ?? 100) < 28 ? 'crit' : 'warn';
-        } else if (tile.surface === 'grass' && (tile.grassHeight ?? 20) > 65) {
+        } else if (canTileGrowGrass(tile) && (tile.grassHeight ?? 20) > 65) {
           severity = 'warn';
         } else if (
           (tile.surface === 'sand' ||
@@ -364,7 +364,7 @@ export function renderWorld(
     }
   }
 
-  // PASS 1.1: Batched Tall Grass Tufts across all visible overgrown tiles in ONE single stroke call
+  // PASS 1.1: Batched Tall Grass Tufts across all visible overgrown tiles (medium vs very tall + seed heads)
   if (tallGrassCount > 0) {
     drawBatchedTallGrass(
       ctx,
@@ -374,7 +374,8 @@ export function renderWorld(
       tallGrassPhase,
       tallGrassCount,
       opts.timeSec,
-      cam.zoom
+      cam.zoom,
+      biome
     );
   }
 

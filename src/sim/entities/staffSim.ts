@@ -20,7 +20,7 @@ import type {
   WorldState,
 } from '../types';
 import { recordExpense } from '../systems/economy';
-import { groundskeeperHasTractor } from '../systems/maintenance';
+import { canTileGrowGrass, groundskeeperHasTractor } from '../systems/maintenance';
 import { consumeFeedForHorse, resolveHorseFeedPlan } from '../systems/nutrition';
 import { findPath } from '../systems/pathfinding';
 import { recomputeArenas } from '../world/arenaBuilder';
@@ -723,7 +723,7 @@ function pickNextTask(world: WorldState, member: StaffMember): StaffTask | null 
           const coord = { x, y };
           if (!isTileInZone(member, coord)) continue;
           const t = world.tiles[y][x];
-          if (t.surface !== 'grass') continue;
+          if (!canTileGrowGrass(t)) continue;
           const gh = t.grassHeight ?? 20;
           if (gh > 65 && !isTargetClaimed(world, member.id, 'mow_grass', coord)) {
             if (!tallest || gh > tallest.h) {

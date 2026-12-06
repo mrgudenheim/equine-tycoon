@@ -159,4 +159,44 @@ describe('Groundskeeping & Estate Maintenance', () => {
     expect(world.cash).toBe(cashBefore - 160);
     expect(world.ledgerHistory[0].expenses.constructionAndRepairs).toBeGreaterThanOrEqual(160);
   });
+
+  it('grows grass across all undeveloped grass tiles except underneath flowers and rocks', () => {
+    const world = createInitialWorld(24);
+    world.clock.month = 5; // Spring
+    // Pick 4 open grass tiles far from the starter gravel path
+    const openTile = world.tiles[4][4];
+    const flowerTile = world.tiles[4][5];
+    const boulderTile = world.tiles[4][6];
+    const outcropTile = world.tiles[4][7];
+    openTile.surface = 'grass';
+    openTile.object = null;
+    openTile.grassHeight = 20;
+
+    flowerTile.surface = 'grass';
+    flowerTile.object = null;
+    flowerTile.grassHeight = 80;
+    expect(applyTileTool(world, 'obj_flowers', 5, 4).ok).toBe(true);
+    expect(flowerTile.grassHeight).toBe(20);
+
+    boulderTile.surface = 'grass';
+    boulderTile.object = null;
+    boulderTile.grassHeight = 80;
+    expect(applyTileTool(world, 'obj_rock_boulder', 6, 4).ok).toBe(true);
+    expect(boulderTile.grassHeight).toBe(20);
+
+    outcropTile.surface = 'grass';
+    outcropTile.object = null;
+    outcropTile.grassHeight = 80;
+    expect(applyTileTool(world, 'obj_rock_outcrop', 7, 4).ok).toBe(true);
+    expect(outcropTile.grassHeight).toBe(20);
+
+    for (let i = 0; i < 400; i++) {
+      stepMaintenance(world, 4);
+    }
+
+    expect(openTile.grassHeight).toBeGreaterThan(58);
+    expect(flowerTile.grassHeight).toBeLessThanOrEqual(20);
+    expect(boulderTile.grassHeight).toBeLessThanOrEqual(20);
+    expect(outcropTile.grassHeight).toBeLessThanOrEqual(20);
+  });
 });

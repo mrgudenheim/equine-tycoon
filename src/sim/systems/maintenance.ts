@@ -68,9 +68,17 @@ export function groundskeeperHasTractor(world: WorldState, staffId: string): boo
   return getGroundskeeperTractorSet(world).has(staffId);
 }
 
-// Reusable flat typed arrays for stepMaintenance (eliminates ~50,000 neighbor lookups & string keys/tick)
+export function canTileGrowGrass(tile: {
+  surface: string;
+  object: { type: string } | null;
+}): boolean {
+  if (tile.surface !== 'grass') return false;
+  const objType = tile.object?.type;
+  return objType !== 'flowers' && objType !== 'rock_boulder' && objType !== 'rock_outcrop';
+}
+
+// Reusable flat typed arrays for stepMaintenance (eliminates per-tick allocations & string keys)
 let maintScratchSize = 0;
-let managedMask = new Uint8Array(0);
 let horseTileCounts = new Uint8Array(0);
 let pastureIdxByTile = new Int16Array(0);
 
@@ -78,7 +86,6 @@ function ensureMaintenanceScratch(size: number): void {
   const total = size * size;
   if (total === maintScratchSize) return;
   maintScratchSize = total;
-  managedMask = new Uint8Array(total);
   horseTileCounts = new Uint8Array(total);
   pastureIdxByTile = new Int16Array(total);
 }
@@ -100,7 +107,6 @@ export function stepMaintenance(world: WorldState, stepFactor: number): void {
   const growthMult =
     season === 'Spring' ? 1.15 : season === 'Summer' ? 1.0 : season === 'Autumn' ? 0.55 : 0.05;
 
-  managedMask.fill(0);
   horseTileCounts.fill(0);
   pastureIdxByTile.fill(-1);
 
@@ -115,48 +121,13 @@ export function stepMaintenance(world: WorldState, stepFactor: number): void {
     }
   }
 
-  // Mark pasture tiles directly in flat Int16Array + managedMask (O(pastureTiles), zero string keys)
+  // Mark pasture tiles directly in flat Int16Array (O(pastureTiles), zero string keys)
   const pastureIsActive: boolean[] = new Array(world.pastures.length);
   for (let pi = 0; pi < world.pastures.length; pi++) {
     const p = world.pastures[pi];
     pastureIsActive[pi] = activePastureIds.has(p.id);
     for (const c of p.tiles) {
-      const idx = c.y * size + c.x;
-      pastureIdxByTile[idx] = pi;
-      managedMask[idx] = 1;
-    }
-  }
-
-  // Stamp managed-grounds radius (r = 3) ONLY around developed tiles instead of scanning 7x7 per grass tile
-  const r = 3;
-  for (let y = 0; y < size; y++) {
-    const row = world.tiles[y];
-    for (let x = 0; x < size; x++) {
-      const t = row[x];
-      const s = t.surface;
-      const obj = t.object;
-      const isDeveloped =
-        s === 'barn_floor' ||
-        s === 'path_gravel' ||
-        s === 'path_cobble' ||
-        s === 'sand' ||
-        (obj !== null &&
-          obj.type !== 'tree_oak' &&
-          obj.type !== 'tree_pine' &&
-          obj.type !== 'rock_boulder' &&
-          obj.type !== 'rock_outcrop');
-      if (!isDeveloped) continue;
-
-      const minY = Math.max(0, y - r);
-      const maxY = Math.min(size - 1, y + r);
-      const minX = Math.max(0, x - r);
-      const maxX = Math.min(size - 1, x + r);
-      for (let ny = minY; ny <= maxY; ny++) {
-        const rowOff = ny * size;
-        for (let nx = minX; nx <= maxX; nx++) {
-          managedMask[rowOff + nx] = 1;
-        }
-      }
+      pastureIdxByTile[c.y * size + c.x] = pi;
     }
   }
 
@@ -173,7 +144,10 @@ export function stepMaintenance(world: WorldState, stepFactor: number): void {
       if (tile.object?.type === 'maintenance_shed') foundSheds++;
 
       if (tile.surface === 'grass') {
-        if (horsesHere > 0) {
+        if (!canTileGrowGrass(tile)) {
+          // Keep grass suppressed underneath flowers and rocks
+          if ((tile.grassHeight ?? 20) > 20) tile.grassHeight = 20;
+        } else if (horsesHere > 0) {
           // Grazing trims tall grass naturally, wears down turf, and adds manure
           tile.grassHeight = clamp100((tile.grassHeight ?? 20) - 0.35 * stepFactor);
           tile.grazingHealth = clamp100(
@@ -181,14 +155,12 @@ export function stepMaintenance(world: WorldState, stepFactor: number): void {
           );
           tile.manure = clamp100((tile.manure ?? 0) + 0.14 * horsesHere * stepFactor);
         } else {
-          // Grass grows organically across all managed estate grounds & pastures
-          if (managedMask[idx] === 1) {
-            const tileVariance = 0.72 + (((x * 37 + y * 17) % 11) / 10) * 0.56;
-            tile.grassHeight = clamp100(
-              (tile.grassHeight ?? 20) +
-                0.024 * growthMult * biomeDef.grassGrowthMult * tileVariance * stepFactor
-            );
-          }
+          // Grass grows naturally across all unmaintained grass tiles (except under flowers & rocks)
+          const tileVariance = 0.72 + (((x * 37 + y * 17) % 11) / 10) * 0.56;
+          tile.grassHeight = clamp100(
+            (tile.grassHeight ?? 20) +
+              0.024 * growthMult * biomeDef.grassGrowthMult * tileVariance * stepFactor
+          );
           // Resting pastures (no horses assigned) naturally regrow lush grazing turf!
           if (pi < 0 || !pastureIsActive[pi]) {
             if ((tile.grazingHealth ?? 100) < 100) {

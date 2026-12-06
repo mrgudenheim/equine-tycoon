@@ -487,8 +487,8 @@ export function stepHorses(world: WorldState, stepFactor: number): void {
               horse.transitPath = path;
               horse.transitWaitTicks = 0;
             } else {
-              // No door/gate path exists yet — stay safely put without teleporting through walls
-              horse.transitWaitTicks = 0;
+              // No door/gate path exists yet — back off ~35 ticks before retrying A*
+              horse.transitWaitTicks = -34;
             }
           }
           horse.gait = 'idle';

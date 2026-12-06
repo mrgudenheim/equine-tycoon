@@ -11,7 +11,6 @@ import {
   getEdge,
   getEdgeDurability,
   getTileEdges,
-  isInBounds,
   setEdgeDurability,
 } from '../world/tileGrid';
 import { getSeasonInfo } from './nutrition';
@@ -59,38 +58,19 @@ export function groundskeeperHasTractor(world: WorldState, staffId: string): boo
   return getGroundskeeperTractorSet(world).has(staffId);
 }
 
-/**
- * Determine whether a grass tile is part of the managed estate (inside a pasture or near
- * developed paths, barns, fences, or props) so Groundskeepers mow the actual estate rather
- * than distant outer wilderness.
- */
-function isManagedGroundsTile(world: WorldState, x: number, y: number): boolean {
-  if (world.pastures.some((p) => p.tiles.some((t) => t.x === x && t.y === y))) {
-    return true;
-  }
-  const r = 3;
-  for (let dy = -r; dy <= r; dy++) {
-    for (let dx = -r; dx <= r; dx++) {
-      const nx = x + dx;
-      const ny = y + dy;
-      if (!isInBounds(nx, ny, world.size)) continue;
-      const t = world.tiles[ny][nx];
-      if (
-        t.surface === 'barn_floor' ||
-        t.surface === 'path_gravel' ||
-        t.surface === 'path_cobble' ||
-        t.surface === 'sand' ||
-        (t.object !== null &&
-          t.object.type !== 'tree_oak' &&
-          t.object.type !== 'tree_pine' &&
-          t.object.type !== 'rock_boulder' &&
-          t.object.type !== 'rock_outcrop')
-      ) {
-        return true;
-      }
-    }
-  }
-  return false;
+// Reusable flat typed arrays for stepMaintenance (eliminates ~50,000 neighbor lookups & string keys/tick)
+let maintScratchSize = 0;
+let managedMask = new Uint8Array(0);
+let horseTileCounts = new Uint8Array(0);
+let pastureIdxByTile = new Int16Array(0);
+
+function ensureMaintenanceScratch(size: number): void {
+  const total = size * size;
+  if (total === maintScratchSize) return;
+  maintScratchSize = total;
+  managedMask = new Uint8Array(total);
+  horseTileCounts = new Uint8Array(total);
+  pastureIdxByTile = new Int16Array(total);
 }
 
 function clamp100(v: number): number {
@@ -102,39 +82,83 @@ function clamp100(v: number): number {
  * water trough depletion, flower drying, and fence/wall durability wear.
  */
 export function stepMaintenance(world: WorldState, stepFactor: number): void {
+  const size = world.size;
+  ensureMaintenanceScratch(size);
+
   const biomeDef = BIOME_DEFS[world.biome ?? 'meadow'] ?? BIOME_DEFS.meadow;
   const season = getSeasonInfo(world.clock.month).season;
   const growthMult =
     season === 'Spring' ? 1.15 : season === 'Summer' ? 1.0 : season === 'Autumn' ? 0.55 : 0.05;
 
-  // Map tiles currently occupied by grazing horses
-  const horseTileCounts = new Map<string, number>();
+  managedMask.fill(0);
+  horseTileCounts.fill(0);
+  pastureIdxByTile.fill(-1);
+
+  // Map tiles currently occupied by grazing horses & track active pastures
+  const activePastureIds = new Set<string>();
   for (const h of world.horses) {
     if (h.assignedPastureId) {
-      const tx = Math.max(0, Math.min(world.size - 1, Math.floor(h.x)));
-      const ty = Math.max(0, Math.min(world.size - 1, Math.floor(h.y)));
-      const k = `${tx},${ty}`;
-      horseTileCounts.set(k, (horseTileCounts.get(k) ?? 0) + 1);
+      activePastureIds.add(h.assignedPastureId);
+      const tx = Math.max(0, Math.min(size - 1, Math.floor(h.x)));
+      const ty = Math.max(0, Math.min(size - 1, Math.floor(h.y)));
+      horseTileCounts[ty * size + tx]++;
     }
   }
 
-  // Track which pastures currently have active horses for rest recovery
-  const activePastureIds = new Set(
-    world.horses.map((h) => h.assignedPastureId).filter(Boolean) as string[]
-  );
-  const pastureTileSet = new Map<string, string>();
-  for (const p of world.pastures) {
+  // Mark pasture tiles directly in flat Int16Array + managedMask (O(pastureTiles), zero string keys)
+  const pastureIsActive: boolean[] = new Array(world.pastures.length);
+  for (let pi = 0; pi < world.pastures.length; pi++) {
+    const p = world.pastures[pi];
+    pastureIsActive[pi] = activePastureIds.has(p.id);
     for (const c of p.tiles) {
-      pastureTileSet.set(`${c.x},${c.y}`, p.id);
+      const idx = c.y * size + c.x;
+      pastureIdxByTile[idx] = pi;
+      managedMask[idx] = 1;
+    }
+  }
+
+  // Stamp managed-grounds radius (r = 3) ONLY around developed tiles instead of scanning 7x7 per grass tile
+  const r = 3;
+  for (let y = 0; y < size; y++) {
+    const row = world.tiles[y];
+    for (let x = 0; x < size; x++) {
+      const t = row[x];
+      const s = t.surface;
+      const obj = t.object;
+      const isDeveloped =
+        s === 'barn_floor' ||
+        s === 'path_gravel' ||
+        s === 'path_cobble' ||
+        s === 'sand' ||
+        (obj !== null &&
+          obj.type !== 'tree_oak' &&
+          obj.type !== 'tree_pine' &&
+          obj.type !== 'rock_boulder' &&
+          obj.type !== 'rock_outcrop');
+      if (!isDeveloped) continue;
+
+      const minY = Math.max(0, y - r);
+      const maxY = Math.min(size - 1, y + r);
+      const minX = Math.max(0, x - r);
+      const maxX = Math.min(size - 1, x + r);
+      for (let ny = minY; ny <= maxY; ny++) {
+        const rowOff = ny * size;
+        for (let nx = minX; nx <= maxX; nx++) {
+          managedMask[rowOff + nx] = 1;
+        }
+      }
     }
   }
 
   // 1. Tile-level growth, grazing, manure, troughs & flowers
-  for (let y = 0; y < world.size; y++) {
-    for (let x = 0; x < world.size; x++) {
-      const tile = world.tiles[y][x];
-      const key = `${x},${y}`;
-      const horsesHere = horseTileCounts.get(key) ?? 0;
+  for (let y = 0; y < size; y++) {
+    const row = world.tiles[y];
+    const rowOff = y * size;
+    for (let x = 0; x < size; x++) {
+      const tile = row[x];
+      const idx = rowOff + x;
+      const horsesHere = horseTileCounts[idx];
+      const pi = pastureIdxByTile[idx];
 
       if (tile.surface === 'grass') {
         if (horsesHere > 0) {
@@ -146,8 +170,7 @@ export function stepMaintenance(world: WorldState, stepFactor: number): void {
           tile.manure = clamp100((tile.manure ?? 0) + 0.14 * horsesHere * stepFactor);
         } else {
           // Grass grows organically across all managed estate grounds & pastures
-          const pid = pastureTileSet.get(key);
-          if (pid || isManagedGroundsTile(world, x, y)) {
+          if (managedMask[idx] === 1) {
             const tileVariance = 0.72 + (((x * 37 + y * 17) % 11) / 10) * 0.56;
             tile.grassHeight = clamp100(
               (tile.grassHeight ?? 20) +
@@ -155,7 +178,7 @@ export function stepMaintenance(world: WorldState, stepFactor: number): void {
             );
           }
           // Resting pastures (no horses assigned) naturally regrow lush grazing turf!
-          if (!pid || !activePastureIds.has(pid)) {
+          if (pi < 0 || !pastureIsActive[pi]) {
             if ((tile.grazingHealth ?? 100) < 100) {
               tile.grazingHealth = clamp100(
                 (tile.grazingHealth ?? 100) +
@@ -167,8 +190,7 @@ export function stepMaintenance(world: WorldState, stepFactor: number): void {
       }
 
       if (tile.object?.type === 'water_trough') {
-        const pid = pastureTileSet.get(key);
-        const drinkingMult = pid && activePastureIds.has(pid) ? 1.8 : 0.6;
+        const drinkingMult = pi >= 0 && pastureIsActive[pi] ? 1.8 : 0.6;
         // Cold snowfall chills/freezes standard troughs faster (Heated Auto-Waterers stay frost-free!)
         const snowChillMult = world.weather === 'snowy' ? 1.6 : 1.0;
         tile.object.troughLevel = clamp100(

@@ -376,4 +376,42 @@ describe('Phase 2: Horse genetics, market, pathfinding & staff AI', () => {
     expect(staff.workZone.length).toBe(11);
     expect(staff.workZone).not.toContain('10,10');
   });
+
+  it('skips unreachable walled-off tasks via cooldown and immediately tends reachable work', () => {
+    const world = createInitialWorld(24);
+    buildBarnAndPasture(world);
+    // Flatten & clear (8, 8) then build a 1x1 walled-off room with NO door containing a dirtier stall
+    world.heights[8][8] = 0;
+    world.heights[8][9] = 0;
+    world.heights[9][8] = 0;
+    world.heights[9][9] = 0;
+    world.tiles[8][8].surface = 'grass';
+    world.tiles[8][8].object = null;
+    expect(applyTileTool(world, 'barn_floor', 8, 8).ok).toBe(true);
+    expect(applyEdgeTool(world, 'barn_wall', { orientation: 'h', x: 8, y: 8 }).ok).toBe(true);
+    expect(applyEdgeTool(world, 'barn_wall', { orientation: 'h', x: 8, y: 9 }).ok).toBe(true);
+    expect(applyEdgeTool(world, 'barn_wall', { orientation: 'v', x: 8, y: 8 }).ok).toBe(true);
+    expect(applyEdgeTool(world, 'barn_wall', { orientation: 'v', x: 9, y: 8 }).ok).toBe(true);
+    expect(applyTileTool(world, 'obj_stall', 8, 8).ok).toBe(true);
+
+    // Unreachable stall is dirtier (10%) than reachable stall (40%)
+    world.tiles[8][8].object!.cleanliness = 10;
+    world.tiles[10][12].object!.cleanliness = 40;
+
+    expect(hireStaff(world, 'caretaker', 3).ok).toBe(true);
+    const caretaker = world.staff[0];
+    caretaker.x = 12.5;
+    caretaker.y = 11.5;
+    world.clock.speed = 1;
+
+    // On the very first tick, Caretaker tries (8,8), marks it unreachable, and immediately claims reachable (12,10)!
+    stepSimulation(world);
+    expect(caretaker.currentTask?.kind).toBe('muck_stall');
+    expect(caretaker.currentTask?.targetTile).toEqual({ x: 12, y: 10 });
+
+    for (let t = 0; t < 40; t++) {
+      stepSimulation(world);
+    }
+    expect(world.tiles[10][12].object!.cleanliness).toBe(100);
+  });
 });

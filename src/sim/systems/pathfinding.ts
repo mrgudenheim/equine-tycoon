@@ -1,12 +1,5 @@
 import type { EdgeType, TileCoord, WorldState } from '../types';
-import { getEdge, getTileEdges, isInBounds } from '../world/tileGrid';
-
-const DIRS: [number, number, number][] = [
-  [0, -1, 0], // North
-  [1, 0, 1],  // East
-  [0, 1, 2],  // South
-  [-1, 0, 3], // West
-];
+import { isInBounds } from '../world/tileGrid';
 
 function isEdgePassable(edge: EdgeType): boolean {
   return (
@@ -17,16 +10,52 @@ function isEdgePassable(edge: EdgeType): boolean {
   );
 }
 
-function tileMoveCost(world: WorldState, x: number, y: number): number {
-  const s = world.tiles[y][x].surface;
-  if (s === 'path_cobble') return 0.65;
-  if (s === 'path_gravel' || s === 'bridle_trail' || s === 'wood_bridge') return 0.78;
-  if (s === 'barn_floor') return 0.85;
+function tileMoveCost(surface: string): number {
+  if (surface === 'path_cobble') return 0.65;
+  if (surface === 'path_gravel' || surface === 'bridle_trail' || surface === 'wood_bridge') {
+    return 0.78;
+  }
+  if (surface === 'barn_floor') return 0.85;
   return 1.0;
 }
 
+// Reusable typed-array scratch buffers & binary min-heap for zero-GC A* searches
+let scratchCap = 0;
+let gScore = new Float32Array(0);
+let fScore = new Float32Array(0);
+let cameFrom = new Int32Array(0);
+let seenStamp = new Uint32Array(0);
+let closedStamp = new Uint32Array(0);
+let heapKeys = new Int32Array(0);
+let heapPos = new Int32Array(0);
+let searchStamp = 0;
+
+function ensureScratch(totalCells: number): void {
+  if (totalCells <= scratchCap) return;
+  scratchCap = totalCells;
+  gScore = new Float32Array(totalCells);
+  fScore = new Float32Array(totalCells);
+  cameFrom = new Int32Array(totalCells);
+  seenStamp = new Uint32Array(totalCells);
+  closedStamp = new Uint32Array(totalCells);
+  heapKeys = new Int32Array(totalCells);
+  heapPos = new Int32Array(totalCells);
+  searchStamp = 0;
+}
+
+function nextSearchStamp(): number {
+  searchStamp++;
+  if (searchStamp >= 0x7fffffff) {
+    seenStamp.fill(0);
+    closedStamp.fill(0);
+    searchStamp = 1;
+  }
+  return searchStamp;
+}
+
 /**
- * A* pathfinding respecting fences, barn walls, gates, doors, and water.
+ * High-speed A* pathfinding using a binary min-heap and reusable typed arrays.
+ * Respects fences, barn walls, gates, doors, and water.
  * Returns array of TileCoords from next step to goal (excluding start), or null if unreachable.
  */
 export function findPath(
@@ -35,79 +64,148 @@ export function findPath(
   goal: TileCoord,
   maxExpanded = 1400
 ): TileCoord[] | null {
-  const { size, tiles } = world;
+  const { size, tiles, hEdges, vEdges } = world;
   if (!isInBounds(start.x, start.y, size) || !isInBounds(goal.x, goal.y, size)) {
     return null;
   }
   if (start.x === goal.x && start.y === goal.y) return [];
+  if (tiles[goal.y][goal.x].surface === 'water') return null;
 
-  const key = (x: number, y: number) => y * size + x;
-  const startKey = key(start.x, start.y);
-  const goalKey = key(goal.x, goal.y);
+  const totalCells = size * size;
+  ensureScratch(totalCells);
+  const stamp = nextSearchStamp();
 
-  const gScore = new Map<number, number>([[startKey, 0]]);
-  const fScore = new Map<number, number>([
-    [startKey, Math.abs(goal.x - start.x) + Math.abs(goal.y - start.y)],
-  ]);
-  const cameFrom = new Map<number, number>();
-  const openSet: number[] = [startKey];
-  const closed = new Set<number>();
+  const startKey = start.y * size + start.x;
+  const goalKey = goal.y * size + goal.x;
+  const goalX = goal.x;
+  const goalY = goal.y;
+
+  let heapLen = 0;
+
+  const heapSiftUp = (idx: number) => {
+    const key = heapKeys[idx];
+    const score = fScore[key];
+    while (idx > 0) {
+      const parentIdx = (idx - 1) >> 1;
+      const parentKey = heapKeys[parentIdx];
+      if (score >= fScore[parentKey]) break;
+      heapKeys[idx] = parentKey;
+      heapPos[parentKey] = idx;
+      idx = parentIdx;
+    }
+    heapKeys[idx] = key;
+    heapPos[key] = idx;
+  };
+
+  const heapPush = (key: number) => {
+    const idx = heapLen++;
+    heapKeys[idx] = key;
+    heapPos[key] = idx;
+    heapSiftUp(idx);
+  };
+
+  const heapPop = (): number => {
+    const top = heapKeys[0];
+    heapPos[top] = -1;
+    heapLen--;
+    if (heapLen > 0) {
+      const last = heapKeys[heapLen];
+      const lastScore = fScore[last];
+      let idx = 0;
+      const half = heapLen >> 1;
+      while (idx < half) {
+        let childIdx = (idx << 1) + 1;
+        let childKey = heapKeys[childIdx];
+        let childScore = fScore[childKey];
+        const rightIdx = childIdx + 1;
+        if (rightIdx < heapLen) {
+          const rightKey = heapKeys[rightIdx];
+          const rightScore = fScore[rightKey];
+          if (rightScore < childScore) {
+            childIdx = rightIdx;
+            childKey = rightKey;
+            childScore = rightScore;
+          }
+        }
+        if (lastScore <= childScore) break;
+        heapKeys[idx] = childKey;
+        heapPos[childKey] = idx;
+        idx = childIdx;
+      }
+      heapKeys[idx] = last;
+      heapPos[last] = idx;
+    }
+    return top;
+  };
+
+  seenStamp[startKey] = stamp;
+  gScore[startKey] = 0;
+  fScore[startKey] = Math.abs(goalX - start.x) + Math.abs(goalY - start.y);
+  cameFrom[startKey] = -1;
+  heapPush(startKey);
 
   let expanded = 0;
 
-  while (openSet.length > 0 && expanded < maxExpanded) {
-    // Pop lowest fScore
-    let bestIdx = 0;
-    let bestF = fScore.get(openSet[0]) ?? Infinity;
-    for (let i = 1; i < openSet.length; i++) {
-      const f = fScore.get(openSet[i]) ?? Infinity;
-      if (f < bestF) {
-        bestF = f;
-        bestIdx = i;
+  const tryNeighbor = (
+    current: number,
+    curG: number,
+    nx: number,
+    ny: number,
+    edge: EdgeType
+  ) => {
+    if (!isEdgePassable(edge)) return;
+    const nTile = tiles[ny][nx];
+    if (nTile.surface === 'water') return;
+
+    const nKey = ny * size + nx;
+    if (closedStamp[nKey] === stamp) return;
+
+    const tentativeG = curG + tileMoveCost(nTile.surface);
+    if (seenStamp[nKey] !== stamp) {
+      seenStamp[nKey] = stamp;
+      cameFrom[nKey] = current;
+      gScore[nKey] = tentativeG;
+      fScore[nKey] = tentativeG + Math.abs(goalX - nx) + Math.abs(goalY - ny);
+      heapPush(nKey);
+    } else if (tentativeG < gScore[nKey]) {
+      cameFrom[nKey] = current;
+      gScore[nKey] = tentativeG;
+      fScore[nKey] = tentativeG + Math.abs(goalX - nx) + Math.abs(goalY - ny);
+      const pos = heapPos[nKey];
+      if (pos >= 0) {
+        heapSiftUp(pos);
+      } else {
+        heapPush(nKey);
       }
     }
-    const current = openSet.splice(bestIdx, 1)[0];
+  };
+
+  while (heapLen > 0 && expanded < maxExpanded) {
+    const current = heapPop();
     if (current === goalKey) {
       const path: TileCoord[] = [];
       let cur = current;
-      while (cur !== startKey) {
-        path.push({ x: cur % size, y: Math.floor(cur / size) });
-        const prev = cameFrom.get(cur);
-        if (prev === undefined) break;
-        cur = prev;
+      while (cur !== startKey && cur >= 0) {
+        const y = Math.floor(cur / size);
+        path.push({ x: cur - y * size, y });
+        cur = cameFrom[cur];
       }
       path.reverse();
       return path;
     }
 
-    closed.add(current);
+    closedStamp[current] = stamp;
     expanded++;
 
-    const cx = current % size;
     const cy = Math.floor(current / size);
-    const edges = getTileEdges(cx, cy);
-    const curG = gScore.get(current) ?? Infinity;
+    const cx = current - cy * size;
+    const curG = gScore[current];
 
-    for (const [dx, dy, eIdx] of DIRS) {
-      const nx = cx + dx;
-      const ny = cy + dy;
-      if (!isInBounds(nx, ny, size)) continue;
-      if (tiles[ny][nx].surface === 'water') continue;
-      if (!isEdgePassable(getEdge(world, edges[eIdx]))) continue;
-
-      const nKey = key(nx, ny);
-      if (closed.has(nKey)) continue;
-
-      const tentativeG = curG + tileMoveCost(world, nx, ny);
-      if (tentativeG < (gScore.get(nKey) ?? Infinity)) {
-        cameFrom.set(nKey, current);
-        gScore.set(nKey, tentativeG);
-        fScore.set(nKey, tentativeG + Math.abs(goal.x - nx) + Math.abs(goal.y - ny));
-        if (!openSet.includes(nKey)) {
-          openSet.push(nKey);
-        }
-      }
-    }
+    // Direct 4-neighbor expansion (North, East, South, West) without temporary edge objects
+    if (cy > 0) tryNeighbor(current, curG, cx, cy - 1, hEdges[cy][cx]);
+    if (cx + 1 < size) tryNeighbor(current, curG, cx + 1, cy, vEdges[cy][cx + 1]);
+    if (cy + 1 < size) tryNeighbor(current, curG, cx, cy + 1, hEdges[cy + 1][cx]);
+    if (cx > 0) tryNeighbor(current, curG, cx - 1, cy, vEdges[cy][cx]);
   }
 
   return null;

@@ -5,6 +5,7 @@ import {
   SHOE_DEFS,
   STAFF_ROLE_DEFS,
   STAFF_ZONE_PALETTE,
+  TICKS_PER_DAY,
 } from '../config';
 import type {
   ActionResult,
@@ -197,11 +198,6 @@ export function setGroundskeeperDuty(
   member.duties[duty] = enabled;
 }
 
-function isTileInZone(member: StaffMember, tile: TileCoord): boolean {
-  if (member.workZone.length === 0) return true;
-  return member.workZone.includes(`${tile.x},${tile.y}`);
-}
-
 export const STAFF_XP_PER_LEVEL: Record<number, number> = {
   1: 15,
   2: 25,
@@ -265,6 +261,50 @@ function directionToFacing(dx: number, dy: number): Rotation {
   return dy >= 0 ? 2 : 0;
 }
 
+// Transient per-world unreachable-target cooldown cache so staff never spin on A* every tick
+const UNREACHABLE_COOLDOWN_TICKS = 45;
+const STAFF_IDLE_BACKOFF_TICKS = 8;
+const unreachableCache = new WeakMap<WorldState, Map<string, number>>();
+const staffBackoffCache = new WeakMap<WorldState, Map<string, number>>();
+
+function getWorldAbsTick(world: WorldState): number {
+  return world.totalDaysElapsed * TICKS_PER_DAY + world.clock.tickInDay;
+}
+
+function getUnreachableMap(world: WorldState): Map<string, number> {
+  let map = unreachableCache.get(world);
+  if (!map) {
+    map = new Map<string, number>();
+    unreachableCache.set(world, map);
+  }
+  return map;
+}
+
+function markTargetUnreachable(world: WorldState, staffId: string, tile: TileCoord): void {
+  const map = getUnreachableMap(world);
+  const now = getWorldAbsTick(world);
+  map.set(`${staffId}:${tile.x},${tile.y}`, now + UNREACHABLE_COOLDOWN_TICKS);
+  // Periodically prune expired entries to keep memory tiny
+  if (map.size > 160) {
+    for (const [k, exp] of map.entries()) {
+      if (exp <= now) map.delete(k);
+    }
+  }
+}
+
+function isTargetUnreachable(world: WorldState, staffId: string, tile: TileCoord): boolean {
+  const map = unreachableCache.get(world);
+  if (!map) return false;
+  const key = `${staffId}:${tile.x},${tile.y}`;
+  const exp = map.get(key);
+  if (exp === undefined) return false;
+  if (getWorldAbsTick(world) >= exp) {
+    map.delete(key);
+    return false;
+  }
+  return true;
+}
+
 function isTargetClaimed(
   world: WorldState,
   selfId: string,
@@ -272,6 +312,7 @@ function isTargetClaimed(
   tile: TileCoord,
   horseId?: string
 ): boolean {
+  if (isTargetUnreachable(world, selfId, tile)) return true;
   return world.staff.some((other) => {
     if (other.id === selfId || !other.currentTask) return false;
     if (other.currentTask.kind !== kind) return false;
@@ -286,6 +327,8 @@ function isTargetClaimed(
 function pickNextTask(world: WorldState, member: StaffMember): StaffTask | null {
   const baseWork = Math.max(8, 22 - member.skill * 3);
   const startTile: TileCoord = { x: Math.floor(member.x), y: Math.floor(member.y) };
+  const zoneSet = member.workZone.length > 0 ? new Set(member.workZone) : null;
+  const inZone = (tile: TileCoord): boolean => !zoneSet || zoneSet.has(`${tile.x},${tile.y}`);
 
   const horseTile = (h: Horse): TileCoord => ({
     x: Math.max(0, Math.min(world.size - 1, Math.floor(h.x))),
@@ -303,10 +346,13 @@ function pickNextTask(world: WorldState, member: StaffMember): StaffTask | null 
       if (!h.transitDest || !h.transitDestTile || h.leadByStaffId) continue;
       if (competitionOnly && h.transitDest !== 'competition') continue;
       const ht = horseTile(h);
-      if (!isTileInZone(member, ht)) continue;
+      if (!inZone(ht)) continue;
       if (isTargetClaimed(world, member.id, 'lead_horse', ht, h.id)) continue;
       // Ensure a door/gate path actually exists from horse to destination
-      if (findPath(world, ht, h.transitDestTile) === null) continue;
+      if (findPath(world, ht, h.transitDestTile) === null) {
+        markTargetUnreachable(world, member.id, ht);
+        continue;
+      }
       const destLabel =
         h.transitDest === 'competition'
           ? (h.transitVenueName ?? 'competition')
@@ -328,6 +374,11 @@ function pickNextTask(world: WorldState, member: StaffMember): StaffTask | null 
     }
     return null;
   };
+
+  // Replace O(N) isTileInZone calls inside pickNextTask with O(1) zoneSet lookup
+  function isTileInZone(_m: StaffMember, tile: TileCoord): boolean {
+    return inZone(tile);
+  }
 
   if (member.role === 'caretaker') {
     // 0. Lead horses between stalls & pastures for turnout / bedtime
@@ -1126,16 +1177,39 @@ export function stepStaff(world: WorldState, stepFactor: number): void {
     }
 
     if (!member.currentTask) {
-      const next = pickNextTask(world, member);
-      if (!next) continue;
-      const start = { x: Math.floor(member.x), y: Math.floor(member.y) };
-      const path = findPath(world, start, next.targetTile);
-      if (path === null) {
-        // Target unreachable (e.g., missing barn door or pasture gate); skip for now
+      const nowTick = getWorldAbsTick(world);
+      const backoffMap = staffBackoffCache.get(world);
+      const retryAt = backoffMap?.get(member.id) ?? 0;
+      if (nowTick < retryAt) {
+        member.animPhase += 0.04 * stepFactor;
         continue;
       }
-      member.currentTask = next;
-      member.path = path;
+
+      const start = { x: Math.floor(member.x), y: Math.floor(member.y) };
+      let assigned = false;
+      // Try up to 3 candidate tasks so a single unreachable tile never stalls the staffer
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const next = pickNextTask(world, member);
+        if (!next) break;
+        const path = findPath(world, start, next.targetTile);
+        if (path === null) {
+          markTargetUnreachable(world, member.id, next.targetTile);
+          continue;
+        }
+        member.currentTask = next;
+        member.path = path;
+        assigned = true;
+        break;
+      }
+      if (!assigned) {
+        let bMap = staffBackoffCache.get(world);
+        if (!bMap) {
+          bMap = new Map<string, number>();
+          staffBackoffCache.set(world, bMap);
+        }
+        bMap.set(member.id, nowTick + STAFF_IDLE_BACKOFF_TICKS);
+        continue;
+      }
     }
 
     const task = member.currentTask;

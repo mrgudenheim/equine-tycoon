@@ -1,4 +1,5 @@
 import type {
+  BiomeId,
   BoardingTier,
   BuildTool,
   CompetitionDiscipline,
@@ -951,6 +952,7 @@ export interface ScenarioDefinition {
   icon: string;
   difficulty: string;
   startingCash: number;
+  defaultBiome: BiomeId;
   description: string;
 }
 
@@ -961,6 +963,7 @@ export const SCENARIO_DEFS: Record<ScenarioId, ScenarioDefinition> = {
     icon: '🌱',
     difficulty: 'Starter',
     startingCash: 25000,
+    defaultBiome: 'meadow',
     description:
       'Grow a welcoming countryside riding school: build an arena, care for 3 horses, hire a Trainer, and reach Estate Rating 550.',
   },
@@ -970,6 +973,7 @@ export const SCENARIO_DEFS: Record<ScenarioId, ScenarioDefinition> = {
     icon: '🚩',
     difficulty: 'Intermediate',
     startingCash: 32000,
+    defaultBiome: 'alpine',
     description:
       'Create a three-day eventing destination with Dressage, Show Jumping, and Cross-Country courses and win a Competition Ribbon.',
   },
@@ -979,6 +983,7 @@ export const SCENARIO_DEFS: Record<ScenarioId, ScenarioDefinition> = {
     icon: '🏁',
     difficulty: 'Challenging',
     startingCash: 40000,
+    defaultBiome: 'bluegrass',
     description:
       'Construct a thrilling Race Track with Grandstands, breed a homegrown foal, and win a Derby Race Day!',
   },
@@ -988,10 +993,187 @@ export const SCENARIO_DEFS: Record<ScenarioId, ScenarioDefinition> = {
     icon: '🎨',
     difficulty: 'Relaxed',
     startingCash: 100000,
+    defaultBiome: 'meadow',
     description:
       'Generous $100,000 treasury and open rolling hills to design your dream equestrian estate with no pressure.',
   },
 };
+
+export interface BiomeDefinition {
+  id: BiomeId;
+  label: string;
+  icon: string;
+  tagline: string;
+  perks: string[];
+  /** Visual palette overrides */
+  grassHex: string;
+  dirtHex: string;
+  waterHex: string;
+  cliffLeftHex: string;
+  cliffRightHex: string;
+  skySunny: [string, string, string];
+  skyCloudy: [string, string, string];
+  skyRainy: [string, string, string];
+  /** Gameplay modifiers */
+  grassGrowthMult: number;
+  grazingRecoveryMult: number;
+  thirstDecayMult: number;
+  hoofWearMult: number;
+  woodFenceWearMult: number;
+  rainChanceMult: number;
+  winterHaySpikeMult: number;
+  scenicTrailBonus: number;
+}
+
+export const BIOME_DEFS: Record<BiomeId, BiomeDefinition> = {
+  meadow: {
+    id: 'meadow',
+    label: 'Countryside Meadow',
+    icon: '🌿',
+    tagline: 'Balanced rolling green hills, oak groves & spring pond.',
+    perks: ['Balanced 4-season weather', 'All-around estate terrain'],
+    grassHex: '#68a642',
+    dirtHex: '#9c7750',
+    waterHex: '#3d96c4',
+    cliffLeftHex: '#73583f',
+    cliffRightHex: '#5c4632',
+    skySunny: ['#78a8c8', '#9ec4d4', '#5d7a64'],
+    skyCloudy: ['#6d99b8', '#96b9cc', '#587560'],
+    skyRainy: ['#5a7387', '#768d9e', '#4c5e54'],
+    grassGrowthMult: 1.0,
+    grazingRecoveryMult: 1.0,
+    thirstDecayMult: 1.0,
+    hoofWearMult: 1.0,
+    woodFenceWearMult: 1.0,
+    rainChanceMult: 1.0,
+    winterHaySpikeMult: 1.0,
+    scenicTrailBonus: 0,
+  },
+  bluegrass: {
+    id: 'bluegrass',
+    label: 'Kentucky Bluegrass',
+    icon: '🌾',
+    tagline: 'Deep emerald horse country with wide valleys ideal for Turf Race Tracks.',
+    perks: ['+40% lush pasture regrowth', 'Wide flat racing terrain', 'Fast grass mowing growth'],
+    grassHex: '#4f9c60',
+    dirtHex: '#8d6c49',
+    waterHex: '#3a90b8',
+    cliffLeftHex: '#7a7567',
+    cliffRightHex: '#5e5a4f',
+    skySunny: ['#64a0d1', '#95c5e0', '#4f7a62'],
+    skyCloudy: ['#638eb0', '#8fb2c7', '#4c6d59'],
+    skyRainy: ['#506b80', '#6d8596', '#42594e'],
+    grassGrowthMult: 1.45,
+    grazingRecoveryMult: 1.4,
+    thirstDecayMult: 1.0,
+    hoofWearMult: 0.95,
+    woodFenceWearMult: 1.0,
+    rainChanceMult: 1.0,
+    winterHaySpikeMult: 0.95,
+    scenicTrailBonus: 0.3,
+  },
+  desert: {
+    id: 'desert',
+    label: 'Red Rock Ranch',
+    icon: '🌵',
+    tagline: 'Sun-baked western canyon mesas, oasis spring & saguaro silhouettes.',
+    perks: ['Mostly sunny (rare rain)', 'Higher thirst — use Auto-Waterers', 'Slow grass regrowth'],
+    grassHex: '#b89f5c',
+    dirtHex: '#c47a47',
+    waterHex: '#3aa8b5',
+    cliffLeftHex: '#a85334',
+    cliffRightHex: '#823c23',
+    skySunny: ['#63a8db', '#e6c38c', '#9c6e46'],
+    skyCloudy: ['#7b9eb8', '#cfb898', '#856447'],
+    skyRainy: ['#667885', '#8c8a82', '#695745'],
+    grassGrowthMult: 0.45,
+    grazingRecoveryMult: 0.5,
+    thirstDecayMult: 1.35,
+    hoofWearMult: 1.1,
+    woodFenceWearMult: 0.85,
+    rainChanceMult: 0.2,
+    winterHaySpikeMult: 0.9,
+    scenicTrailBonus: 0.4,
+  },
+  alpine: {
+    id: 'alpine',
+    label: 'Alpine Highlands',
+    icon: '🏔️',
+    tagline: 'Dramatic mountain ridges, snow-dusted spruces & glacial lake.',
+    perks: ['+0.7 Scenic & XC terrain bonus', 'Rocky ground (+25% hoof wear)', 'Harsher Winter hay spikes'],
+    grassHex: '#5b9659',
+    dirtHex: '#82776b',
+    waterHex: '#3580b5',
+    cliffLeftHex: '#6c757d',
+    cliffRightHex: '#50575e',
+    skySunny: ['#5d92c4', '#a8cadb', '#526b66'],
+    skyCloudy: ['#617d96', '#94abb8', '#4c5f5d'],
+    skyRainy: ['#4a5e70', '#6b7e8c', '#3d4d4d'],
+    grassGrowthMult: 0.7,
+    grazingRecoveryMult: 0.85,
+    thirstDecayMult: 0.95,
+    hoofWearMult: 1.25,
+    woodFenceWearMult: 1.0,
+    rainChanceMult: 1.35,
+    winterHaySpikeMult: 1.2,
+    scenicTrailBonus: 0.7,
+  },
+  coastal: {
+    id: 'coastal',
+    label: 'Coastal Cliffs',
+    icon: '🌊',
+    tagline: 'Breezy seaside bluffs, sandy beach cove & turquoise ocean bay.',
+    perks: ['+0.8 Scenic Trail appeal', 'Mild Winters (cheaper Winter hay)', 'Salty air wears Wood fences'],
+    grassHex: '#63a86b',
+    dirtHex: '#b89f74',
+    waterHex: '#2ca9bd',
+    cliffLeftHex: '#a69676',
+    cliffRightHex: '#85775c',
+    skySunny: ['#56a5d4', '#9ed6e3', '#5a8a7e'],
+    skyCloudy: ['#608fad', '#94b8c7', '#53756f'],
+    skyRainy: ['#4b6a7d', '#6d8a99', '#445e5b'],
+    grassGrowthMult: 0.9,
+    grazingRecoveryMult: 0.95,
+    thirstDecayMult: 1.0,
+    hoofWearMult: 0.95,
+    woodFenceWearMult: 1.45,
+    rainChanceMult: 1.3,
+    winterHaySpikeMult: 0.78,
+    scenicTrailBonus: 0.8,
+  },
+  autumn: {
+    id: 'autumn',
+    label: 'Autumn Maple Hollow',
+    icon: '🍂',
+    tagline: 'Crimson & gold maple woodland with a meandering forest brook.',
+    perks: ['+0.9 Scenic Bridle Trail bonus', 'Generous harvest hay savings', 'Dense timber to sculpt around'],
+    grassHex: '#859642',
+    dirtHex: '#8f6440',
+    waterHex: '#3c7da6',
+    cliffLeftHex: '#6b4a33',
+    cliffRightHex: '#523623',
+    skySunny: ['#7899bd', '#d9ba8f', '#6b6e49'],
+    skyCloudy: ['#6e859c', '#b8a892', '#5b5e44'],
+    skyRainy: ['#556473', '#7f8382', '#4a4d3d'],
+    grassGrowthMult: 0.85,
+    grazingRecoveryMult: 1.0,
+    thirstDecayMult: 1.0,
+    hoofWearMult: 1.0,
+    woodFenceWearMult: 1.0,
+    rainChanceMult: 1.05,
+    winterHaySpikeMult: 0.88,
+    scenicTrailBonus: 0.9,
+  },
+};
+
+export const BIOME_ORDER: BiomeId[] = [
+  'meadow',
+  'bluegrass',
+  'desert',
+  'alpine',
+  'coastal',
+  'autumn',
+];
 
 export const EDGE_WEAR_RATES: Record<EdgeType, number> = {
   none: 0,

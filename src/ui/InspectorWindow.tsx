@@ -1,4 +1,5 @@
 import {
+  BIOME_DEFS,
   BREED_DEFS,
   DEFAULT_GROUNDSKEEPER_DUTIES,
   GUEST_ARCHETYPE_DEFS,
@@ -1187,8 +1188,26 @@ export function InspectorWindow({
   }
 
   if (!content) {
+    const biomeDef = BIOME_DEFS[world.biome ?? 'meadow'] ?? BIOME_DEFS.meadow;
     content = (
       <div>
+        <div
+          style={{
+            fontSize: 11,
+            padding: '4px 7px',
+            marginBottom: 8,
+            borderRadius: 3,
+            background: '#efe7d2',
+            border: '1px solid #b5a37e',
+            color: '#3b2e18',
+          }}
+          title={biomeDef.perks.join(' · ')}
+        >
+          <strong>
+            {biomeDef.icon} {biomeDef.label}
+          </strong>{' '}
+          <span style={{ color: '#5c4d35' }}>· {biomeDef.perks[0]}</span>
+        </div>
         <div style={{ fontWeight: 700, marginBottom: 6 }}>
           🏠 Barns ({world.barns.length})
         </div>

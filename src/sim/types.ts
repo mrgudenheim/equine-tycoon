@@ -475,6 +475,7 @@ export interface CompetitionRecord {
 }
 
 export type ScenarioId = 'sandbox' | 'riding_school' | 'eventing_estate' | 'derby_downs';
+export type BiomeId = 'meadow' | 'bluegrass' | 'desert' | 'alpine' | 'coastal' | 'autumn';
 
 export interface ScenarioGoalStatus {
   label: string;
@@ -802,6 +803,7 @@ export interface WorldState {
   foalsBredCount: number;
   scenarioId: ScenarioId;
   scenarioCompleted: boolean;
+  biome?: BiomeId;
   feedInventory: FeedInventory;
   estateDefaultFeedPlan: FeedPlan;
   totalDaysElapsed: number;

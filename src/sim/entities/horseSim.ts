@@ -1,4 +1,4 @@
-import { BREED_DEFS, FORAGE_DEFS, GRAIN_DEFS, SHOE_DEFS, TICKS_PER_DAY } from '../config';
+import { BIOME_DEFS, BREED_DEFS, FORAGE_DEFS, GRAIN_DEFS, SHOE_DEFS, TICKS_PER_DAY } from '../config';
 import { recordExpense, recordIncome } from '../systems/economy';
 import {
   computeEffectiveTemperament,
@@ -566,7 +566,8 @@ export function stepHorses(world: WorldState, stepFactor: number): void {
       }
     }
 
-    // Core need decay per tick (modified by shoes, traits & supplements)
+    // Core need decay per tick (modified by biome, shoes, traits & supplements)
+    const biomeDef = BIOME_DEFS[world.biome ?? 'meadow'] ?? BIOME_DEFS.meadow;
     const shoeWear = SHOE_DEFS[horse.shoeType].wearMultiplier;
     const hoofTraitMult =
       horse.healthTrait === 'sensitive_hooves'
@@ -578,10 +579,13 @@ export function stepHorses(world: WorldState, stepFactor: number): void {
     const omegaGroomMult = hasOmega ? 0.6 : 1.0;
 
     horse.needs.hunger = clamp100(horse.needs.hunger - 0.085 * stepFactor);
-    horse.needs.thirst = clamp100(horse.needs.thirst - 0.095 * stepFactor);
+    horse.needs.thirst = clamp100(
+      horse.needs.thirst - 0.095 * biomeDef.thirstDecayMult * stepFactor
+    );
     horse.needs.grooming = clamp100(horse.needs.grooming - 0.065 * omegaGroomMult * stepFactor);
     horse.needs.hooves = clamp100(
-      horse.needs.hooves - 0.055 * shoeWear * hoofTraitMult * biotinMult * stepFactor
+      horse.needs.hooves -
+        0.055 * shoeWear * hoofTraitMult * biotinMult * biomeDef.hoofWearMult * stepFactor
     );
     if (horse.gait === 'trot') {
       horse.needs.energy = clamp100(horse.needs.energy - 0.14 * stepFactor);

@@ -1,16 +1,28 @@
-import { SCENARIO_DEFS } from '../config';
+import { BIOME_DEFS, MAP_SIZE, SCENARIO_DEFS } from '../config';
 import { createDefaultStudDirectory } from '../entities/breeding';
 import { refreshHorseMarket } from '../entities/horseSim';
-import type { ScenarioGoalStatus, ScenarioId, ScenarioProgress, WorldState } from '../types';
+import type {
+  BiomeId,
+  ScenarioGoalStatus,
+  ScenarioId,
+  ScenarioProgress,
+  WorldState,
+} from '../types';
 import { pushNews } from '../world/buildActions';
 import { createInitialWorld } from '../world/tileGrid';
 import { refreshBoardingInquiries } from '../systems/economy';
 
-export function createScenarioWorld(scenarioId: ScenarioId): WorldState {
+export function createScenarioWorld(
+  scenarioId: ScenarioId,
+  biomeOverride?: BiomeId
+): WorldState {
   const def = SCENARIO_DEFS[scenarioId];
-  const world = createInitialWorld();
+  const biome: BiomeId = biomeOverride ?? def.defaultBiome ?? 'meadow';
+  const biomeDef = BIOME_DEFS[biome];
+  const world = createInitialWorld(MAP_SIZE, biome);
   world.scenarioId = scenarioId;
   world.scenarioCompleted = false;
+  world.biome = biome;
   world.estateName = def.title;
   world.cash = def.startingCash;
   world.studDirectory = createDefaultStudDirectory();
@@ -20,7 +32,7 @@ export function createScenarioWorld(scenarioId: ScenarioId): WorldState {
     {
       id: world.nextId++,
       dayStamp: 'Apr 1, Yr 1',
-      text: `Started ${def.title} ($${def.startingCash.toLocaleString()}) — ${def.description}`,
+      text: `Started ${def.title} in ${biomeDef.icon} ${biomeDef.label} ($${def.startingCash.toLocaleString()}) — ${def.description}`,
       tone: 'info',
     },
   ];

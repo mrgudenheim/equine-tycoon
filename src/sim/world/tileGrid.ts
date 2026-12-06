@@ -6,7 +6,7 @@ import {
   MONTHS,
   STARTING_CASH,
 } from '../config';
-import type { EdgeCoord, EdgeType, TileCoord, WorldState, WorldTile } from '../types';
+import type { BiomeId, EdgeCoord, EdgeType, TileCoord, WorldState, WorldTile } from '../types';
 
 export function isInBounds(x: number, y: number, size: number): boolean {
   return x >= 0 && y >= 0 && x < size && y < size;
@@ -175,7 +175,7 @@ export function relaxHeightsAround(
  * Create a fresh rolling countryside starter estate with a gentle hillside, creek pond,
  * starter gravel lane, and a small example pasture & barn foundation area to explore.
  */
-export function createInitialWorld(size = MAP_SIZE): WorldState {
+export function createInitialWorld(size = MAP_SIZE, biome: BiomeId = 'meadow'): WorldState {
   const heights: number[][] = Array.from({ length: size + 1 }, () =>
     Array.from({ length: size + 1 }, () => 1)
   );
@@ -185,8 +185,13 @@ export function createInitialWorld(size = MAP_SIZE): WorldState {
       y,
       surface: 'grass' as const,
       object: null,
-      grassHeight: 16 + ((x * 7 + y * 13) % 18),
-      grazingHealth: 100,
+      grassHeight:
+        biome === 'desert'
+          ? 8 + ((x * 5 + y * 11) % 10)
+          : biome === 'bluegrass'
+            ? 24 + ((x * 7 + y * 13) % 18)
+            : 16 + ((x * 7 + y * 13) % 18),
+      grazingHealth: biome === 'desert' ? 78 : 100,
       manure: 0,
       footingQuality: 100,
       flowerWater: 100,
@@ -206,28 +211,147 @@ export function createInitialWorld(size = MAP_SIZE): WorldState {
     Array.from({ length: size + 1 }, () => 100)
   );
 
-  // Add a gentle scenic ridge in the north-west corner
-  for (let vy = 0; vy <= 9; vy++) {
-    for (let vx = 0; vx <= 11; vx++) {
-      const dist = Math.hypot(vx - 3, vy - 3);
-      if (dist < 4.2) heights[vy][vx] = 3;
-      else if (dist < 7.2) heights[vy][vx] = 2;
+  // Sculpt biome-specific hills, mesas, bluffs & water features
+  const waterCoords: [number, number][] = [];
+
+  if (biome === 'alpine') {
+    for (let vy = 0; vy <= Math.min(size, 11); vy++) {
+      for (let vx = 0; vx <= size; vx++) {
+        const d1 = Math.hypot(vx - 4, vy - 3);
+        const d2 = Math.hypot(vx - (size - 6), vy - 3);
+        if (d1 < 4.5 || d2 < 3.8) heights[vy][vx] = 4;
+        else if (d1 < 7.5 || d2 < 6.8 || vy <= 3) heights[vy][vx] = 3;
+        else if (vy <= 6 || vx <= 4) heights[vy][vx] = 2;
+      }
+    }
+    relaxHeightsAround(
+      heights,
+      Array.from({ length: Math.min(size, 28) }, (_, i) => [i, 6] as [number, number]),
+      'both'
+    );
+    for (let py = 23; py <= 28; py++) {
+      for (let px = 25; px <= 30; px++) {
+        if (Math.hypot(px - 27.5, py - 25.5) <= 2.9) waterCoords.push([px, py]);
+      }
+    }
+  } else if (biome === 'desert') {
+    for (let vy = 0; vy <= Math.min(size, 10); vy++) {
+      for (let vx = 0; vx <= Math.min(size, 12); vx++) {
+        const d = Math.hypot(vx - 3.5, vy - 3);
+        if (d < 4.2) heights[vy][vx] = 4;
+        else if (d < 6.5) heights[vy][vx] = 3;
+        else if (d < 8.5) heights[vy][vx] = 2;
+      }
+    }
+    for (let vy = 0; vy <= Math.min(size, 8); vy++) {
+      for (let vx = Math.max(0, size - 10); vx <= size; vx++) {
+        const d = Math.hypot(vx - (size - 3), vy - 3);
+        if (d < 3.5) heights[vy][vx] = 3;
+        else if (d < 6.0) heights[vy][vx] = 2;
+      }
+    }
+    relaxHeightsAround(
+      heights,
+      Array.from({ length: Math.min(size, 12) }, (_, i) => [i, 5] as [number, number]),
+      'both'
+    );
+    for (const coord of [
+      [26, 25], [27, 25], [28, 25],
+      [25, 26], [26, 26], [27, 26], [28, 26],
+      [26, 27], [27, 27],
+    ] as [number, number][]) {
+      waterCoords.push(coord);
+    }
+    for (let y = 1; y < size - 1; y++) {
+      for (let x = 1; x < size - 1; x++) {
+        const inCenter = x >= 11 && x <= 24 && y >= 11 && y <= 23;
+        if (inCenter) continue;
+        const h = (x * 19 + y * 31) % 17;
+        if (h < 4) tiles[y][x].surface = 'dirt';
+        else if (h === 5 || h === 6) tiles[y][x].surface = 'sand';
+      }
+    }
+  } else if (biome === 'coastal') {
+    for (let vy = 0; vy <= Math.min(size, 9); vy++) {
+      for (let vx = 0; vx <= Math.min(size, 11); vx++) {
+        const d = Math.hypot(vx - 3, vy - 3);
+        if (d < 5.5) heights[vy][vx] = 2;
+      }
+    }
+    relaxHeightsAround(
+      heights,
+      Array.from({ length: Math.min(size, 10) }, (_, i) => [i, 5] as [number, number]),
+      'both'
+    );
+    for (let py = 20; py < size; py++) {
+      for (let px = 24; px < size; px++) {
+        const distCorner = Math.hypot(px - (size - 1), py - (size - 1));
+        if (distCorner < 9.5) {
+          waterCoords.push([px, py]);
+        } else if (distCorner < 11.8 && isInBounds(px, py, size)) {
+          tiles[py][px].surface = 'sand';
+        }
+      }
+    }
+  } else if (biome === 'bluegrass') {
+    for (let vy = 0; vy <= Math.min(size, 6); vy++) {
+      for (let vx = 0; vx <= size; vx++) {
+        if (vy <= 3 || Math.hypot(vx - 6, vy - 2) < 6) heights[vy][vx] = 2;
+      }
+    }
+    relaxHeightsAround(
+      heights,
+      Array.from({ length: Math.min(size, 26) }, (_, i) => [i, 4] as [number, number]),
+      'both'
+    );
+    for (let py = 12; py <= 26; py++) {
+      const cx = 30 + (py % 5 < 2 ? 0 : -1);
+      waterCoords.push([cx, py], [cx + 1, py]);
+    }
+  } else if (biome === 'autumn') {
+    for (let vy = 0; vy <= Math.min(size, 10); vy++) {
+      for (let vx = 0; vx <= Math.min(size, 12); vx++) {
+        const d = Math.hypot(vx - 3, vy - 3);
+        if (d < 4.2) heights[vy][vx] = 3;
+        else if (d < 7.8) heights[vy][vx] = 2;
+      }
+    }
+    relaxHeightsAround(
+      heights,
+      Array.from({ length: Math.min(size, 12) }, (_, i) => [i, 5] as [number, number]),
+      'both'
+    );
+    for (const coord of [
+      [25, 22], [26, 22], [26, 23], [27, 23],
+      [27, 24], [28, 24], [28, 25], [29, 25],
+      [28, 26], [29, 26], [27, 27], [28, 27],
+    ] as [number, number][]) {
+      waterCoords.push(coord);
+    }
+  } else {
+    for (let vy = 0; vy <= 9; vy++) {
+      for (let vx = 0; vx <= 11; vx++) {
+        const dist = Math.hypot(vx - 3, vy - 3);
+        if (dist < 4.2) heights[vy][vx] = 3;
+        else if (dist < 7.2) heights[vy][vx] = 2;
+      }
+    }
+    relaxHeightsAround(
+      heights,
+      Array.from({ length: 10 }, (_, i) => [i, 4] as [number, number]),
+      'both'
+    );
+    for (const coord of [
+      [26, 24], [27, 24], [28, 24],
+      [25, 25], [26, 25], [27, 25], [28, 25], [29, 25],
+      [26, 26], [27, 26], [28, 26], [29, 26],
+      [27, 27], [28, 27],
+    ] as [number, number][]) {
+      waterCoords.push(coord);
     }
   }
-  relaxHeightsAround(
-    heights,
-    Array.from({ length: 10 }, (_, i) => [i, 4] as [number, number]),
-    'both'
-  );
 
-  // Carve a picturesque pond in the south-east meadow
-  const pondCoords: [number, number][] = [
-    [26, 24], [27, 24], [28, 24],
-    [25, 25], [26, 25], [27, 25], [28, 25], [29, 25],
-    [26, 26], [27, 26], [28, 26], [29, 26],
-    [27, 27], [28, 27],
-  ];
-  for (const [px, py] of pondCoords) {
+  for (const [px, py] of waterCoords) {
     if (isInBounds(px, py, size)) {
       heights[py][px] = 0;
       heights[py][px + 1] = 0;
@@ -236,11 +360,9 @@ export function createInitialWorld(size = MAP_SIZE): WorldState {
       tiles[py][px].surface = 'water';
     }
   }
-  relaxHeightsAround(
-    heights,
-    pondCoords.map(([x, y]) => [x, y]),
-    'down'
-  );
+  if (waterCoords.length > 0) {
+    relaxHeightsAround(heights, waterCoords, 'down');
+  }
 
   // Entrance gravel path leading into the estate from the south edge
   const midX = Math.floor(size / 2);
@@ -251,8 +373,8 @@ export function createInitialWorld(size = MAP_SIZE): WorldState {
     tiles[midX - 2][x].surface = 'path_gravel';
   }
 
-  // Scatter picturesque trees around perimeter and hills (deterministic pseudo-random)
-  let seed = 4219;
+  // Scatter biome-appropriate trees & wildflowers around perimeter and hills (deterministic pseudo-random)
+  let seed = 4219 + biome.charCodeAt(0) * 97;
   const rand = () => {
     seed = (seed * 1664525 + 1013904223) % 4294967296;
     return seed / 4294967296;
@@ -260,18 +382,35 @@ export function createInitialWorld(size = MAP_SIZE): WorldState {
   for (let y = 1; y < size - 1; y++) {
     for (let x = 1; x < size - 1; x++) {
       const t = tiles[y][x];
-      if (t.surface !== 'grass') continue;
-      // Leave central building meadow mostly open
+      if (t.surface !== 'grass' && !(biome === 'desert' && t.surface === 'dirt')) continue;
       const inCenter = x >= 10 && x <= 25 && y >= 10 && y <= 24;
       if (inCenter) continue;
       const r = rand();
       const onHill = getTileMinHeight(heights, x, y) >= 2;
-      if (onHill && r < 0.24) {
-        t.object = { type: 'tree_pine', facing: 0 };
-      } else if (!onHill && r < 0.08) {
-        t.object = { type: r < 0.045 ? 'tree_oak' : 'tree_pine', facing: 0 };
-      } else if (r > 0.965) {
-        t.object = { type: 'flowers', facing: 0 };
+
+      if (biome === 'alpine') {
+        if (onHill && r < 0.34) t.object = { type: 'tree_pine', facing: 0 };
+        else if (!onHill && r < 0.12) t.object = { type: 'tree_pine', facing: 0 };
+        else if (r > 0.965) t.object = { type: 'flowers', facing: 0 };
+      } else if (biome === 'desert') {
+        if (r < 0.085) t.object = { type: r < 0.065 ? 'tree_pine' : 'tree_oak', facing: 0 };
+        else if (r > 0.975) t.object = { type: 'flowers', facing: 0 };
+      } else if (biome === 'autumn') {
+        if (onHill && r < 0.32) t.object = { type: 'tree_oak', facing: 0 };
+        else if (!onHill && r < 0.16) t.object = { type: r < 0.13 ? 'tree_oak' : 'tree_pine', facing: 0 };
+        else if (r > 0.96) t.object = { type: 'flowers', facing: 0 };
+      } else if (biome === 'bluegrass') {
+        if (onHill && r < 0.16) t.object = { type: 'tree_oak', facing: 0 };
+        else if (!onHill && r < 0.055) t.object = { type: 'tree_oak', facing: 0 };
+        else if (r > 0.955) t.object = { type: 'flowers', facing: 0 };
+      } else if (biome === 'coastal') {
+        if (onHill && r < 0.2) t.object = { type: 'tree_pine', facing: 0 };
+        else if (!onHill && r < 0.07) t.object = { type: r < 0.05 ? 'tree_pine' : 'tree_oak', facing: 0 };
+        else if (r > 0.965) t.object = { type: 'flowers', facing: 0 };
+      } else {
+        if (onHill && r < 0.24) t.object = { type: 'tree_pine', facing: 0 };
+        else if (!onHill && r < 0.08) t.object = { type: r < 0.045 ? 'tree_oak' : 'tree_pine', facing: 0 };
+        else if (r > 0.965) t.object = { type: 'flowers', facing: 0 };
       }
     }
   }
@@ -330,6 +469,7 @@ export function createInitialWorld(size = MAP_SIZE): WorldState {
     foalsBredCount: 0,
     scenarioId: 'riding_school',
     scenarioCompleted: false,
+    biome,
     feedInventory: {
       grass_hay: 40,
       alfalfa: 15,

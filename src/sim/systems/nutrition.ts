@@ -1,5 +1,6 @@
 import {
   BASE_TREAT_PRICE,
+  BIOME_DEFS,
   DEFAULT_FEED_PLAN,
   FORAGE_DEFS,
   GRAIN_DEFS,
@@ -9,6 +10,7 @@ import {
 } from '../config';
 import type {
   ActionResult,
+  BiomeId,
   FeedPlan,
   Horse,
   SupplementType,
@@ -66,13 +68,20 @@ export function getSeasonInfo(month: number): SeasonMarketInfo {
   };
 }
 
-export function getFeedUnitPrice(item: FeedItemKey, month: number): number {
+export function getFeedUnitPrice(item: FeedItemKey, month: number, biome?: BiomeId): number {
   const s = getSeasonInfo(month);
+  const bDef = BIOME_DEFS[biome ?? 'meadow'] ?? BIOME_DEFS.meadow;
+  const hayMult =
+    s.season === 'Winter'
+      ? 1 + (s.hayMultiplier - 1) * bDef.winterHaySpikeMult
+      : s.season === 'Autumn' && biome === 'autumn'
+        ? s.hayMultiplier * 0.92
+        : s.hayMultiplier;
   switch (item) {
     case 'grass_hay':
-      return Math.max(2, Math.round(FORAGE_DEFS.grass_hay.baseUnitCost * s.hayMultiplier));
+      return Math.max(2, Math.round(FORAGE_DEFS.grass_hay.baseUnitCost * hayMult));
     case 'alfalfa':
-      return Math.max(4, Math.round(FORAGE_DEFS.alfalfa.baseUnitCost * s.hayMultiplier));
+      return Math.max(4, Math.round(FORAGE_DEFS.alfalfa.baseUnitCost * hayMult));
     case 'grain':
       return Math.max(4, Math.round(GRAIN_DEFS.light.baseUnitCost * s.grainMultiplier));
     case 'treats':
@@ -117,7 +126,7 @@ export function buyBulkFeed(
   }
 
   const actualQty = Math.min(qty, space);
-  const unitPrice = getFeedUnitPrice(item, world.clock.month);
+  const unitPrice = getFeedUnitPrice(item, world.clock.month, world.biome);
   const bulkDiscount = actualQty >= 25 ? 0.9 : 1.0;
   const cost = Math.max(1, Math.round(actualQty * unitPrice * bulkDiscount));
 
@@ -177,10 +186,10 @@ export function computeEffectiveTemperament(horse: Horse, plan: FeedPlan): numbe
   return Math.max(10, Math.min(100, horse.stats.temperament + calmingBonus - hotPenalty));
 }
 
-export function getPlanDailyCost(plan: FeedPlan, month: number): number {
-  const forageCost = getFeedUnitPrice(plan.forage, month);
+export function getPlanDailyCost(plan: FeedPlan, month: number, biome?: BiomeId): number {
+  const forageCost = getFeedUnitPrice(plan.forage, month, biome);
   const grainUnits = GRAIN_DEFS[plan.grain].unitsPerFeed;
-  const grainCost = grainUnits * getFeedUnitPrice('grain', month);
+  const grainCost = grainUnits * getFeedUnitPrice('grain', month, biome);
   const supCost = plan.supplements.reduce((sum, s) => sum + SUPPLEMENT_DEFS[s].dailyCost, 0);
   return forageCost + grainCost + supCost;
 }
@@ -188,7 +197,7 @@ export function getPlanDailyCost(plan: FeedPlan, month: number): number {
 export function estimateEstateDailyFeedCost(world: WorldState): number {
   return world.horses.reduce((sum, h) => {
     const plan = resolveHorseFeedPlan(world, h);
-    return sum + getPlanDailyCost(plan, world.clock.month);
+    return sum + getPlanDailyCost(plan, world.clock.month, world.biome);
   }, 0);
 }
 

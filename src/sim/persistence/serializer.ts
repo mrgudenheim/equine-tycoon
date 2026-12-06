@@ -62,6 +62,7 @@ export function deserializeWorld(json: string): WorldState {
   if (typeof parsed.foalsBredCount !== 'number') parsed.foalsBredCount = 0;
   if (!parsed.scenarioId) parsed.scenarioId = 'riding_school';
   if (typeof parsed.scenarioCompleted !== 'boolean') parsed.scenarioCompleted = false;
+  if (!parsed.biome) parsed.biome = 'meadow';
   if (!Array.isArray(parsed.hEdgeDurability)) {
     parsed.hEdgeDurability = Array.from({ length: parsed.size + 1 }, () =>
       Array.from({ length: parsed.size }, () => 100)

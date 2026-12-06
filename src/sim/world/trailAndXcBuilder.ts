@@ -1,3 +1,4 @@
+import { BIOME_DEFS } from '../config';
 import type {
   CrossCountryCourse,
   TileCoord,
@@ -174,8 +175,9 @@ export function recomputeTrails(world: WorldState): TrailCourse[] {
       const { scenicScore, elevationGain } = evaluateSceneryAround(world, comp);
       const lengthTiles = comp.length;
 
+      const biomeBonus = (BIOME_DEFS[world.biome ?? 'meadow'] ?? BIOME_DEFS.meadow).scenicTrailBonus;
       const lengthRating = round1(1.8 + Math.min(8.2, lengthTiles * 0.34));
-      const scenic = round1(scenicScore + Math.min(1.2, bridgeCount * 0.5));
+      const scenic = round1(scenicScore + Math.min(1.2, bridgeCount * 0.5) + biomeBonus);
       const relaxation = round1(
         5.0 +
           (isLoop ? 1.5 : 0.4) +

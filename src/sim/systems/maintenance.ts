@@ -1,4 +1,4 @@
-import { EDGE_WEAR_RATES } from '../config';
+import { BIOME_DEFS, EDGE_WEAR_RATES } from '../config';
 import type { ActionResult, EdgeCoord, WorldState } from '../types';
 import { pushNews, recomputeEstateRating } from '../world/buildActions';
 import { recomputePastures } from '../world/pastureBuilder';
@@ -59,6 +59,7 @@ function clamp100(v: number): number {
  * water trough depletion, flower drying, and fence/wall durability wear.
  */
 export function stepMaintenance(world: WorldState, stepFactor: number): void {
+  const biomeDef = BIOME_DEFS[world.biome ?? 'meadow'] ?? BIOME_DEFS.meadow;
   const season = getSeasonInfo(world.clock.month).season;
   const growthMult =
     season === 'Spring' ? 1.15 : season === 'Summer' ? 1.0 : season === 'Autumn' ? 0.55 : 0.05;
@@ -106,14 +107,16 @@ export function stepMaintenance(world: WorldState, stepFactor: number): void {
           if (pid || isManagedGroundsTile(world, x, y)) {
             const tileVariance = 0.72 + (((x * 37 + y * 17) % 11) / 10) * 0.56;
             tile.grassHeight = clamp100(
-              (tile.grassHeight ?? 20) + 0.024 * growthMult * tileVariance * stepFactor
+              (tile.grassHeight ?? 20) +
+                0.024 * growthMult * biomeDef.grassGrowthMult * tileVariance * stepFactor
             );
           }
           // Resting pastures (no horses assigned) naturally regrow lush grazing turf!
           if (!pid || !activePastureIds.has(pid)) {
             if ((tile.grazingHealth ?? 100) < 100) {
               tile.grazingHealth = clamp100(
-                (tile.grazingHealth ?? 100) + 0.06 * growthMult * stepFactor
+                (tile.grazingHealth ?? 100) +
+                  0.06 * growthMult * biomeDef.grazingRecoveryMult * stepFactor
               );
             }
           }
@@ -138,8 +141,11 @@ export function stepMaintenance(world: WorldState, stepFactor: number): void {
   const wearEdge = (edge: EdgeCoord) => {
     const type = getEdge(world, edge);
     if (type === 'none') return;
-    const rate = EDGE_WEAR_RATES[type] ?? 0;
-    if (rate <= 0) return;
+    const baseRate = EDGE_WEAR_RATES[type] ?? 0;
+    if (baseRate <= 0) return;
+    const biomeFenceMult =
+      type === 'fence_wood' || type === 'pasture_gate' ? biomeDef.woodFenceWearMult : 1.0;
+    const rate = baseRate * biomeFenceMult;
     const prev = getEdgeDurability(world, edge);
     if (prev <= 0) return;
     const next = Math.max(0, prev - rate * stepFactor);

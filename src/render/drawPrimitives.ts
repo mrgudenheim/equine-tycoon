@@ -1,4 +1,5 @@
-import type { EdgeType, SurfaceType, TileObjectType } from '../sim/types';
+import { BIOME_DEFS } from '../sim/config';
+import type { BiomeId, EdgeType, SurfaceType, TileObjectType } from '../sim/types';
 import type { ScreenPoint } from './isoMath';
 
 function shadeHex(hex: string, delta: number): string {
@@ -36,10 +37,19 @@ export function drawGroundTile(
   slopeShade: number,
   showGrid: boolean,
   timeSec: number,
-  wear?: { grassHeight?: number; grazingHealth?: number; manure?: number; footingQuality?: number }
+  wear?: { grassHeight?: number; grazingHealth?: number; manure?: number; footingQuality?: number },
+  biome: BiomeId = 'meadow'
 ): void {
   const checker = (wx + wy) % 2 === 0 ? 4 : -4;
-  const base = SURFACE_BASE_COLORS[surface];
+  const bDef = BIOME_DEFS[biome] ?? BIOME_DEFS.meadow;
+  const base =
+    surface === 'grass'
+      ? bDef.grassHex
+      : surface === 'dirt'
+        ? bDef.dirtHex
+        : surface === 'water'
+          ? bDef.waterHex
+          : SURFACE_BASE_COLORS[surface];
   const fill =
     surface === 'water'
       ? shadeHex(base, Math.round(Math.sin(timeSec * 2 + wx * 0.7 + wy * 0.5) * 7))
@@ -198,15 +208,17 @@ export function drawIslandSkirt(
   p1: ScreenPoint,
   p2: ScreenPoint,
   depthPx: number,
-  isRightSide: boolean
+  isRightSide: boolean,
+  biome: BiomeId = 'meadow'
 ): void {
+  const bDef = BIOME_DEFS[biome] ?? BIOME_DEFS.meadow;
   ctx.beginPath();
   ctx.moveTo(p1.sx, p1.sy);
   ctx.lineTo(p2.sx, p2.sy);
   ctx.lineTo(p2.sx, p2.sy + depthPx);
   ctx.lineTo(p1.sx, p1.sy + depthPx);
   ctx.closePath();
-  ctx.fillStyle = isRightSide ? '#5c4632' : '#73583f';
+  ctx.fillStyle = isRightSide ? bDef.cliffRightHex : bDef.cliffLeftHex;
   ctx.fill();
   ctx.strokeStyle = '#3d2d1f';
   ctx.lineWidth = 0.8;
@@ -491,7 +503,7 @@ export function drawTileObject(
   cy: number,
   type: TileObjectType,
   alpha = 1,
-  meta?: { troughLevel?: number; flowerWater?: number }
+  meta?: { troughLevel?: number; flowerWater?: number; biome?: BiomeId; tileSeed?: number }
 ): void {
   if (type === 'none') return;
   ctx.save();
@@ -768,12 +780,31 @@ export function drawTileObject(
       // Trunk
       ctx.fillStyle = '#634124';
       ctx.fillRect(cx - 3, cy - 16, 6, 17);
-      // Layered lush crown
+      // Biome-themed deciduous canopy (crimson/amber/gold maples in Autumn, sage cottonwoods in Desert!)
+      const b = meta?.biome ?? 'meadow';
+      const variant = (meta?.tileSeed ?? 0) % 3;
+      let c1 = '#3b7a2c';
+      let c2 = '#336b25';
+      let c3 = '#4c9438';
+      let c4 = '#63ad4b';
+      if (b === 'autumn') {
+        if (variant === 0) {
+          c1 = '#a82c1d'; c2 = '#8c2216'; c3 = '#cc4129'; c4 = '#e36334';
+        } else if (variant === 1) {
+          c1 = '#bf5b1d'; c2 = '#9c4714'; c3 = '#e07a28'; c4 = '#f2a138';
+        } else {
+          c1 = '#b5841d'; c2 = '#946b14'; c3 = '#d9a529'; c4 = '#f0c748';
+        }
+      } else if (b === 'desert') {
+        c1 = '#738c42'; c2 = '#5e7334'; c3 = '#8ba651'; c4 = '#a6bf65';
+      } else if (b === 'bluegrass') {
+        c1 = '#2d753d'; c2 = '#235e30'; c3 = '#3d8f4f'; c4 = '#55ab67';
+      }
       const puffs: [number, number, number, string][] = [
-        [cx - 8, cy - 22, 11, '#3b7a2c'],
-        [cx + 8, cy - 21, 10, '#336b25'],
-        [cx, cy - 29, 13, '#4c9438'],
-        [cx - 4, cy - 31, 8, '#63ad4b'],
+        [cx - 8, cy - 22, 11, c1],
+        [cx + 8, cy - 21, 10, c2],
+        [cx, cy - 29, 13, c3],
+        [cx - 4, cy - 31, 8, c4],
       ];
       for (const [px, py, r, col] of puffs) {
         ctx.fillStyle = col;
@@ -785,16 +816,48 @@ export function drawTileObject(
     }
 
     case 'tree_pine': {
+      const b = meta?.biome ?? 'meadow';
       ctx.fillStyle = 'rgba(10, 30, 15, 0.25)';
       ctx.beginPath();
       ctx.ellipse(cx + 2, cy + 2, 12, 6, 0, 0, Math.PI * 2);
       ctx.fill();
+
+      if (b === 'desert') {
+        // Iconic Western Saguaro Cactus!
+        ctx.strokeStyle = '#3f783b';
+        ctx.lineCap = 'round';
+        ctx.lineWidth = 6.5;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy + 1);
+        ctx.lineTo(cx, cy - 27);
+        ctx.stroke();
+        ctx.lineWidth = 4.6;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy - 13);
+        ctx.lineTo(cx - 7, cy - 13);
+        ctx.lineTo(cx - 7, cy - 22);
+        ctx.moveTo(cx, cy - 9);
+        ctx.lineTo(cx + 7, cy - 9);
+        ctx.lineTo(cx + 7, cy - 18);
+        ctx.stroke();
+        ctx.strokeStyle = '#5ca354';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(cx - 1, cy - 2);
+        ctx.lineTo(cx - 1, cy - 25);
+        ctx.stroke();
+        break;
+      }
+
       ctx.fillStyle = '#573920';
       ctx.fillRect(cx - 2.5, cy - 10, 5, 11);
+      const t1 = b === 'alpine' ? '#244a52' : b === 'coastal' ? '#2c5e4b' : '#245232';
+      const t2 = b === 'alpine' ? '#2f5f69' : b === 'coastal' ? '#39785f' : '#2d663e';
+      const t3 = b === 'alpine' ? '#3d7782' : b === 'coastal' ? '#499173' : '#387d4c';
       const tiers: [number, number, number, string][] = [
-        [cy - 8, 15, 14, '#245232'],
-        [cy - 18, 12, 13, '#2d663e'],
-        [cy - 28, 9, 13, '#387d4c'],
+        [cy - 8, 15, 14, t1],
+        [cy - 18, 12, 13, t2],
+        [cy - 28, 9, 13, t3],
       ];
       for (const [baseY, halfW, h, col] of tiers) {
         ctx.beginPath();
@@ -803,6 +866,16 @@ export function drawTileObject(
         ctx.lineTo(cx + halfW, baseY);
         ctx.closePath();
         ctx.fillStyle = col;
+        ctx.fill();
+      }
+      if (b === 'alpine') {
+        // Subtle alpine snow-dusted spruce tip
+        ctx.beginPath();
+        ctx.moveTo(cx - 4.5, cy - 34);
+        ctx.lineTo(cx, cy - 41);
+        ctx.lineTo(cx + 4.5, cy - 34);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(240, 248, 255, 0.85)';
         ctx.fill();
       }
       break;

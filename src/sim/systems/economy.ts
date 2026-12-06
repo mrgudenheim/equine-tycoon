@@ -1,4 +1,5 @@
 import {
+  BIOME_DEFS,
   BOARDING_TIER_DEFS,
   LOAN_INCREMENT,
   MAX_LOAN_BALANCE,
@@ -119,15 +120,16 @@ export function rollDailyWeather(
   rng: () => number = Math.random
 ): WeatherType {
   const season = getSeasonInfo(world.clock.month).season;
+  const biomeDef = BIOME_DEFS[world.biome ?? 'meadow'] ?? BIOME_DEFS.meadow;
   const r = rng();
-  let next: WeatherType = 'sunny';
-  if (season === 'Summer') {
-    next = r < 0.68 ? 'sunny' : r < 0.88 ? 'partly_cloudy' : 'rainy';
-  } else if (season === 'Spring' || season === 'Autumn') {
-    next = r < 0.45 ? 'sunny' : r < 0.72 ? 'partly_cloudy' : 'rainy';
-  } else {
-    next = r < 0.35 ? 'sunny' : r < 0.72 ? 'partly_cloudy' : 'rainy';
-  }
+  const baseRain =
+    season === 'Summer' ? 0.12 : season === 'Spring' || season === 'Autumn' ? 0.28 : 0.28;
+  const baseCloudy =
+    season === 'Summer' ? 0.2 : season === 'Spring' || season === 'Autumn' ? 0.27 : 0.37;
+  const rainProb = Math.min(0.65, baseRain * biomeDef.rainChanceMult);
+  const cloudyProb = Math.min(0.45, baseCloudy * (biomeDef.rainChanceMult < 0.5 ? 0.6 : 1));
+  const next: WeatherType =
+    r < rainProb ? 'rainy' : r < rainProb + cloudyProb ? 'partly_cloudy' : 'sunny';
   if (next === 'rainy' && world.weather !== 'rainy') {
     pushNews(
       world,

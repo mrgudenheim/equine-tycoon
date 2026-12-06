@@ -110,7 +110,7 @@ export function FeedRoomModal({
 
           <div className="listing-grid" style={{ marginTop: 10 }}>
             {FEED_ITEMS.map((item) => {
-              const unitPrice = getFeedUnitPrice(item.key, world.clock.month);
+              const unitPrice = getFeedUnitPrice(item.key, world.clock.month, world.biome);
               const stock = world.feedInventory[item.key];
               const cost10 = unitPrice * 10;
               const cost25 = Math.round(unitPrice * 25 * 0.9);

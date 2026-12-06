@@ -1,4 +1,4 @@
-import { TOOL_DEFS } from '../sim/config';
+import { BIOME_DEFS, TOOL_DEFS } from '../sim/config';
 import type {
   ActionResult,
   BuildTool,
@@ -172,22 +172,20 @@ export function renderWorld(
 ): void {
   const { size, heights, tiles } = world;
   const rot = cam.rotation;
+  const biome = world.biome ?? 'meadow';
+  const biomeDef = BIOME_DEFS[biome] ?? BIOME_DEFS.meadow;
 
-  // Sky / backdrop gradient (responds smoothly to live weather!)
+  // Sky / backdrop gradient (responds smoothly to both biome & live weather!)
   const bgGrad = ctx.createLinearGradient(0, 0, 0, viewportH);
-  if (world.weather === 'rainy') {
-    bgGrad.addColorStop(0, '#5a7387');
-    bgGrad.addColorStop(0.55, '#768d9e');
-    bgGrad.addColorStop(1, '#4c5e54');
-  } else if (world.weather === 'partly_cloudy') {
-    bgGrad.addColorStop(0, '#6d99b8');
-    bgGrad.addColorStop(0.55, '#96b9cc');
-    bgGrad.addColorStop(1, '#587560');
-  } else {
-    bgGrad.addColorStop(0, '#78a8c8');
-    bgGrad.addColorStop(0.55, '#9ec4d4');
-    bgGrad.addColorStop(1, '#5d7a64');
-  }
+  const skyStops =
+    world.weather === 'rainy'
+      ? biomeDef.skyRainy
+      : world.weather === 'partly_cloudy'
+        ? biomeDef.skyCloudy
+        : biomeDef.skySunny;
+  bgGrad.addColorStop(0, skyStops[0]);
+  bgGrad.addColorStop(0.55, skyStops[1]);
+  bgGrad.addColorStop(1, skyStops[2]);
   ctx.fillStyle = bgGrad;
   ctx.fillRect(0, 0, viewportW, viewportH);
 
@@ -206,12 +204,23 @@ export function renderWorld(
       const tile = tiles[wy][wx];
       const quad = getTilePolygon(wx, wy, heights, rot, size);
       const slopeShade = computeSlopeShade(heights, wx, wy, rot);
-      drawGroundTile(ctx, quad, tile.surface, wx, wy, slopeShade, opts.showGrid, opts.timeSec, {
-        grassHeight: tile.grassHeight,
-        grazingHealth: tile.grazingHealth,
-        manure: tile.manure,
-        footingQuality: tile.footingQuality,
-      });
+      drawGroundTile(
+        ctx,
+        quad,
+        tile.surface,
+        wx,
+        wy,
+        slopeShade,
+        opts.showGrid,
+        opts.timeSec,
+        {
+          grassHeight: tile.grassHeight,
+          grazingHealth: tile.grazingHealth,
+          manure: tile.manure,
+          footingQuality: tile.footingQuality,
+        },
+        biome
+      );
 
       // Maintenance Heatmap Overlay highlights overgrown grass, manure, worn turf, dirty stalls & wilted flowers
       if (opts.showMaintenanceOverlay) {
@@ -252,10 +261,10 @@ export function renderWorld(
 
       // Draw diorama earth skirt on the two front-most edges of the island
       if (rx === size - 1) {
-        drawIslandSkirt(ctx, quad[1], quad[2], 24, true);
+        drawIslandSkirt(ctx, quad[1], quad[2], 24, true, biome);
       }
       if (ry === size - 1) {
-        drawIslandSkirt(ctx, quad[3], quad[2], 24, false);
+        drawIslandSkirt(ctx, quad[3], quad[2], 24, false, biome);
       }
     }
   }
@@ -448,6 +457,8 @@ export function renderWorld(
         drawTileObject(ctx, cx, cy, tile.object.type, 1, {
           troughLevel: tile.object.troughLevel,
           flowerWater: tile.flowerWater,
+          biome,
+          tileSeed: wx * 13 + wy * 7,
         });
         // Dirty stall bedding tint when cleanliness drops
         if (tile.object.type === 'stall' && (tile.object.cleanliness ?? 100) < 65) {

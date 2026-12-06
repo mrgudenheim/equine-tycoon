@@ -56,6 +56,7 @@ import {
 import { stepSimulation } from './sim/systems/simulation';
 import type {
   ActionResult,
+  BiomeId,
   BuildTool,
   CompetitionDiscipline,
   CompetitionRecord,
@@ -110,8 +111,11 @@ import { TrackBuilderPanel } from './ui/TrackBuilderPanel';
 
 void _unusedInit;
 
-function createFreshEstate(scenario: ScenarioId = 'riding_school'): WorldState {
-  return createScenarioWorld(scenario);
+function createFreshEstate(
+  scenario: ScenarioId = 'riding_school',
+  biome?: BiomeId
+): WorldState {
+  return createScenarioWorld(scenario, biome);
 }
 
 function createInitialAppWorld(): WorldState {
@@ -717,8 +721,8 @@ export function App() {
     }
   };
 
-  const handleStartScenario = (scenarioId: ScenarioId) => {
-    worldRef.current = createFreshEstate(scenarioId);
+  const handleStartScenario = (scenarioId: ScenarioId, biome?: BiomeId) => {
+    worldRef.current = createFreshEstate(scenarioId, biome);
     camRef.current = createInitialCamera(worldRef.current.size);
     undoStackRef.current = [];
     setUndoCount(0);

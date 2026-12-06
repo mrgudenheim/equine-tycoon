@@ -40,6 +40,7 @@ interface InspectorWindowProps {
   world: WorldState;
   selection: SelectionTarget;
   showOverview: boolean;
+  isCompact?: boolean;
   onSelect: (sel: SelectionTarget) => void;
   onRenameBarn: (id: string, name: string) => void;
   onChangeBarnFeedPlan: (id: string, plan: FeedPlan) => void;
@@ -971,6 +972,7 @@ export function InspectorWindow({
   world,
   selection,
   showOverview,
+  isCompact = false,
   onSelect,
   onRenameBarn,
   onChangeBarnFeedPlan,
@@ -1394,7 +1396,7 @@ export function InspectorWindow({
   }
 
   return (
-    <aside className="rct-window inspector-dock">
+    <aside className={`rct-window inspector-dock ${isCompact ? 'inspector-dock-mobile' : ''}`}>
       <div className={`rct-titlebar ${headerClass}`}>
         <span>{title}</span>
         <button className="rct-close-btn" onClick={onClose} aria-label="Close Inspector">

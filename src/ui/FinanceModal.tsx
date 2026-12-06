@@ -265,13 +265,15 @@ export function FinanceModal({
                           className="facility-list-item"
                           style={{
                             marginBottom: 0,
+                            flexWrap: 'wrap',
+                            gap: '4px 10px',
                             borderColor: isSel ? '#2d5c3b' : undefined,
                             background: isSel ? '#e4f0e4' : undefined,
                           }}
                           onClick={() => setSelectedMonthIdx(idx)}
                         >
                           <strong>{m.monthLabel}</strong>
-                          <span style={{ display: 'flex', gap: 12, fontSize: 12 }}>
+                          <span style={{ display: 'flex', flexWrap: 'wrap', gap: '2px 10px', fontSize: 12 }}>
                             <span style={{ color: '#246b34' }}>
                               In: +${mt.totalIncome.toLocaleString()}
                             </span>

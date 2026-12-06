@@ -4,17 +4,21 @@ import type { BuildTool, ToolCategory } from '../sim/types';
 interface BuildToolbarProps {
   activeCategory: ToolCategory;
   activeTool: BuildTool;
+  isCompact?: boolean;
   onSelectCategory: (cat: ToolCategory) => void;
   onSelectTool: (tool: BuildTool) => void;
   onOpenTrackBuilder: () => void;
+  onCloseDrawer?: () => void;
 }
 
 export function BuildToolbar({
   activeCategory,
   activeTool,
+  isCompact = false,
   onSelectCategory,
   onSelectTool,
   onOpenTrackBuilder,
+  onCloseDrawer,
 }: BuildToolbarProps) {
   const toolsInCategory = Object.values(TOOL_DEFS).filter(
     (t) =>
@@ -25,10 +29,20 @@ export function BuildToolbar({
   const currentDef = TOOL_DEFS[activeTool];
 
   return (
-    <aside className="rct-window build-dock">
+    <aside className={`rct-window build-dock ${isCompact ? 'build-dock-mobile' : ''}`}>
       <div className="rct-titlebar">
         <span>🔨 Estate Construction</span>
-        <span style={{ fontSize: 10, opacity: 0.9 }}>v1.0</span>
+        {isCompact && onCloseDrawer ? (
+          <button
+            className="rct-close-btn"
+            onClick={onCloseDrawer}
+            aria-label="Close Build Tools"
+          >
+            ✕
+          </button>
+        ) : (
+          <span style={{ fontSize: 10, opacity: 0.9 }}>v1.0</span>
+        )}
       </div>
 
       <div className="category-tabs">
@@ -76,7 +90,8 @@ export function BuildToolbar({
         <div style={{ marginTop: 3 }}>{currentDef.description}</div>
         {currentDef.target === 'edge' && (
           <div style={{ marginTop: 4, color: '#2b5936', fontWeight: 600 }}>
-            Tip: Click or drag along tile borders to place {currentDef.shortLabel}.
+            Tip: {isCompact ? 'Tap (or enable Paint to drag)' : 'Click or drag'} along tile borders
+            to place {currentDef.shortLabel}.
           </div>
         )}
       </div>

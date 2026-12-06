@@ -12,6 +12,9 @@ interface TopBarProps {
   showMaintenanceOverlay: boolean;
   audioMuted: boolean;
   hasSave: boolean;
+  isCompact?: boolean;
+  isMenuOpen?: boolean;
+  onToggleMobileMenu?: () => void;
   onSetSpeed: (speed: 0 | 1 | 2 | 4) => void;
   onSelectInspect: () => void;
   onToggleBulldoze: () => void;
@@ -46,6 +49,9 @@ export function TopBar({
   showMaintenanceOverlay,
   audioMuted,
   hasSave,
+  isCompact = false,
+  isMenuOpen = false,
+  onToggleMobileMenu,
   onSetSpeed,
   onSelectInspect,
   onToggleBulldoze,
@@ -70,8 +76,60 @@ export function TopBar({
 }: TopBarProps) {
   const monthName = MONTHS[(world.clock.month - 1) % 12];
   const dateStr = `${monthName} ${world.clock.day}, Yr ${world.clock.year}`;
+  const shortDateStr = `${monthName} ${world.clock.day}`;
   const weatherIcon =
     world.weather === 'rainy' ? '🌧️' : world.weather === 'partly_cloudy' ? '⛅' : '☀️';
+
+  if (isCompact) {
+    const nextSpeed: Record<0 | 1 | 2 | 4, 0 | 1 | 2 | 4> = { 0: 1, 1: 2, 2: 4, 4: 0 };
+    return (
+      <header className="rct-window top-bar top-bar-compact">
+        <div className="top-compact-stats">
+          <button
+            className="stat-pill cash"
+            style={{ cursor: 'pointer' }}
+            onClick={() => onOpenFinanceModal('ledger')}
+            title="Open Finances"
+          >
+            💰${world.cash.toLocaleString()}
+          </button>
+          <div className="stat-pill rating" title="Estate Rating">
+            ⭐{world.estateRating}
+          </div>
+          <div className="stat-pill" title={`${dateStr} (${world.weather})`}>
+            {weatherIcon} {shortDateStr}
+          </div>
+          <button
+            className="stat-pill"
+            style={{ cursor: 'pointer' }}
+            onClick={() => onOpenFinanceModal('pricing')}
+            title="Guests & Thoughts"
+          >
+            🚶{world.guests?.length ?? 0}
+          </button>
+        </div>
+
+        <div className="top-compact-controls">
+          <button
+            className={`rct-btn ${world.clock.speed === 0 ? 'danger' : 'active-accent'}`}
+            onClick={() => onSetSpeed(nextSpeed[world.clock.speed])}
+            title="Tap to cycle simulation speed (Pause / 1x / 2x / 4x)"
+            aria-label="Cycle simulation speed"
+          >
+            {world.clock.speed === 0 ? '⏸' : `${world.clock.speed}x`}
+          </button>
+          <button
+            className={`rct-btn ${isMenuOpen ? 'active-accent' : ''}`}
+            onClick={onToggleMobileMenu}
+            aria-label="Open View and Estate Menu"
+            title="View, Save & Options"
+          >
+            ☰
+          </button>
+        </div>
+      </header>
+    );
+  }
 
   return (
     <header className="rct-window top-bar">

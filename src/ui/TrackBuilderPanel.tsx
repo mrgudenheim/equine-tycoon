@@ -9,6 +9,7 @@ interface TrackBuilderPanelProps {
   activeTrack: RaceTrackCourse | null;
   footing: 'dirt' | 'turf';
   startHeading: Rotation;
+  isCompact?: boolean;
   onChangeFooting: (f: 'dirt' | 'turf') => void;
   onChangeStartHeading: (h: Rotation) => void;
   onAddPiece: (piece: TrackPieceType) => void;
@@ -39,6 +40,7 @@ export function TrackBuilderPanel({
   activeTrack,
   footing,
   startHeading,
+  isCompact = false,
   onChangeFooting,
   onChangeStartHeading,
   onAddPiece,
@@ -48,7 +50,7 @@ export function TrackBuilderPanel({
   onClose,
 }: TrackBuilderPanelProps) {
   return (
-    <div className="rct-window track-builder-panel">
+    <div className={`rct-window track-builder-panel ${isCompact ? 'track-builder-mobile' : ''}`}>
       <div className="rct-titlebar barn">
         <span>
           🏁 Race Track Builder {activeTrack ? `— ${activeTrack.name}` : '— Place Starting Gate'}
@@ -62,8 +64,9 @@ export function TrackBuilderPanel({
         {!activeTrack ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             <div style={{ fontSize: 12 }}>
-              Choose surface &amp; direction, then <strong>click any flat open tile</strong> on the
-              map to place the Starting Gate (<strong>$220</strong>):
+              Choose surface &amp; direction, then{' '}
+              <strong>{isCompact ? 'tap any flat open tile' : 'click any flat open tile'}</strong>{' '}
+              on the map to place the Starting Gate (<strong>$220</strong>):
             </div>
             <div className="top-group" style={{ justifyContent: 'space-between' }}>
               <div className="top-group">

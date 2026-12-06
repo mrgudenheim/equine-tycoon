@@ -511,16 +511,20 @@ export function pickEntityAtIso(
   isoX: number,
   isoY: number,
   world: WorldState,
-  rotation: Rotation
+  rotation: Rotation,
+  hitPadPx = 0
 ): { kind: 'horse' | 'staff' | 'guest'; id: string } | null {
   let best: { kind: 'horse' | 'staff' | 'guest'; id: string; distSq: number } | null = null;
+  const horseRadSq = (18 + hitPadPx) * (18 + hitPadPx);
+  const staffRadSq = (15 + hitPadPx) * (15 + hitPadPx);
+  const guestRadSq = (14 + hitPadPx) * (14 + hitPadPx);
 
   for (const h of world.horses) {
     const pt = entityPosToIso(h.x, h.y, world, rotation);
     const dx = isoX - pt.sx;
     const dy = isoY - (pt.sy - 11);
     const dSq = dx * dx + dy * dy;
-    if (dSq <= 18 * 18 && (!best || dSq < best.distSq)) {
+    if (dSq <= horseRadSq && (!best || dSq < best.distSq)) {
       best = { kind: 'horse', id: h.id, distSq: dSq };
     }
   }
@@ -530,7 +534,7 @@ export function pickEntityAtIso(
     const dx = isoX - pt.sx;
     const dy = isoY - (pt.sy - 11);
     const dSq = dx * dx + dy * dy;
-    if (dSq <= 15 * 15 && (!best || dSq < best.distSq)) {
+    if (dSq <= staffRadSq && (!best || dSq < best.distSq)) {
       best = { kind: 'staff', id: s.id, distSq: dSq };
     }
   }
@@ -540,7 +544,7 @@ export function pickEntityAtIso(
     const dx = isoX - pt.sx;
     const dy = isoY - (pt.sy - 10);
     const dSq = dx * dx + dy * dy;
-    if (dSq <= 14 * 14 && (!best || dSq < best.distSq)) {
+    if (dSq <= guestRadSq && (!best || dSq < best.distSq)) {
       best = { kind: 'guest', id: g.id, distSq: dSq };
     }
   }

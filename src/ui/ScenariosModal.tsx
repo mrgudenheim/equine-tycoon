@@ -93,7 +93,7 @@ export function ScenariosModal({
           <div
             style={{
               display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(220px, 1fr))',
+              gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 160px), 1fr))',
               gap: 8,
               marginBottom: 14,
             }}

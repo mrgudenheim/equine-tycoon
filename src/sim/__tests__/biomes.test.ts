@@ -272,5 +272,16 @@ describe('6 Playable Biomes: Terrain, Gameplay Modifiers & Persistence', () => {
         expect(field.kind[y * world.size + x]).toBe(0);
       }
     }
+
+    // Separate stream ending in a flat dead-end last tile (no pond): last tile stays calm too!
+    const world2 = createScenarioWorld('sandbox', 'meadow', 4219);
+    world2.heights[12][12] = 2;
+    world2.heights[13][12] = 2;
+    world2.tiles[12][12].surface = 'water'; // sloped
+    world2.tiles[12][13].surface = 'water'; // flat interior
+    world2.tiles[12][14].surface = 'water'; // flat dead-end last tile (1 neighbor)
+    expect(isFlowingStreamTile(world2, 12, 12)).toBe(true);
+    expect(isFlowingStreamTile(world2, 13, 12)).toBe(true);
+    expect(isFlowingStreamTile(world2, 14, 12)).toBe(false);
   });
 });

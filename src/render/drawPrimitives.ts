@@ -168,8 +168,21 @@ const SURFACE_BASE_COLORS: Record<SurfaceType, string> = {
   barn_floor: '#8b7d70',
 };
 
+const BIOME_CLIFF_PALETTE: Record<
+  BiomeId,
+  { base: string; darkStrata: string; lightStrata: string }
+> = {
+  desert: { base: '#b85c38', darkStrata: '#7d3318', lightStrata: '#de9062' },
+  alpine: { base: '#6f7782', darkStrata: '#434b54', lightStrata: '#a2acb8' },
+  coastal: { base: '#9e9784', darkStrata: '#6e6756', lightStrata: '#ccc4ae' },
+  autumn: { base: '#7d6b59', darkStrata: '#4f4134', lightStrata: '#a8947d' },
+  meadow: { base: '#7c7868', darkStrata: '#524e42', lightStrata: '#a6a18f' },
+  bluegrass: { base: '#7d8078', darkStrata: '#51544d', lightStrata: '#a9aea3' },
+};
+
 /**
  * Draw a single isometric ground tile diamond with slope-based sunlit shading & procedural texture details.
+ * Steep cliff tiles (elevation span >= 2) render automatically as biome-styled stratified rock cliff faces.
  */
 export function drawGroundTile(
   ctx: CanvasRenderingContext2D,
@@ -183,8 +196,68 @@ export function drawGroundTile(
   wear?: { grassHeight?: number; grazingHealth?: number; manure?: number; footingQuality?: number },
   biome: BiomeId = 'meadow',
   isSnowy = false,
-  skipTallGrass = false
+  skipTallGrass = false,
+  isCliff = false
 ): void {
+  if (isCliff && surface !== 'water') {
+    const cliffPal = BIOME_CLIFF_PALETTE[biome] ?? BIOME_CLIFF_PALETTE.meadow;
+    const checker = (wx + wy) % 2 === 0 ? 3 : -3;
+    const rockFill = shadeHex(cliffPal.base, slopeShade + checker);
+
+    ctx.beginPath();
+    ctx.moveTo(quad[0].sx, quad[0].sy);
+    ctx.lineTo(quad[1].sx, quad[1].sy);
+    ctx.lineTo(quad[2].sx, quad[2].sy);
+    ctx.lineTo(quad[3].sx, quad[3].sy);
+    ctx.closePath();
+    ctx.fillStyle = rockFill;
+    ctx.fill();
+
+    // Subtle frosted snow dusting on steep rock faces during snowy winter weather
+    if (isSnowy) {
+      ctx.fillStyle = 'rgba(238, 246, 255, 0.30)';
+      ctx.fill();
+    }
+
+    // Dark carved cliff outline
+    ctx.strokeStyle = 'rgba(36, 26, 18, 0.42)';
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+
+    // Stratified sedimentary / granite fracture lines across the rock face
+    const jitter = (((wx * 13 + wy * 7) % 5) - 2) * 0.03;
+    const t1 = 0.33 + jitter;
+    const t2 = 0.67 - jitter * 0.8;
+    const ax1 = quad[0].sx + (quad[3].sx - quad[0].sx) * t1;
+    const ay1 = quad[0].sy + (quad[3].sy - quad[0].sy) * t1;
+    const bx1 = quad[1].sx + (quad[2].sx - quad[1].sx) * t1;
+    const by1 = quad[1].sy + (quad[2].sy - quad[1].sy) * t1;
+    const ax2 = quad[0].sx + (quad[3].sx - quad[0].sx) * t2;
+    const ay2 = quad[0].sy + (quad[3].sy - quad[0].sy) * t2;
+    const bx2 = quad[1].sx + (quad[2].sx - quad[1].sx) * t2;
+    const by2 = quad[1].sy + (quad[2].sy - quad[1].sy) * t2;
+
+    ctx.strokeStyle = cliffPal.darkStrata;
+    ctx.lineWidth = 1.35;
+    ctx.beginPath();
+    ctx.moveTo(ax1, ay1);
+    ctx.lineTo((ax1 + bx1) * 0.5, (ay1 + by1) * 0.5 + 1.5);
+    ctx.lineTo(bx1, by1);
+    ctx.moveTo(ax2, ay2);
+    ctx.lineTo((ax2 + bx2) * 0.5, (ay2 + by2) * 0.5 - 1.2);
+    ctx.lineTo(bx2, by2);
+    ctx.stroke();
+
+    ctx.strokeStyle = cliffPal.lightStrata;
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.moveTo(ax1, ay1 - 1.4);
+    ctx.lineTo((ax1 + bx1) * 0.5, (ay1 + by1) * 0.5 + 0.1);
+    ctx.lineTo(bx1, by1 - 1.4);
+    ctx.stroke();
+    return;
+  }
+
   const checker = (wx + wy) % 2 === 0 ? 4 : -4;
   const bDef = BIOME_DEFS[biome] ?? BIOME_DEFS.meadow;
   const base =

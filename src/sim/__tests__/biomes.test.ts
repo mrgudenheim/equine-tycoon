@@ -5,7 +5,9 @@ import { deserializeWorld, serializeWorld } from '../persistence/serializer';
 import { rollDailyWeather } from '../systems/economy';
 import { stepMaintenance } from '../systems/maintenance';
 import { getFeedUnitPrice } from '../systems/nutrition';
+import { findPath } from '../systems/pathfinding';
 import { applyEdgeTool, applyTileTool } from '../world/buildActions';
+import { isTileCliff } from '../world/tileGrid';
 
 describe('6 Playable Biomes: Terrain, Gameplay Modifiers & Persistence', () => {
   it('generates valid terrain, entrance lane, water & save/load preservation for all 6 biomes', () => {
@@ -79,13 +81,13 @@ describe('6 Playable Biomes: Terrain, Gameplay Modifiers & Persistence', () => {
     expect(desertRocks.boulders + desertRocks.outcrops).toBeGreaterThan(0);
     expect(alpineRocks.boulders + alpineRocks.outcrops).toBeGreaterThan(0);
 
-    // Find a clear grass tile and place/bulldoze both rock types
+    // Find a clear non-cliff grass tile and place/bulldoze both rock types
     let tx = -1;
     let ty = -1;
     for (let y = 4; y < desert.size - 4 && tx < 0; y++) {
       for (let x = 4; x < desert.size - 4 && tx < 0; x++) {
         const t = desert.tiles[y][x];
-        if (t.surface === 'grass' && t.object === null) {
+        if (t.surface === 'grass' && t.object === null && !isTileCliff(desert.heights, x, y)) {
           tx = x;
           ty = y;
         }
@@ -136,5 +138,43 @@ describe('6 Playable Biomes: Terrain, Gameplay Modifiers & Persistence', () => {
     expect(snowyWorld.tiles[10][10].object!.troughLevel!).toBeLessThan(
       sunnyWorld.tiles[10][10].object!.troughLevel!
     );
+  });
+
+  it('generates unique randomized terrain per seed and creates impassable rock cliffs on rocky/bluff biomes', () => {
+    const desertA = createScenarioWorld('sandbox', 'desert', 101);
+    const desertB = createScenarioWorld('sandbox', 'desert', 202);
+    expect(desertA.terrainSeed).toBe(101);
+    expect(desertB.terrainSeed).toBe(202);
+
+    // Different seeds produce distinct elevation heightmaps
+    let heightDiffs = 0;
+    for (let vy = 0; vy <= desertA.size; vy++) {
+      for (let vx = 0; vx <= desertA.size; vx++) {
+        if (desertA.heights[vy][vx] !== desertB.heights[vy][vx]) heightDiffs++;
+      }
+    }
+    expect(heightDiffs).toBeGreaterThan(20);
+
+    // Same seed is reproducible
+    const desertA2 = createScenarioWorld('sandbox', 'desert', 101);
+    expect(desertA2.heights).toEqual(desertA.heights);
+
+    // Desert, Alpine & Coastal generate steep sheer rock cliff tiles (span >= 2)
+    for (const cliffBiome of ['desert', 'alpine', 'coastal'] as const) {
+      const w = createScenarioWorld('sandbox', cliffBiome, 777);
+      let cliffTile: { x: number; y: number } | null = null;
+      for (let y = 0; y < w.size && !cliffTile; y++) {
+        for (let x = 0; x < w.size && !cliffTile; x++) {
+          if (w.tiles[y][x].surface !== 'water' && isTileCliff(w.heights, x, y)) {
+            cliffTile = { x, y };
+          }
+        }
+      }
+      expect(cliffTile).not.toBeNull();
+
+      // Cliff tiles block building & pathfinding until flattened
+      expect(applyTileTool(w, 'obj_bench', cliffTile!.x, cliffTile!.y).ok).toBe(false);
+      expect(findPath(w, { x: 18, y: 18 }, cliffTile!)).toBeNull();
+    }
   });
 });

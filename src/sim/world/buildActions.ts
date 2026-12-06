@@ -25,6 +25,7 @@ import {
   isBarnEdge,
   isEdgeInBounds,
   isInBounds,
+  isTileCliff,
   isTileFlat,
   relaxHeightsAround,
   setEdge,
@@ -173,6 +174,9 @@ export function canApplyTileTool(
     if (tile.surface === def.surface) {
       return { ok: false, cost: 0, reason: 'Already this surface' };
     }
+    if (def.surface !== 'water' && def.surface !== 'wood_bridge' && isTileCliff(world.heights, x, y)) {
+      return { ok: false, cost: def.cost, reason: 'Too steep — flatten cliff terrain first' };
+    }
     if (def.surface === 'wood_bridge') {
       if (tile.surface !== 'water') {
         return { ok: false, cost: def.cost, reason: 'Trail Wood Bridge must be placed on Water' };
@@ -216,6 +220,9 @@ export function canApplyTileTool(
     }
     if (tile.surface === 'water') {
       return { ok: false, cost: def.cost, reason: 'Cannot build on water' };
+    }
+    if (isTileCliff(world.heights, x, y)) {
+      return { ok: false, cost: def.cost, reason: 'Too steep — flatten cliff terrain first' };
     }
     if (tile.surface === 'track_dirt' || tile.surface === 'track_turf') {
       return { ok: false, cost: def.cost, reason: 'Cannot place objects on Race Track surface' };
@@ -602,6 +609,9 @@ export function planRectBuild(
       if (t.surface !== 'grass' && t.surface !== 'dirt') {
         invalidReason =
           invalidReason ?? 'Quick Pasture requires grass or dirt tiles (no water, paths, or floors)';
+      } else if (isTileCliff(world.heights, c.x, c.y)) {
+        invalidReason =
+          invalidReason ?? 'Quick Pasture cannot include sheer cliff faces — flatten terrain first';
       }
     }
 

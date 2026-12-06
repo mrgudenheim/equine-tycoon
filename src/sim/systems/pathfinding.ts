@@ -1,5 +1,5 @@
 import type { EdgeType, TileCoord, WorldState } from '../types';
-import { isInBounds } from '../world/tileGrid';
+import { isInBounds, isTileCliff } from '../world/tileGrid';
 
 function isEdgePassable(edge: EdgeType): boolean {
   return (
@@ -64,12 +64,14 @@ export function findPath(
   goal: TileCoord,
   maxExpanded = 1400
 ): TileCoord[] | null {
-  const { size, tiles, hEdges, vEdges } = world;
+  const { size, heights, tiles, hEdges, vEdges } = world;
   if (!isInBounds(start.x, start.y, size) || !isInBounds(goal.x, goal.y, size)) {
     return null;
   }
   if (start.x === goal.x && start.y === goal.y) return [];
-  if (tiles[goal.y][goal.x].surface === 'water') return null;
+  if (tiles[goal.y][goal.x].surface === 'water' || isTileCliff(heights, goal.x, goal.y)) {
+    return null;
+  }
 
   const totalCells = size * size;
   ensureScratch(totalCells);
@@ -155,7 +157,7 @@ export function findPath(
   ) => {
     if (!isEdgePassable(edge)) return;
     const nTile = tiles[ny][nx];
-    if (nTile.surface === 'water') return;
+    if (nTile.surface === 'water' || isTileCliff(heights, nx, ny)) return;
 
     const nKey = ny * size + nx;
     if (closedStamp[nKey] === stamp) return;

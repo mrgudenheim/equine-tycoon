@@ -815,6 +815,7 @@ export interface WorldState {
   scenarioId: ScenarioId;
   scenarioCompleted: boolean;
   biome?: BiomeId;
+  terrainSeed?: number;
   feedInventory: FeedInventory;
   estateDefaultFeedPlan: FeedPlan;
   totalDaysElapsed: number;

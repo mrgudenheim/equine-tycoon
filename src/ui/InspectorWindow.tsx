@@ -33,7 +33,7 @@ import type {
   TreatType,
   WorldState,
 } from '../sim/types';
-import { getTileAvgHeight, isTileFlat } from '../sim/world/tileGrid';
+import { getTileAvgHeight, isTileCliff, isTileFlat } from '../sim/world/tileGrid';
 import { FeedPlanEditor } from './FeedPlanEditor';
 import { HorsePortrait } from './HorsePortrait';
 
@@ -1166,32 +1166,36 @@ export function InspectorWindow({
       title = `📍 Tile (${tile.x}, ${tile.y})`;
       headerClass = 'slate';
       const flat = isTileFlat(world.heights, tile.x, tile.y);
+      const cliff = isTileCliff(world.heights, tile.x, tile.y);
       const avgElev = getTileAvgHeight(world.heights, tile.x, tile.y);
       content = (
-        <div className="kv-grid">
-          <span className="kv-label">Surface</span>
-          <span className="kv-value">{tile.surface.replace('_', ' ')}</span>
-          <span className="kv-label">Elevation</span>
-          <span className="kv-value">
-            {avgElev.toFixed(1)} {flat ? '(Flat)' : '(Sloped)'}
-          </span>
-          <span className="kv-label">Object</span>
-          <span className="kv-value">
-            {tile.object ? tile.object.type.replace(/_/g, ' ') : 'Empty'}
-          </span>
-          {tile.surface === 'grass' && (
-            <>
-              <span className="kv-label">Grass Height</span>
-              <span className="kv-value">
-                {Math.round(tile.grassHeight ?? 20)}%
-                {(tile.grassHeight ?? 20) > 65 ? ' (Needs Mowing)' : ''}
-              </span>
-              <span className="kv-label">Turf Health</span>
-              <span className="kv-value">{Math.round(tile.grazingHealth ?? 100)}%</span>
-              <span className="kv-label">Manure</span>
-              <span className="kv-value">{Math.round(tile.manure ?? 0)}%</span>
-            </>
-          )}
+        <>
+          <div className="kv-grid">
+            <span className="kv-label">Surface</span>
+            <span className="kv-value">
+              {cliff && tile.surface !== 'water' ? '⛰️ Sheer Rock Cliff' : tile.surface.replace('_', ' ')}
+            </span>
+            <span className="kv-label">Elevation</span>
+            <span className="kv-value">
+              {avgElev.toFixed(1)} {flat ? '(Flat)' : cliff ? '(Sheer Cliff)' : '(Sloped)'}
+            </span>
+            <span className="kv-label">Object</span>
+            <span className="kv-value">
+              {tile.object ? tile.object.type.replace(/_/g, ' ') : 'Empty'}
+            </span>
+            {tile.surface === 'grass' && !cliff && (
+              <>
+                <span className="kv-label">Grass Height</span>
+                <span className="kv-value">
+                  {Math.round(tile.grassHeight ?? 20)}%
+                  {(tile.grassHeight ?? 20) > 65 ? ' (Needs Mowing)' : ''}
+                </span>
+                <span className="kv-label">Turf Health</span>
+                <span className="kv-value">{Math.round(tile.grazingHealth ?? 100)}%</span>
+                <span className="kv-label">Manure</span>
+                <span className="kv-value">{Math.round(tile.manure ?? 0)}%</span>
+              </>
+            )}
           {(tile.surface === 'sand' || tile.surface === 'dirt') && (
             <>
               <span className="kv-label">Footing Quality</span>
@@ -1216,7 +1220,13 @@ export function InspectorWindow({
               <span className="kv-value">{Math.round(tile.flowerWater ?? 100)}%</span>
             </>
           )}
-        </div>
+          </div>
+          {cliff && tile.surface !== 'water' && (
+            <div className="vet-tip-box" style={{ marginTop: 8 }}>
+              ⛰️ Too steep to walk or build on. Use <strong>Lower</strong> or <strong>Flatten Terrain</strong> to carve a passable ramp.
+            </div>
+          )}
+        </>
       );
     }
   }

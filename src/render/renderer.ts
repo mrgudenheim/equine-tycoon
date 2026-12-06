@@ -14,6 +14,7 @@ import {
   getEdge,
   getEdgeDurability,
   isInBounds,
+  isTileCliff,
 } from '../sim/world/tileGrid';
 import type { CameraState } from './camera';
 import {
@@ -290,6 +291,7 @@ export function renderWorld(
         wx = ry; wy = maxIdx - rx;
       }
       const tile = tiles[wy][wx];
+      const tileIsCliff = isTileCliff(heights, wx, wy);
       fillTilePolygon(wx, wy, heights, rot, size, scratchQuad);
       const slopeShade = computeSlopeShade(heights, wx, wy, rot);
       drawGroundTile(
@@ -304,10 +306,11 @@ export function renderWorld(
         tile,
         biome,
         isSnowy,
-        true
+        true,
+        tileIsCliff
       );
 
-      if (canTileGrowGrass(tile) && (tile.grassHeight ?? 20) > 58) {
+      if (!tileIsCliff && canTileGrowGrass(tile) && (tile.grassHeight ?? 20) > 58) {
         tallGrassX[tallGrassCount] = (scratchQuad[0].sx + scratchQuad[2].sx) * 0.5;
         tallGrassY[tallGrassCount] = (scratchQuad[0].sy + scratchQuad[2].sy) * 0.5;
         tallGrassH[tallGrassCount] = (tile.grassHeight ?? 20) > 80 ? 2 : 1;
@@ -331,7 +334,7 @@ export function renderWorld(
           ((tile.manure ?? 0) > 42 || (tile.grazingHealth ?? 100) < 52)
         ) {
           severity = (tile.manure ?? 0) > 70 || (tile.grazingHealth ?? 100) < 28 ? 'crit' : 'warn';
-        } else if (canTileGrowGrass(tile) && (tile.grassHeight ?? 20) > 65) {
+        } else if (!tileIsCliff && canTileGrowGrass(tile) && (tile.grassHeight ?? 20) > 65) {
           severity = 'warn';
         } else if (
           (tile.surface === 'sand' ||

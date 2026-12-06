@@ -14,12 +14,13 @@ import { refreshBoardingInquiries } from '../systems/economy';
 
 export function createScenarioWorld(
   scenarioId: ScenarioId,
-  biomeOverride?: BiomeId
+  biomeOverride?: BiomeId,
+  seed?: number
 ): WorldState {
   const def = SCENARIO_DEFS[scenarioId];
   const biome: BiomeId = biomeOverride ?? def.defaultBiome ?? 'meadow';
   const biomeDef = BIOME_DEFS[biome];
-  const world = createInitialWorld(MAP_SIZE, biome);
+  const world = createInitialWorld(MAP_SIZE, biome, seed);
   world.scenarioId = scenarioId;
   world.scenarioCompleted = false;
   world.biome = biome;

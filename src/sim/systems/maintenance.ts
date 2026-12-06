@@ -12,6 +12,7 @@ import {
   getEdgeDurability,
   getGrassPatchFactor,
   getTileEdges,
+  isTileCliff,
   setEdgeDurability,
 } from '../world/tileGrid';
 import { getSeasonInfo } from './nutrition';
@@ -80,22 +81,29 @@ export function canTileGrowGrass(tile: {
 
 // Reusable flat typed arrays for stepMaintenance (eliminates per-tick allocations & string keys)
 let maintScratchSize = 0;
+let maintScratchSeed = -1;
 let horseTileCounts = new Uint8Array(0);
 let pastureIdxByTile = new Int16Array(0);
 let grassPatchVariance = new Float32Array(0);
 
-function ensureMaintenanceScratch(size: number): void {
+function ensureMaintenanceScratch(size: number, terrainSeed = 0): void {
   const total = size * size;
-  if (total === maintScratchSize) return;
-  maintScratchSize = total;
-  horseTileCounts = new Uint8Array(total);
-  pastureIdxByTile = new Int16Array(total);
-  grassPatchVariance = new Float32Array(total);
-  for (let y = 0; y < size; y++) {
-    const rowOff = y * size;
-    for (let x = 0; x < size; x++) {
-      // Smooth 2D noise patch rate (0.58x .. 1.42x) so wild grass spreads in organic clumps
-      grassPatchVariance[rowOff + x] = 0.58 + getGrassPatchFactor(x, y) * 0.84;
+  const seedKey = terrainSeed & 0xffff;
+  if (total !== maintScratchSize) {
+    maintScratchSize = total;
+    horseTileCounts = new Uint8Array(total);
+    pastureIdxByTile = new Int16Array(total);
+    grassPatchVariance = new Float32Array(total);
+    maintScratchSeed = -1;
+  }
+  if (maintScratchSeed !== seedKey) {
+    maintScratchSeed = seedKey;
+    for (let y = 0; y < size; y++) {
+      const rowOff = y * size;
+      for (let x = 0; x < size; x++) {
+        // Smooth 2D noise patch rate (0.58x .. 1.42x) so wild grass spreads in organic clumps
+        grassPatchVariance[rowOff + x] = 0.58 + getGrassPatchFactor(x, y, seedKey) * 0.84;
+      }
     }
   }
 }
@@ -110,7 +118,7 @@ function clamp100(v: number): number {
  */
 export function stepMaintenance(world: WorldState, stepFactor: number): void {
   const size = world.size;
-  ensureMaintenanceScratch(size);
+  ensureMaintenanceScratch(size, world.terrainSeed ?? 0);
 
   const biomeDef = BIOME_DEFS[world.biome ?? 'meadow'] ?? BIOME_DEFS.meadow;
   const season = getSeasonInfo(world.clock.month).season;
@@ -154,8 +162,8 @@ export function stepMaintenance(world: WorldState, stepFactor: number): void {
       if (tile.object?.type === 'maintenance_shed') foundSheds++;
 
       if (tile.surface === 'grass') {
-        if (!canTileGrowGrass(tile)) {
-          // Keep grass suppressed underneath flowers and rocks
+        if (!canTileGrowGrass(tile) || isTileCliff(world.heights, x, y)) {
+          // Keep grass suppressed underneath flowers, rocks, and sheer rock cliff faces
           if ((tile.grassHeight ?? 20) > 20) tile.grassHeight = 20;
         } else if (horsesHere > 0) {
           // Grazing trims tall grass naturally, wears down turf, and adds manure

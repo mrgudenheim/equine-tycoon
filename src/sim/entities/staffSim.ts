@@ -38,6 +38,7 @@ import {
   getAdjacentTilesOfEdge,
   getEdgeDurability,
   isInBounds,
+  isTileCliff,
   setEdgeDurability,
 } from '../world/tileGrid';
 
@@ -723,7 +724,7 @@ function pickNextTask(world: WorldState, member: StaffMember): StaffTask | null 
           const coord = { x, y };
           if (!isTileInZone(member, coord)) continue;
           const t = world.tiles[y][x];
-          if (!canTileGrowGrass(t)) continue;
+          if (!canTileGrowGrass(t) || isTileCliff(world.heights, x, y)) continue;
           const gh = t.grassHeight ?? 20;
           if (gh > 65 && !isTargetClaimed(world, member.id, 'mow_grass', coord)) {
             if (!tallest || gh > tallest.h) {

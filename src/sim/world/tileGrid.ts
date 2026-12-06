@@ -8,13 +8,23 @@ import {
 } from '../config';
 import type { BiomeId, EdgeCoord, EdgeType, TileCoord, WorldState, WorldTile } from '../types';
 
-function hash2D(ix: number, iy: number): number {
-  let n = Math.imul(ix, 374761393) + Math.imul(iy, 668265263);
+function createSeededRng(seed: number): () => number {
+  let state = (seed >>> 0) || 1;
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(state ^ (state >>> 15), 1 | state);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function hash2D(ix: number, iy: number, seedOffset = 0): number {
+  let n = Math.imul(ix + seedOffset * 17, 374761393) + Math.imul(iy + seedOffset * 31, 668265263);
   n = Math.imul(n ^ (n >>> 13), 1274126177);
   return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
 }
 
-function smoothNoise2D(x: number, y: number, scale: number): number {
+function smoothNoise2D(x: number, y: number, scale: number, seedOffset = 0): number {
   const sx = x / scale;
   const sy = y / scale;
   const x0 = Math.floor(sx);
@@ -23,10 +33,10 @@ function smoothNoise2D(x: number, y: number, scale: number): number {
   const fy = sy - y0;
   const ux = fx * fx * (3 - 2 * fx);
   const uy = fy * fy * (3 - 2 * fy);
-  const a = hash2D(x0, y0);
-  const b = hash2D(x0 + 1, y0);
-  const c = hash2D(x0, y0 + 1);
-  const d = hash2D(x0 + 1, y0 + 1);
+  const a = hash2D(x0, y0, seedOffset);
+  const b = hash2D(x0 + 1, y0, seedOffset);
+  const c = hash2D(x0, y0 + 1, seedOffset);
+  const d = hash2D(x0 + 1, y0 + 1, seedOffset);
   return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
 }
 
@@ -34,10 +44,10 @@ function smoothNoise2D(x: number, y: number, scale: number): number {
  * Deterministic 2D multi-octave smooth noise in [0..1] for organic meadow grass patches
  * (eliminates linear modulo striping on isometric grids).
  */
-export function getGrassPatchFactor(x: number, y: number): number {
-  const broad = smoothNoise2D(x + 11, y + 23, 5.5);
-  const clump = smoothNoise2D(x + 47, y + 19, 2.4);
-  const micro = hash2D(x + 91, y + 37);
+export function getGrassPatchFactor(x: number, y: number, seedOffset = 0): number {
+  const broad = smoothNoise2D(x + 11, y + 23, 5.5, seedOffset);
+  const clump = smoothNoise2D(x + 47, y + 19, 2.4, seedOffset);
+  const micro = hash2D(x + 91, y + 37, seedOffset);
   return broad * 0.62 + clump * 0.28 + micro * 0.1;
 }
 
@@ -120,6 +130,27 @@ export function getTileAvgHeight(heights: number[][], x: number, y: number): num
   return (nw + ne + se + sw) / 4;
 }
 
+/**
+ * Returns the vertical elevation span (maxCorner - minCorner) of a tile.
+ * 0 = flat, 1 = gentle walkable slope, >= 2 = steep sheer rock cliff face.
+ */
+export function getTileHeightSpan(heights: number[][], x: number, y: number): number {
+  const h0 = heights[y][x];
+  const h1 = heights[y][x + 1];
+  const h2 = heights[y + 1][x + 1];
+  const h3 = heights[y + 1][x];
+  const minH = Math.min(h0, h1, h2, h3);
+  const maxH = Math.max(h0, h1, h2, h3);
+  return maxH - minH;
+}
+
+/**
+ * Returns true when a tile has a steep elevation drop (>= 2 steps) forming a sheer rock cliff face.
+ */
+export function isTileCliff(heights: number[][], x: number, y: number): boolean {
+  return getTileHeightSpan(heights, x, y) >= 2;
+}
+
 export function isBarnEdge(edge: EdgeType): boolean {
   return edge === 'barn_wall' || edge === 'barn_window' || edge === 'barn_door';
 }
@@ -169,14 +200,17 @@ export function getAdjacentTilesOfEdge(edge: EdgeCoord, size: number): TileCoord
 }
 
 /**
- * Enforce max 1-step height difference between orthogonal vertices (RCT smooth slope constraint).
+ * Enforce max elevation step difference between orthogonal vertices (default 1 for smooth slopes,
+ * or 2–3 when carving dramatic mesas, mountain ridges & sea cliffs).
  */
 export function relaxHeightsAround(
   heights: number[][],
   seedVertices: [number, number][],
-  direction: 'up' | 'down' | 'both'
+  direction: 'up' | 'down' | 'both',
+  maxStep = 1
 ): void {
   const vSize = heights.length;
+  const step = Math.max(1, Math.floor(maxStep));
   const queue: [number, number][] = seedVertices.filter(
     ([vx, vy]) => vx >= 0 && vy >= 0 && vx < vSize && vy < vSize
   );
@@ -193,11 +227,11 @@ export function relaxHeightsAround(
     for (const [nx, ny] of neighbors) {
       if (nx < 0 || ny < 0 || nx >= vSize || ny >= vSize) continue;
       const nh = heights[ny][nx];
-      if ((direction === 'up' || direction === 'both') && h - nh > 1) {
-        heights[ny][nx] = Math.min(MAX_ELEVATION, h - 1);
+      if ((direction === 'up' || direction === 'both') && h - nh > step) {
+        heights[ny][nx] = Math.min(MAX_ELEVATION, h - step);
         queue.push([nx, ny]);
-      } else if ((direction === 'down' || direction === 'both') && nh - h > 1) {
-        heights[ny][nx] = Math.max(0, h + 1);
+      } else if ((direction === 'down' || direction === 'both') && nh - h > step) {
+        heights[ny][nx] = Math.max(0, h + step);
         queue.push([nx, ny]);
       }
     }
@@ -205,16 +239,29 @@ export function relaxHeightsAround(
 }
 
 /**
- * Create a fresh rolling countryside starter estate with a gentle hillside, creek pond,
- * starter gravel lane, and a small example pasture & barn foundation area to explore.
+ * Create a procedurally generated estate tailored to the chosen biome & seed.
+ * Keeps a generous flat, dry central plateau around the entrance gravel path while
+ * randomizing hills, steep rock cliffs/mesas/bluffs, ponds/creeks/coasts, and natural groves.
  */
-export function createInitialWorld(size = MAP_SIZE, biome: BiomeId = 'meadow'): WorldState {
+export function createInitialWorld(
+  size = MAP_SIZE,
+  biome: BiomeId = 'meadow',
+  seed?: number
+): WorldState {
+  const terrainSeed =
+    seed !== undefined
+      ? (seed >>> 0) || 1
+      : (((Math.floor(Math.random() * 0x7fffffff) ^ Date.now()) >>> 0) || 1);
+  const rand = createSeededRng(terrainSeed ^ (biome.charCodeAt(0) * 2654435761));
+  const noiseSeed = terrainSeed & 0xffff;
+  const randRange = (min: number, max: number) => min + rand() * (max - min);
+
   const heights: number[][] = Array.from({ length: size + 1 }, () =>
     Array.from({ length: size + 1 }, () => 1)
   );
   const tiles: WorldTile[][] = Array.from({ length: size }, (_, y) =>
     Array.from({ length: size }, (_, x) => {
-      const patch = getGrassPatchFactor(x, y);
+      const patch = getGrassPatchFactor(x, y, noiseSeed);
       return {
         x,
         y,
@@ -247,144 +294,290 @@ export function createInitialWorld(size = MAP_SIZE, biome: BiomeId = 'meadow'): 
     Array.from({ length: size + 1 }, () => 100)
   );
 
-  // Sculpt biome-specific hills, mesas, bluffs & water features
+  // Guaranteed flat, dry buildable core & entrance corridor
+  const midX = Math.floor(size / 2);
+  const centerMinX = size >= 30 ? 10 : Math.max(5, Math.floor(size * 0.25));
+  const centerMaxX = size >= 30 ? size - 11 : size - Math.max(5, Math.floor(size * 0.2));
+  const centerMinY = size >= 30 ? 10 : Math.max(6, Math.floor(size * 0.26));
+  const centerMaxY = size >= 30 ? size - 12 : size - Math.max(7, Math.floor(size * 0.28));
+
+  const isProtectedCoreTile = (tx: number, ty: number, pad = 0): boolean => {
+    if (
+      tx >= centerMinX - pad &&
+      tx <= centerMaxX + pad &&
+      ty >= centerMinY - pad &&
+      ty <= centerMaxY + pad
+    ) {
+      return true;
+    }
+    // Protect south entrance gravel avenue & cross-lane
+    if (Math.abs(tx - midX) <= 2 + pad && ty >= midX - 3 - pad) return true;
+    if (Math.abs(ty - (midX - 2)) <= 1 + pad && Math.abs(tx - midX) <= 5 + pad) return true;
+    return false;
+  };
+
+  const isProtectedVertex = (vx: number, vy: number): boolean =>
+    isProtectedCoreTile(vx, vy, 0) || isProtectedCoreTile(vx - 1, vy - 1, 0);
+
+  // Helper to stamp a randomized organic pond away from the protected core
   const waterCoords: [number, number][] = [];
+  const waterSet = new Set<number>();
+  const addWaterTile = (px: number, py: number) => {
+    if (!isInBounds(px, py, size)) return;
+    if (isProtectedCoreTile(px, py, 1)) return;
+    const k = py * size + px;
+    if (waterSet.has(k)) return;
+    waterSet.add(k);
+    waterCoords.push([px, py]);
+  };
+
+  const carveOrganicPond = (cx: number, cy: number, radiusX: number, radiusY: number) => {
+    const rMax = Math.ceil(Math.max(radiusX, radiusY)) + 2;
+    for (let dy = -rMax; dy <= rMax; dy++) {
+      for (let dx = -rMax; dx <= rMax; dx++) {
+        const px = Math.round(cx + dx);
+        const py = Math.round(cy + dy);
+        if (!isInBounds(px, py, size) || px <= 0 || py <= 0 || px >= size - 1 || py >= size - 1) {
+          continue;
+        }
+        const n = (smoothNoise2D(px, py, 3.2, noiseSeed + 71) - 0.5) * 0.65;
+        const dist = Math.hypot(dx / radiusX, dy / radiusY) + n;
+        if (dist <= 1.0) addWaterTile(px, py);
+      }
+    }
+  };
+
+  // Sculpt randomized biome-specific landforms, steep cliffs, mesas, bluffs & water features
+  const flipX = rand() < 0.5;
+  const pickOuterX = (leftBias: boolean, insetMin = 3, insetMax = 8) => {
+    const useLeft = flipX ? !leftBias : leftBias;
+    return useLeft
+      ? randRange(insetMin, Math.min(insetMax, centerMinX - 2))
+      : randRange(Math.max(size - insetMax, centerMaxX + 3), size - insetMin);
+  };
 
   if (biome === 'alpine') {
-    for (let vy = 0; vy <= Math.min(size, 11); vy++) {
+    // Dramatic randomized alpine mountain peaks & granite cliff faces along northern/outer flanks
+    const peakCount = 2 + (rand() < 0.55 ? 1 : 0);
+    const peaks: { vx: number; vy: number; h: number; r: number }[] = [];
+    for (let i = 0; i < peakCount; i++) {
+      const bandStart = (i / peakCount) * (size - 6) + 3;
+      const bandEnd = ((i + 1) / peakCount) * (size - 6) + 2;
+      peaks.push({
+        vx: randRange(bandStart, Math.max(bandStart + 1, bandEnd)),
+        vy: randRange(1.5, Math.max(2.5, Math.min(5.5, centerMinY - 3))),
+        h: i === 0 ? 5 + (rand() < 0.45 ? 1 : 0) : 4 + (rand() < 0.5 ? 1 : 0),
+        r: randRange(3.2, 5.2),
+      });
+    }
+    const cliffSeeds: [number, number][] = [];
+    for (let vy = 0; vy <= Math.min(size, centerMinY); vy++) {
       for (let vx = 0; vx <= size; vx++) {
-        const d1 = Math.hypot(vx - 4, vy - 3);
-        const d2 = Math.hypot(vx - (size - 6), vy - 3);
-        if (d1 < 4.5 || d2 < 3.8) heights[vy][vx] = 4;
-        else if (d1 < 7.5 || d2 < 6.8 || vy <= 3) heights[vy][vx] = 3;
-        else if (vy <= 6 || vx <= 4) heights[vy][vx] = 2;
+        if (isProtectedVertex(vx, vy)) continue;
+        const ridgeNoise = smoothNoise2D(vx, vy, 4.5, noiseSeed + 13) * 1.4;
+        let bestH = 1;
+        for (const pk of peaks) {
+          const d = Math.hypot(vx - pk.vx, (vy - pk.vy) * 1.15) - ridgeNoise;
+          if (d < pk.r * 0.52) bestH = Math.max(bestH, pk.h);
+          else if (d < pk.r * 0.92) bestH = Math.max(bestH, Math.max(3, pk.h - 2));
+          else if (d < pk.r * 1.35 && vy < centerMinY - 1) bestH = Math.max(bestH, 2);
+        }
+        if (bestH > 1) {
+          heights[vy][vx] = Math.min(MAX_ELEVATION, bestH);
+          cliffSeeds.push([vx, vy]);
+        }
       }
     }
-    relaxHeightsAround(
-      heights,
-      Array.from({ length: Math.min(size, 28) }, (_, i) => [i, 6] as [number, number]),
-      'both'
-    );
-    for (let py = 23; py <= 28; py++) {
-      for (let px = 25; px <= 30; px++) {
-        if (Math.hypot(px - 27.5, py - 25.5) <= 2.9) waterCoords.push([px, py]);
-      }
-    }
+    // Allow 3-step drops so genuine sheer granite cliff faces form around mountain peaks!
+    relaxHeightsAround(heights, cliffSeeds, 'both', 3);
+
+    // Randomized glacial alpine tarn in a southern outer quadrant
+    const tarnX = pickOuterX(false, 4, 9);
+    const tarnY = randRange(Math.max(centerMaxY + 2, size - 11), size - 5);
+    carveOrganicPond(tarnX, tarnY, randRange(2.4, 3.3), randRange(2.1, 2.9));
   } else if (biome === 'desert') {
-    for (let vy = 0; vy <= Math.min(size, 10); vy++) {
-      for (let vx = 0; vx <= Math.min(size, 12); vx++) {
-        const d = Math.hypot(vx - 3.5, vy - 3);
-        if (d < 4.2) heights[vy][vx] = 4;
-        else if (d < 6.5) heights[vy][vx] = 3;
-        else if (d < 8.5) heights[vy][vx] = 2;
+    // 2–3 flat-topped red sandstone mesas with sheer 2–3 step red-rock canyon cliff walls!
+    const mesaCandidates: [number, number][] = [
+      [randRange(3, Math.max(4, centerMinX - 3)), randRange(2.5, Math.max(3.5, centerMinY - 3))],
+      [randRange(Math.min(size - 4, centerMaxX + 4), size - 3.5), randRange(2.5, Math.max(3.5, centerMinY - 3))],
+      [pickOuterX(true, 3.5, 7), randRange(Math.max(centerMaxY + 2, size - 10), size - 4.5)],
+    ];
+    const mesaCount = size >= 30 ? 3 : 2;
+    const mesaSeeds: [number, number][] = [];
+    for (let m = 0; m < mesaCount; m++) {
+      const [mx, my] = mesaCandidates[m];
+      const rx = randRange(2.8, 4.4);
+      const ry = randRange(2.2, 3.5);
+      const mesaTop = m === 0 ? 5 : 4;
+      for (let vy = Math.max(0, Math.floor(my - ry - 3)); vy <= Math.min(size, Math.ceil(my + ry + 3)); vy++) {
+        for (let vx = Math.max(0, Math.floor(mx - rx - 3)); vx <= Math.min(size, Math.ceil(mx + rx + 3)); vx++) {
+          if (isProtectedVertex(vx, vy)) continue;
+          const warp = (smoothNoise2D(vx, vy, 3.5, noiseSeed + 29 + m * 11) - 0.5) * 0.45;
+          const d = Math.hypot((vx - mx) / rx, (vy - my) / ry) + warp;
+          if (d < 0.85) {
+            heights[vy][vx] = Math.max(heights[vy][vx], mesaTop);
+            mesaSeeds.push([vx, vy]);
+          } else if (d < 1.12) {
+            heights[vy][vx] = Math.max(heights[vy][vx], mesaTop - 2);
+            mesaSeeds.push([vx, vy]);
+          }
+        }
       }
     }
-    for (let vy = 0; vy <= Math.min(size, 8); vy++) {
-      for (let vx = Math.max(0, size - 10); vx <= size; vx++) {
-        const d = Math.hypot(vx - (size - 3), vy - 3);
-        if (d < 3.5) heights[vy][vx] = 3;
-        else if (d < 6.0) heights[vy][vx] = 2;
-      }
-    }
-    relaxHeightsAround(
-      heights,
-      Array.from({ length: Math.min(size, 12) }, (_, i) => [i, 5] as [number, number]),
-      'both'
-    );
-    for (const coord of [
-      [26, 25], [27, 25], [28, 25],
-      [25, 26], [26, 26], [27, 26], [28, 26],
-      [26, 27], [27, 27],
-    ] as [number, number][]) {
-      waterCoords.push(coord);
-    }
+    relaxHeightsAround(heights, mesaSeeds, 'both', 3);
+
+    // Desert oasis pond in the southern quadrant opposite the 3rd mesa
+    const oasisX = pickOuterX(false, 4.5, 9);
+    const oasisY = randRange(Math.max(centerMaxY + 2, size - 11), size - 5);
+    carveOrganicPond(oasisX, oasisY, randRange(2.2, 3.0), randRange(1.8, 2.5));
+
+    // Organic arid dirt & red-sand patches outside the flat center
     for (let y = 1; y < size - 1; y++) {
       for (let x = 1; x < size - 1; x++) {
-        const inCenter = x >= 11 && x <= 24 && y >= 11 && y <= 23;
-        if (inCenter) continue;
-        const h = (x * 19 + y * 31) % 17;
-        if (h < 4) tiles[y][x].surface = 'dirt';
-        else if (h === 5 || h === 6) tiles[y][x].surface = 'sand';
+        if (isProtectedCoreTile(x, y, 0)) continue;
+        const n = smoothNoise2D(x, y, 4.2, noiseSeed + 97);
+        if (n < 0.34) tiles[y][x].surface = 'dirt';
+        else if (n > 0.74) tiles[y][x].surface = 'sand';
       }
     }
   } else if (biome === 'coastal') {
-    for (let vy = 0; vy <= Math.min(size, 9); vy++) {
-      for (let vx = 0; vx <= Math.min(size, 11); vx++) {
-        const d = Math.hypot(vx - 3, vy - 3);
-        if (d < 5.5) heights[vy][vx] = 2;
-      }
-    }
-    relaxHeightsAround(
-      heights,
-      Array.from({ length: Math.min(size, 10) }, (_, i) => [i, 5] as [number, number]),
-      'both'
-    );
-    for (let py = 20; py < size; py++) {
-      for (let px = 24; px < size; px++) {
-        const distCorner = Math.hypot(px - (size - 1), py - (size - 1));
-        if (distCorner < 9.5) {
-          waterCoords.push([px, py]);
-        } else if (distCorner < 11.8 && isInBounds(px, py, size)) {
+    // Pick ocean corner (SE or SW) and opposite elevated coastal sea-bluff cliffs!
+    const oceanOnEast = !flipX;
+    const cornerX = oceanOnEast ? size - 1 : 0;
+    const cornerY = size - 1;
+    const coveRadius = randRange(8.5, 10.8) * (size / 36);
+    const beachWidth = randRange(2.0, 2.9);
+
+    for (let py = Math.floor(size * 0.48); py < size; py++) {
+      for (let px = 0; px < size; px++) {
+        if (isProtectedCoreTile(px, py, 1)) continue;
+        const warp = (smoothNoise2D(px, py, 4.5, noiseSeed + 41) - 0.5) * 2.2;
+        const distCorner = Math.hypot(px - cornerX, py - cornerY) + warp;
+        if (distCorner < coveRadius) {
+          addWaterTile(px, py);
+        } else if (distCorner < coveRadius + beachWidth) {
           tiles[py][px].surface = 'sand';
         }
       }
     }
-  } else if (biome === 'bluegrass') {
-    for (let vy = 0; vy <= Math.min(size, 6); vy++) {
+
+    // Elevated coastal sea-bluff plateau with steep 2-step chalk/limestone cliffs opposite the cove
+    const bluffX = oceanOnEast
+      ? randRange(3, Math.max(4, centerMinX - 2))
+      : randRange(Math.min(size - 4, centerMaxX + 3), size - 3);
+    const bluffY = randRange(2.5, Math.max(3.5, centerMinY - 2));
+    const bluffRx = randRange(4.2, 6.2);
+    const bluffRy = randRange(3.2, 4.8);
+    const bluffSeeds: [number, number][] = [];
+    for (let vy = 0; vy <= Math.min(size, centerMinY + 1); vy++) {
       for (let vx = 0; vx <= size; vx++) {
-        if (vy <= 3 || Math.hypot(vx - 6, vy - 2) < 6) heights[vy][vx] = 2;
+        if (isProtectedVertex(vx, vy)) continue;
+        const warp = (smoothNoise2D(vx, vy, 4.0, noiseSeed + 53) - 0.5) * 0.45;
+        const d = Math.hypot((vx - bluffX) / bluffRx, (vy - bluffY) / bluffRy) + warp;
+        if (d < 0.85) {
+          heights[vy][vx] = 3 + (rand() < 0.15 ? 1 : 0);
+          bluffSeeds.push([vx, vy]);
+        } else if (d < 1.15) {
+          heights[vy][vx] = Math.max(heights[vy][vx], 2);
+          bluffSeeds.push([vx, vy]);
+        }
       }
     }
-    relaxHeightsAround(
-      heights,
-      Array.from({ length: Math.min(size, 26) }, (_, i) => [i, 4] as [number, number]),
-      'both'
-    );
-    for (let py = 12; py <= 26; py++) {
-      const cx = 30 + (py % 5 < 2 ? 0 : -1);
-      waterCoords.push([cx, py], [cx + 1, py]);
+    relaxHeightsAround(heights, bluffSeeds, 'both', 2);
+  } else if (biome === 'bluegrass') {
+    // Wide, gentle rolling bluegrass hills (smooth maxStep = 1, max flat racing room)
+    const hillX = pickOuterX(true, 4, 11);
+    const hillY = randRange(1.5, Math.max(2.5, centerMinY - 4));
+    const hillSeeds: [number, number][] = [];
+    for (let vy = 0; vy <= Math.min(size, centerMinY - 1); vy++) {
+      for (let vx = 0; vx <= size; vx++) {
+        if (isProtectedVertex(vx, vy)) continue;
+        const n = smoothNoise2D(vx, vy, 6.0, noiseSeed + 19);
+        const d = Math.hypot((vx - hillX) / 8, (vy - hillY) / 4.5);
+        if (d < 0.95 || (vy <= 3 && n > 0.42)) {
+          heights[vy][vx] = 2;
+          hillSeeds.push([vx, vy]);
+        }
+      }
+    }
+    relaxHeightsAround(heights, hillSeeds, 'both', 1);
+
+    // Randomized winding bluegrass creek along East or West flank
+    const creekOnEast = !flipX;
+    const baseCx = creekOnEast ? size - Math.round(randRange(4, 6)) : Math.round(randRange(3, 5));
+    const startY = Math.max(5, Math.round(randRange(6, 12)));
+    const endY = Math.min(size - 4, startY + Math.round(randRange(11, 16)));
+    for (let py = startY; py <= endY; py++) {
+      const meander = Math.round(Math.sin(py * 0.45 + terrainSeed) * 1.4);
+      const cx = Math.max(2, Math.min(size - 3, baseCx + meander));
+      addWaterTile(cx, py);
+      addWaterTile(cx + 1, py);
     }
   } else if (biome === 'autumn') {
-    for (let vy = 0; vy <= Math.min(size, 10); vy++) {
-      for (let vx = 0; vx <= Math.min(size, 12); vx++) {
-        const d = Math.hypot(vx - 3, vy - 3);
-        if (d < 4.2) heights[vy][vx] = 3;
-        else if (d < 7.8) heights[vy][vx] = 2;
+    // 2 forested valley ridges with rocky 2-step valley bluffs + winding autumn pond
+    const ridge1X = pickOuterX(true, 3.5, 8);
+    const ridge1Y = randRange(2.5, Math.max(3.5, centerMinY - 3));
+    const ridge2X = pickOuterX(false, 3.5, 8);
+    const ridge2Y = randRange(2.5, Math.max(3.5, centerMinY - 3));
+    const ridgeSeeds: [number, number][] = [];
+    for (let vy = 0; vy <= Math.min(size, centerMinY + 2); vy++) {
+      for (let vx = 0; vx <= size; vx++) {
+        if (isProtectedVertex(vx, vy)) continue;
+        const warp = (smoothNoise2D(vx, vy, 4.0, noiseSeed + 61) - 0.5) * 0.45;
+        const d1 = Math.hypot((vx - ridge1X) / 5.2, (vy - ridge1Y) / 4.0) + warp;
+        const d2 = Math.hypot((vx - ridge2X) / 4.2, (vy - ridge2Y) / 3.4) + warp;
+        if (d1 < 0.72) {
+          heights[vy][vx] = 4;
+          ridgeSeeds.push([vx, vy]);
+        } else if (d1 < 1.1 || d2 < 0.85) {
+          heights[vy][vx] = Math.max(heights[vy][vx], 3);
+          ridgeSeeds.push([vx, vy]);
+        } else if (d1 < 1.45 || d2 < 1.25) {
+          heights[vy][vx] = Math.max(heights[vy][vx], 2);
+          ridgeSeeds.push([vx, vy]);
+        }
       }
     }
-    relaxHeightsAround(
-      heights,
-      Array.from({ length: Math.min(size, 12) }, (_, i) => [i, 5] as [number, number]),
-      'both'
-    );
-    for (const coord of [
-      [25, 22], [26, 22], [26, 23], [27, 23],
-      [27, 24], [28, 24], [28, 25], [29, 25],
-      [28, 26], [29, 26], [27, 27], [28, 27],
-    ] as [number, number][]) {
-      waterCoords.push(coord);
-    }
+    relaxHeightsAround(heights, ridgeSeeds, 'both', 2);
+
+    const pondX = pickOuterX(false, 4.5, 9);
+    const pondY = randRange(Math.max(centerMaxY + 1, size - 12), size - 5);
+    carveOrganicPond(pondX, pondY, randRange(2.6, 3.6), randRange(2.2, 3.1));
   } else {
-    for (let vy = 0; vy <= 9; vy++) {
-      for (let vx = 0; vx <= 11; vx++) {
-        const dist = Math.hypot(vx - 3, vy - 3);
-        if (dist < 4.2) heights[vy][vx] = 3;
-        else if (dist < 7.2) heights[vy][vx] = 2;
+    // Meadow: randomized rolling countryside hills + occasional rocky crest + meadow pond
+    const hillX = pickOuterX(true, 3.5, 9);
+    const hillY = randRange(2.5, Math.max(3.5, centerMinY - 3));
+    const hillRx = randRange(4.5, 6.5);
+    const hillRy = randRange(3.6, 5.2);
+    const hillSeeds: [number, number][] = [];
+    for (let vy = 0; vy <= Math.min(size, centerMinY + 1); vy++) {
+      for (let vx = 0; vx <= size; vx++) {
+        if (isProtectedVertex(vx, vy)) continue;
+        const warp = (smoothNoise2D(vx, vy, 4.5, noiseSeed + 37) - 0.5) * 0.45;
+        const d = Math.hypot((vx - hillX) / hillRx, (vy - hillY) / hillRy) + warp;
+        if (d < 0.65) {
+          heights[vy][vx] = 3;
+          hillSeeds.push([vx, vy]);
+        } else if (d < 1.15) {
+          heights[vy][vx] = 2;
+          hillSeeds.push([vx, vy]);
+        }
       }
     }
-    relaxHeightsAround(
-      heights,
-      Array.from({ length: 10 }, (_, i) => [i, 4] as [number, number]),
-      'both'
-    );
-    for (const coord of [
-      [26, 24], [27, 24], [28, 24],
-      [25, 25], [26, 25], [27, 25], [28, 25], [29, 25],
-      [26, 26], [27, 26], [28, 26], [29, 26],
-      [27, 27], [28, 27],
-    ] as [number, number][]) {
-      waterCoords.push(coord);
-    }
+    relaxHeightsAround(heights, hillSeeds, 'both', 1);
+
+    const pondX = pickOuterX(false, 4.5, 9);
+    const pondY = randRange(Math.max(centerMaxY + 1, size - 11), size - 5);
+    carveOrganicPond(pondX, pondY, randRange(2.6, 3.5), randRange(2.1, 3.0));
+  }
+
+  // Fallback water guarantee (in case a tiny test grid pushed pond out of bounds)
+  if (waterCoords.length === 0) {
+    const fx = Math.max(1, size - 3);
+    const fy = Math.max(1, size - 3);
+    addWaterTile(fx, fy);
+    addWaterTile(fx - 1, fy);
+    addWaterTile(fx, fy - 1);
   }
 
   for (const [px, py] of waterCoords) {
@@ -397,49 +590,66 @@ export function createInitialWorld(size = MAP_SIZE, biome: BiomeId = 'meadow'): 
     }
   }
   if (waterCoords.length > 0) {
-    relaxHeightsAround(heights, waterCoords, 'down');
+    relaxHeightsAround(heights, waterCoords, 'down', biome === 'coastal' ? 2 : 1);
   }
 
+  // Re-ensure central buildable core & entrance corridor are strictly flat at elevation 1
+  const protectedVerts: [number, number][] = [];
+  for (let vy = 0; vy <= size; vy++) {
+    for (let vx = 0; vx <= size; vx++) {
+      if (isProtectedVertex(vx, vy)) {
+        heights[vy][vx] = 1;
+        protectedVerts.push([vx, vy]);
+      }
+    }
+  }
+  const borderMaxStep =
+    biome === 'meadow' || biome === 'bluegrass'
+      ? 1
+      : biome === 'coastal' || biome === 'autumn'
+        ? 2
+        : 3;
+  relaxHeightsAround(heights, protectedVerts, 'down', borderMaxStep);
+
   // Entrance gravel path leading into the estate from the south edge
-  const midX = Math.floor(size / 2);
   for (let y = size - 1; y >= midX - 2; y--) {
     tiles[y][midX].surface = 'path_gravel';
   }
   for (let x = midX - 5; x <= midX + 5; x++) {
-    tiles[midX - 2][x].surface = 'path_gravel';
+    if (isInBounds(x, midX - 2, size)) {
+      tiles[midX - 2][x].surface = 'path_gravel';
+    }
   }
 
-  // Scatter biome-appropriate trees & wildflowers around perimeter and hills (deterministic pseudo-random)
-  let seed = 4219 + biome.charCodeAt(0) * 97;
-  const rand = () => {
-    seed = (seed * 1664525 + 1013904223) % 4294967296;
-    return seed / 4294967296;
-  };
+  // Scatter biome-appropriate trees, rocks & wildflowers in organic seeded groves (never on cliffs!)
   for (let y = 1; y < size - 1; y++) {
     for (let x = 1; x < size - 1; x++) {
       const t = tiles[y][x];
       if (t.surface !== 'grass' && !(biome === 'desert' && t.surface === 'dirt')) continue;
-      const inCenter = x >= 10 && x <= 25 && y >= 10 && y <= 24;
-      if (inCenter) continue;
-      const r = rand();
+      if (isProtectedCoreTile(x, y, 0)) continue;
+      if (isTileCliff(heights, x, y)) continue;
+
+      // Blend organic grove clustering with per-tile randomness so woods feel natural
+      const groveBias = (smoothNoise2D(x, y, 4.8, noiseSeed + 131) - 0.5) * 0.14;
+      const r = Math.max(0, Math.min(0.9999, rand() - groveBias));
       const onHill = getTileMinHeight(heights, x, y) >= 2;
 
       if (biome === 'alpine') {
         if (onHill && r < 0.28) t.object = { type: 'tree_pine', facing: 0 };
-        else if (onHill && r < 0.39) t.object = { type: r < 0.34 ? 'rock_outcrop' : 'rock_boulder', facing: 0 };
-        else if (!onHill && r < 0.11) t.object = { type: 'tree_pine', facing: 0 };
-        else if (!onHill && r < 0.15) t.object = { type: 'rock_boulder', facing: 0 };
+        else if (onHill && r < 0.4) t.object = { type: r < 0.35 ? 'rock_outcrop' : 'rock_boulder', facing: 0 };
+        else if (!onHill && r < 0.12) t.object = { type: 'tree_pine', facing: 0 };
+        else if (!onHill && r < 0.165) t.object = { type: 'rock_boulder', facing: 0 };
         else if (r > 0.965) t.object = { type: 'flowers', facing: 0 };
       } else if (biome === 'desert') {
-        if (onHill && r < 0.22) t.object = { type: r < 0.14 ? 'rock_outcrop' : 'rock_boulder', facing: 0 };
-        else if (r < 0.085) t.object = { type: r < 0.065 ? 'tree_pine' : 'tree_oak', facing: 0 };
-        else if (r < 0.135) t.object = { type: r < 0.12 ? 'rock_boulder' : 'rock_outcrop', facing: 0 };
+        if (onHill && r < 0.24) t.object = { type: r < 0.15 ? 'rock_outcrop' : 'rock_boulder', facing: 0 };
+        else if (r < 0.08) t.object = { type: r < 0.06 ? 'tree_pine' : 'tree_oak', facing: 0 };
+        else if (r < 0.145) t.object = { type: r < 0.125 ? 'rock_boulder' : 'rock_outcrop', facing: 0 };
         else if (r > 0.975) t.object = { type: 'flowers', facing: 0 };
       } else if (biome === 'autumn') {
         if (onHill && r < 0.3) t.object = { type: 'tree_oak', facing: 0 };
-        else if (onHill && r < 0.35) t.object = { type: 'rock_boulder', facing: 0 };
+        else if (onHill && r < 0.36) t.object = { type: 'rock_boulder', facing: 0 };
         else if (!onHill && r < 0.15) t.object = { type: r < 0.12 ? 'tree_oak' : 'tree_pine', facing: 0 };
-        else if (!onHill && r < 0.175) t.object = { type: 'rock_boulder', facing: 0 };
+        else if (!onHill && r < 0.18) t.object = { type: 'rock_boulder', facing: 0 };
         else if (r > 0.96) t.object = { type: 'flowers', facing: 0 };
       } else if (biome === 'bluegrass') {
         if (onHill && r < 0.15) t.object = { type: 'tree_oak', facing: 0 };
@@ -448,9 +658,9 @@ export function createInitialWorld(size = MAP_SIZE, biome: BiomeId = 'meadow'): 
         else if (r > 0.955) t.object = { type: 'flowers', facing: 0 };
       } else if (biome === 'coastal') {
         if (onHill && r < 0.18) t.object = { type: 'tree_pine', facing: 0 };
-        else if (onHill && r < 0.27) t.object = { type: r < 0.23 ? 'rock_outcrop' : 'rock_boulder', facing: 0 };
+        else if (onHill && r < 0.28) t.object = { type: r < 0.23 ? 'rock_outcrop' : 'rock_boulder', facing: 0 };
         else if (!onHill && r < 0.07) t.object = { type: r < 0.05 ? 'tree_pine' : 'tree_oak', facing: 0 };
-        else if (!onHill && r < 0.11) t.object = { type: 'rock_boulder', facing: 0 };
+        else if (!onHill && r < 0.115) t.object = { type: 'rock_boulder', facing: 0 };
         else if (r > 0.965) t.object = { type: 'flowers', facing: 0 };
       } else {
         if (onHill && r < 0.22) t.object = { type: 'tree_pine', facing: 0 };
@@ -517,6 +727,7 @@ export function createInitialWorld(size = MAP_SIZE, biome: BiomeId = 'meadow'): 
     scenarioId: 'riding_school',
     scenarioCompleted: false,
     biome,
+    terrainSeed,
     feedInventory: {
       grass_hay: 40,
       alfalfa: 15,

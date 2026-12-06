@@ -40,7 +40,7 @@ function clearArea(world: WorldState, x1: number, y1: number, x2: number, y2: nu
  * and pre-warm the simulation so horses, foals, staff, tractor, riders & guests are all active!
  */
 export function createShowcaseEstate(): ShowcaseBundle {
-  const world = createScenarioWorld('sandbox');
+  const world = createScenarioWorld('sandbox', 'meadow', 4219);
   world.estateName = 'Meadowbrook Grand Equestrian Estate';
   world.cash = 250000;
   world.estateOpen = true;
@@ -370,7 +370,7 @@ export function createShowcaseEstate(): ShowcaseBundle {
  * (Barn, Pasture, and Cross-Country Course build clip in the trailer).
  */
 export function createBlankBuildWorld(): WorldState {
-  const world = createScenarioWorld('sandbox');
+  const world = createScenarioWorld('sandbox', 'meadow', 4219);
   world.estateName = 'Meadowbrook Construction Site';
   world.cash = 50000;
   world.weather = 'sunny';

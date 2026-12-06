@@ -403,6 +403,24 @@ export function renderWorld(
       const isBridge = tile.surface === 'wood_bridge';
       const bridgeAxis: 0 | 1 = isBridge ? computeBridgeAxis(wx, wy) : 0;
       const bridgeSideMask = isBridge ? computeBridgeSideMask(wx, wy, bridgeAxis) : 0;
+      let wfNeighborMask = 0;
+      if (tile.surface === 'water' && tileIsCliff) {
+        for (let rel = 0; rel < 4; rel++) {
+          const rotSide = (cliffTopSide + rel) & 3;
+          const worldDir = (rotSide + rot) & 3;
+          const nx = wx + (worldDir === 1 ? 1 : worldDir === 3 ? -1 : 0);
+          const ny = wy + (worldDir === 2 ? 1 : worldDir === 0 ? -1 : 0);
+          if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
+          const ns = tiles[ny][nx].surface;
+          if (ns === 'water' || ns === 'wood_bridge') {
+            wfNeighborMask |= 1 << rel;
+            if (ns === 'water' && getTileHeightSpan(heights, nx, ny) >= 2) {
+              if (rel === 0) wfNeighborMask |= 16;
+              else if (rel === 2) wfNeighborMask |= 32;
+            }
+          }
+        }
+      }
       drawGroundTile(
         ctx,
         scratchQuad,
@@ -423,7 +441,8 @@ export function renderWorld(
         rot,
         cliffTopSide,
         bridgeAxis,
-        bridgeSideMask
+        bridgeSideMask,
+        wfNeighborMask
       );
 
       if (!tileIsCliff && canTileGrowGrass(tile) && (tile.grassHeight ?? 20) > 58) {

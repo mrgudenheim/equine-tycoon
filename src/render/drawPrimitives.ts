@@ -205,7 +205,8 @@ export function drawGroundTile(
   cameraRotation: 0 | 1 | 2 | 3 = 0,
   cliffTopSide: 0 | 1 | 2 | 3 = 0,
   bridgeAxis: 0 | 1 = 0,
-  bridgeSideMask = 0
+  bridgeSideMask = 0,
+  waterfallNeighborMask = 0
 ): void {
   const bDef = BIOME_DEFS[biome] ?? BIOME_DEFS.meadow;
 
@@ -231,22 +232,119 @@ export function drawGroundTile(
     const botR = quad[(cliffTopSide + 2) & 3];
     const botL = quad[(cliffTopSide + 3) & 3];
 
-    const lerpPt = (a: ScreenPoint, b: ScreenPoint, t: number): [number, number] => [
-      a.sx + (b.sx - a.sx) * t,
-      a.sy + (b.sy - a.sy) * t,
-    ];
+    const wfX = (u: number, v: number) =>
+      (1 - u) * (1 - v) * topL.sx + u * (1 - v) * topR.sx + u * v * botR.sx + (1 - u) * v * botL.sx;
+    const wfY = (u: number, v: number) =>
+      (1 - u) * (1 - v) * topL.sy + u * (1 - v) * topR.sy + u * v * botR.sy + (1 - u) * v * botL.sy;
 
-    // Inner rushing water curtain (12%..88% across the rock chute)
-    const [wtL_x, wtL_y] = lerpPt(topL, topR, 0.12);
-    const [wtR_x, wtR_y] = lerpPt(topL, topR, 0.88);
-    const [wbR_x, wbR_y] = lerpPt(botL, botR, 0.88);
-    const [wbL_x, wbL_y] = lerpPt(botL, botR, 0.12);
+    const wTop = (waterfallNeighborMask & 1) !== 0;
+    const wRight = (waterfallNeighborMask & 2) !== 0;
+    const wBot = (waterfallNeighborMask & 4) !== 0;
+    const wLeft = (waterfallNeighborMask & 8) !== 0;
+    const topIsWaterfall = (waterfallNeighborMask & 16) !== 0;
+    const botIsWaterfall = (waterfallNeighborMask & 32) !== 0;
+
+    // Detect curved diagonal cliff cascades (e.g. staggered waterfalls stepping sideways across a cliff face)
+    const bendMode: 'none' | 'top_to_left' | 'top_to_right' | 'right_to_bot' | 'left_to_bot' =
+      !wBot && wLeft && !wRight
+        ? 'top_to_left'
+        : !wBot && wRight && !wLeft
+          ? 'top_to_right'
+          : !wTop && wRight && !wLeft
+            ? 'right_to_bot'
+            : !wTop && wLeft && !wRight
+              ? 'left_to_bot'
+              : 'none';
+
+    const seedPhase = (wx * 0.31 + wy * 0.17) % 1;
+
+    if (bendMode !== 'none') {
+      // Curved quarter-annulus waterfall connecting crest <-> flank or flank <-> plunge seamlessly!
+      const halfPi = Math.PI * 0.5;
+      const arcUV = (r: number, theta: number): [number, number] => {
+        const c = Math.cos(theta);
+        const s = Math.sin(theta);
+        if (bendMode === 'top_to_left') return [r * c, r * s];
+        if (bendMode === 'top_to_right') return [1 - r * c, r * s];
+        if (bendMode === 'right_to_bot') return [1 - r * s, 1 - r * c];
+        return [r * s, 1 - r * c];
+      };
+
+      const segs = 8;
+      ctx.beginPath();
+      for (let i = 0; i <= segs; i++) {
+        const [u, v] = arcUV(0.88, (i / segs) * halfPi);
+        if (i === 0) ctx.moveTo(wfX(u, v), wfY(u, v));
+        else ctx.lineTo(wfX(u, v), wfY(u, v));
+      }
+      for (let i = segs; i >= 0; i--) {
+        const [u, v] = arcUV(0.12, (i / segs) * halfPi);
+        ctx.lineTo(wfX(u, v), wfY(u, v));
+      }
+      ctx.closePath();
+      ctx.fillStyle = shadeHex(bDef.waterHex, 16);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(220, 246, 255, 0.28)';
+      ctx.fill();
+
+      // Animated curved whitewater foam streaks sweeping around the diagonal cliff cascade
+      ctx.strokeStyle = 'rgba(242, 252, 255, 0.82)';
+      ctx.lineWidth = 1.55;
+      ctx.beginPath();
+      const radii = [0.26, 0.44, 0.62, 0.78];
+      for (let i = 0; i < radii.length; i++) {
+        const r = radii[i];
+        const phase = (timeSec * 2.0 + seedPhase + i * 0.27) % 1;
+        for (const ph of [phase, (phase + 0.52) % 1]) {
+          const t0 = Math.max(0.03, ph - 0.22);
+          const t1 = Math.min(0.97, ph + 0.14);
+          if (t1 <= t0 + 0.04) continue;
+          const steps = 4;
+          for (let s = 0; s <= steps; s++) {
+            const [u, v] = arcUV(r, (t0 + ((t1 - t0) * s) / steps) * halfPi);
+            if (s === 0) ctx.moveTo(wfX(u, v), wfY(u, v));
+            else ctx.lineTo(wfX(u, v), wfY(u, v));
+          }
+        }
+      }
+      ctx.stroke();
+
+      // Crest lip only when entering from top edge (not from a side waterfall!)
+      if (bendMode === 'top_to_left' || bendMode === 'top_to_right') {
+        if (!topIsWaterfall) {
+          ctx.strokeStyle = 'rgba(245, 252, 255, 0.88)';
+          ctx.lineWidth = 2.0;
+          ctx.beginPath();
+          ctx.moveTo(wfX(0.12, 0), wfY(0.12, 0));
+          ctx.lineTo(wfX(0.88, 0), wfY(0.88, 0));
+          ctx.stroke();
+        }
+      } else if (!botIsWaterfall) {
+        // Bubbling splash mist at the bottom plunge when landing in a pool/stream
+        ctx.fillStyle = 'rgba(242, 252, 255, 0.72)';
+        ctx.beginPath();
+        for (let i = 0; i < 3; i++) {
+          const u = 0.26 + i * 0.24;
+          const mx = wfX(u, 1);
+          const my = wfY(u, 1);
+          const pulse = 2.2 + Math.sin(timeSec * 5.2 + i * 2.1 + wx) * 0.9;
+          ctx.moveTo(mx + pulse * 1.6, my);
+          ctx.ellipse(mx, my - 0.5, pulse * 1.6, pulse * 0.85, 0, 0, Math.PI * 2);
+        }
+        ctx.fill();
+      }
+      return;
+    }
+
+    // Standard straight or multi-wide rushing water curtain (merges flanks cleanly when waterfalls sit side-by-side!)
+    const uMin = wLeft ? 0 : 0.12;
+    const uMax = wRight ? 1 : 0.88;
 
     ctx.beginPath();
-    ctx.moveTo(wtL_x, wtL_y);
-    ctx.lineTo(wtR_x, wtR_y);
-    ctx.lineTo(wbR_x, wbR_y);
-    ctx.lineTo(wbL_x, wbL_y);
+    ctx.moveTo(wfX(uMin, 0), wfY(uMin, 0));
+    ctx.lineTo(wfX(uMax, 0), wfY(uMax, 0));
+    ctx.lineTo(wfX(uMax, 1), wfY(uMax, 1));
+    ctx.lineTo(wfX(uMin, 1), wfY(uMin, 1));
     ctx.closePath();
     ctx.fillStyle = shadeHex(bDef.waterHex, 16);
     ctx.fill();
@@ -257,13 +355,13 @@ export function drawGroundTile(
     ctx.strokeStyle = 'rgba(242, 252, 255, 0.82)';
     ctx.lineWidth = 1.6;
     ctx.beginPath();
-    const seedPhase = (wx * 0.31 + wy * 0.17) % 1;
+    const spanU = uMax - uMin;
     for (let i = 0; i < 4; i++) {
-      const u = 0.22 + i * 0.19;
-      const sxTop = topL.sx + (topR.sx - topL.sx) * u;
-      const syTop = topL.sy + (topR.sy - topL.sy) * u;
-      const sxBot = botL.sx + (botR.sx - botL.sx) * u;
-      const syBot = botL.sy + (botR.sy - botL.sy) * u;
+      const u = uMin + spanU * (0.14 + i * 0.24);
+      const sxTop = wfX(u, 0);
+      const syTop = wfY(u, 0);
+      const sxBot = wfX(u, 1);
+      const syBot = wfY(u, 1);
       const phase = (timeSec * 2.1 + seedPhase + i * 0.29) % 1;
       const p0 = Math.max(0.02, phase - 0.24);
       const p1 = Math.min(0.96, phase + 0.12);
@@ -282,26 +380,30 @@ export function drawGroundTile(
     }
     ctx.stroke();
 
-    // Foaming crest lip at the top edge
-    ctx.strokeStyle = 'rgba(245, 252, 255, 0.88)';
-    ctx.lineWidth = 2.0;
-    ctx.beginPath();
-    ctx.moveTo(wtL_x, wtL_y);
-    ctx.lineTo(wtR_x, wtR_y);
-    ctx.stroke();
-
-    // Bubbling splash mist along the bottom plunge edge
-    ctx.fillStyle = 'rgba(242, 252, 255, 0.72)';
-    ctx.beginPath();
-    for (let i = 0; i < 3; i++) {
-      const u = 0.26 + i * 0.24;
-      const mx = botL.sx + (botR.sx - botL.sx) * u;
-      const my = botL.sy + (botR.sy - botL.sy) * u;
-      const pulse = 2.2 + Math.sin(timeSec * 5.2 + i * 2.1 + wx) * 0.9;
-      ctx.moveTo(mx + pulse * 1.6, my);
-      ctx.ellipse(mx, my - 0.5, pulse * 1.6, pulse * 0.85, 0, 0, Math.PI * 2);
+    // Foaming crest lip at the top edge (skipped mid-cascade when seamlessly continuing another waterfall above)
+    if (!topIsWaterfall) {
+      ctx.strokeStyle = 'rgba(245, 252, 255, 0.88)';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(wfX(uMin, 0), wfY(uMin, 0));
+      ctx.lineTo(wfX(uMax, 0), wfY(uMax, 0));
+      ctx.stroke();
     }
-    ctx.fill();
+
+    // Bubbling splash mist along the bottom plunge edge (skipped mid-cascade when plunging into another waterfall)
+    if (!botIsWaterfall) {
+      ctx.fillStyle = 'rgba(242, 252, 255, 0.72)';
+      ctx.beginPath();
+      for (let i = 0; i < 3; i++) {
+        const u = uMin + spanU * (0.2 + i * 0.3);
+        const mx = wfX(u, 1);
+        const my = wfY(u, 1);
+        const pulse = 2.2 + Math.sin(timeSec * 5.2 + i * 2.1 + wx) * 0.9;
+        ctx.moveTo(mx + pulse * 1.6, my);
+        ctx.ellipse(mx, my - 0.5, pulse * 1.6, pulse * 0.85, 0, 0, Math.PI * 2);
+      }
+      ctx.fill();
+    }
     return;
   }
 

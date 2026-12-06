@@ -1942,6 +1942,10 @@ export function App() {
               showToast(res.reason);
             }
           }}
+          onOpenBoarding={() => {
+            setFinanceInitialTab('boarding');
+            setOpenModal('finance');
+          }}
           onClose={() => setOpenModal('none')}
         />
       )}

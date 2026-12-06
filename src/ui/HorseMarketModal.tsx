@@ -21,6 +21,7 @@ interface HorseMarketModalProps {
     damId: string,
     sireChoice: { kind: 'owned'; horseId: string } | { kind: 'stud'; studId: string }
   ) => void;
+  onOpenBoarding: () => void;
   onClose: () => void;
 }
 
@@ -36,6 +37,7 @@ export function HorseMarketModal({
   onSellHorse,
   onInspectHorse,
   onBreedHorse,
+  onOpenBoarding,
   onClose,
 }: HorseMarketModalProps) {
   const [tab, setTab] = useState<'market' | 'herd' | 'breeding'>('market');
@@ -119,6 +121,13 @@ export function HorseMarketModal({
               onClick={() => setTab('breeding')}
             >
               💕 Breeding Barn
+            </button>
+            <button
+              className="rct-btn"
+              onClick={onOpenBoarding}
+              title="Open Horse Boarding Contracts & Prospective Inquiries"
+            >
+              🤝 Boarders ({world.boardingContracts?.length ?? 0})
             </button>
           </div>
 

@@ -34,6 +34,7 @@ import type {
   WorldState,
 } from '../sim/types';
 import { getTileAvgHeight, isTileCliff, isTileFlat } from '../sim/world/tileGrid';
+import { isFlowingStreamTile } from '../sim/world/waterFlow';
 import { FeedPlanEditor } from './FeedPlanEditor';
 import { HorsePortrait } from './HorsePortrait';
 
@@ -1168,7 +1169,7 @@ export function InspectorWindow({
       const flat = isTileFlat(world.heights, tile.x, tile.y);
       const cliff = isTileCliff(world.heights, tile.x, tile.y);
       const isWaterfall = tile.surface === 'water' && cliff;
-      const isStream = tile.surface === 'water' && !flat && !cliff;
+      const isStream = tile.surface === 'water' && !isWaterfall && isFlowingStreamTile(world, tile.x, tile.y);
       const avgElev = getTileAvgHeight(world.heights, tile.x, tile.y);
       content = (
         <>

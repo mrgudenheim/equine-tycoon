@@ -30,6 +30,7 @@ import {
   setEdge,
 } from './tileGrid';
 import { recomputeCrossCountry, recomputeTrails } from './trailAndXcBuilder';
+import { invalidateWaterFlowCache } from './waterFlow';
 
 const BARN_INTERIOR_OBJECTS: Set<TileObjectType> = new Set([
   'stall',
@@ -328,6 +329,7 @@ function finalizeFacilityRefresh(
 ): void {
   const prevArenas = world.arenas?.length ?? 0;
   invalidateMaintenanceShedCache(world);
+  invalidateWaterFlowCache(world);
   recomputeBarns(world);
   recomputePastures(world);
   recomputeArenas(world);

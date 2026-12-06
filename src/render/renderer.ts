@@ -16,6 +16,7 @@ import {
   getTileHeightSpan,
   isInBounds,
 } from '../sim/world/tileGrid';
+import { getWaterFlowField } from '../sim/world/waterFlow';
 import type { CameraState } from './camera';
 import {
   drawBatchedTallGrass,
@@ -270,6 +271,7 @@ export function renderWorld(
   // PASS 1: Ground tiles + island skirts (back-to-front by rotated depth, frustum-culled, zero per-tile allocations)
   const maxIdx = size - 1;
   const isSnowy = world.weather === 'snowy';
+  const waterFlow = getWaterFlowField(world);
   ensureTallGrassScratch(size * size);
   let tallGrassCount = 0;
 
@@ -293,6 +295,7 @@ export function renderWorld(
       const tile = tiles[wy][wx];
       const tileSpan = getTileHeightSpan(heights, wx, wy);
       const tileIsCliff = tileSpan >= 2;
+      const flowIdx = wy * size + wx;
       fillTilePolygon(wx, wy, heights, rot, size, scratchQuad);
       const slopeShade = computeSlopeShade(heights, wx, wy, rot);
       drawGroundTile(
@@ -308,7 +311,11 @@ export function renderWorld(
         biome,
         isSnowy,
         true,
-        tileSpan
+        tileSpan,
+        waterFlow.kind[flowIdx],
+        waterFlow.dirX[flowIdx],
+        waterFlow.dirY[flowIdx],
+        rot
       );
 
       if (!tileIsCliff && canTileGrowGrass(tile) && (tile.grassHeight ?? 20) > 58) {

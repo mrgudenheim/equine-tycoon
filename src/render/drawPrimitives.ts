@@ -198,7 +198,11 @@ export function drawGroundTile(
   biome: BiomeId = 'meadow',
   isSnowy = false,
   skipTallGrass = false,
-  heightSpan = 0
+  heightSpan = 0,
+  waterFlowKind = 0,
+  waterFlowDx = 0,
+  waterFlowDy = 0,
+  cameraRotation: 0 | 1 | 2 | 3 = 0
 ): void {
   const bDef = BIOME_DEFS[biome] ?? BIOME_DEFS.meadow;
 
@@ -372,7 +376,8 @@ export function drawGroundTile(
     surface === 'water'
       ? shadeHex(
           base,
-          (heightSpan === 1 ? 10 : 0) + Math.round(Math.sin(timeSec * 2 + wx * 0.7 + wy * 0.5) * 7)
+          (heightSpan === 1 ? 10 : waterFlowKind === 1 ? 5 : 0) +
+            Math.round(Math.sin(timeSec * 2 + wx * 0.7 + wy * 0.5) * 7)
         )
       : shadeHex(
           base,
@@ -470,28 +475,64 @@ export function drawGroundTile(
 
   // Surface texture accents
   if (surface === 'water') {
-    if (heightSpan === 1) {
-      // 🌊 Flowing stream / downhill rapids: animated directional whitewater current lines
-      const sorted = [quad[0], quad[1], quad[2], quad[3]].sort((a, b) => a.sy - b.sy);
-      const topL = sorted[0].sx <= sorted[1].sx ? sorted[0] : sorted[1];
-      const topR = sorted[0].sx <= sorted[1].sx ? sorted[1] : sorted[0];
-      const botL = sorted[2].sx <= sorted[3].sx ? sorted[2] : sorted[3];
-      const botR = sorted[2].sx <= sorted[3].sx ? sorted[3] : sorted[2];
-      ctx.strokeStyle = 'rgba(235, 250, 255, 0.72)';
-      ctx.lineWidth = 1.3;
+    if (heightSpan === 1 || waterFlowKind === 1) {
+      // 🌊 Flowing stream (both sloped rapids AND connected flat 1-tile channels):
+      // Convert world-space flow vector into exact rotated isometric screen-space direction
+      let ux = 0;
+      let uy = 1;
+      if (waterFlowDx !== 0 || waterFlowDy !== 0) {
+        let rdx: number;
+        let rdy: number;
+        if (cameraRotation === 0) {
+          rdx = waterFlowDx;
+          rdy = waterFlowDy;
+        } else if (cameraRotation === 1) {
+          rdx = waterFlowDy;
+          rdy = -waterFlowDx;
+        } else if (cameraRotation === 2) {
+          rdx = -waterFlowDx;
+          rdy = -waterFlowDy;
+        } else {
+          rdx = -waterFlowDy;
+          rdy = waterFlowDx;
+        }
+        const sdx = (rdx - rdy) * 32;
+        const sdy = (rdx + rdy) * 16;
+        const len = Math.hypot(sdx, sdy);
+        if (len > 1e-4) {
+          ux = sdx / len;
+          uy = sdy / len;
+        }
+      } else if (heightSpan === 1) {
+        const sorted = [quad[0], quad[1], quad[2], quad[3]].sort((a, b) => a.sy - b.sy);
+        const topX = (sorted[0].sx + sorted[1].sx) * 0.5;
+        const topY = (sorted[0].sy + sorted[1].sy) * 0.5;
+        const botX = (sorted[2].sx + sorted[3].sx) * 0.5;
+        const botY = (sorted[2].sy + sorted[3].sy) * 0.5;
+        const len = Math.hypot(botX - topX, botY - topY) || 1;
+        ux = (botX - topX) / len;
+        uy = (botY - topY) / len;
+      }
+
+      const px = -uy;
+      const py = ux;
+      const isRapids = heightSpan === 1;
+      const speed = isRapids ? 1.75 : 1.25;
+      const spanPx = 22;
+      ctx.strokeStyle = isRapids ? 'rgba(238, 251, 255, 0.78)' : 'rgba(232, 248, 255, 0.62)';
+      ctx.lineWidth = isRapids ? 1.35 : 1.2;
       ctx.beginPath();
+      const tileOffset = (wx * 0.23 + wy * 0.19) % 1;
       for (let i = 0; i < 3; i++) {
-        const u = 0.28 + i * 0.22;
-        const sxTop = topL.sx + (topR.sx - topL.sx) * u;
-        const syTop = topL.sy + (topR.sy - topL.sy) * u;
-        const sxBot = botL.sx + (botR.sx - botL.sx) * u;
-        const syBot = botL.sy + (botR.sy - botL.sy) * u;
-        const phase = (timeSec * 1.65 + (wx * 0.23 + wy * 0.19) + i * 0.34) % 1;
-        const p0 = Math.max(0.08, phase - 0.2);
-        const p1 = Math.min(0.92, phase + 0.14);
+        const lateral = (i - 1) * 5.2;
+        const baseX = cx + px * lateral;
+        const baseY = cy + py * lateral;
+        const phase = (timeSec * speed + tileOffset + i * 0.34) % 1;
+        const p0 = Math.max(0.05, phase - 0.22) - 0.5;
+        const p1 = Math.min(0.95, phase + 0.14) - 0.5;
         if (p1 > p0) {
-          ctx.moveTo(sxTop + (sxBot - sxTop) * p0, syTop + (syBot - syTop) * p0);
-          ctx.lineTo(sxTop + (sxBot - sxTop) * p1, syTop + (syBot - syTop) * p1);
+          ctx.moveTo(baseX + ux * (p0 * spanPx), baseY + uy * (p0 * spanPx));
+          ctx.lineTo(baseX + ux * (p1 * spanPx), baseY + uy * (p1 * spanPx));
         }
       }
       ctx.stroke();

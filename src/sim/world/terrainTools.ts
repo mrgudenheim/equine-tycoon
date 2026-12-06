@@ -6,6 +6,7 @@ import {
   isTileFlat,
   relaxHeightsAround,
 } from './tileGrid';
+import { invalidateWaterFlowCache } from './waterFlow';
 
 export function canSculptTile(
   world: WorldState,
@@ -81,6 +82,7 @@ export function sculptTile(
     relaxHeightsAround(world.heights, corners, 'both');
   }
 
+  invalidateWaterFlowCache(world);
   world.cash -= check.cost;
   return check;
 }

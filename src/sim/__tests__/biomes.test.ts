@@ -8,6 +8,7 @@ import { getFeedUnitPrice } from '../systems/nutrition';
 import { findPath } from '../systems/pathfinding';
 import { applyEdgeTool, applyTileTool } from '../world/buildActions';
 import { isTileCliff, isTileStream, isTileWaterfall } from '../world/tileGrid';
+import { getWaterFlowField, isFlowingStreamTile } from '../world/waterFlow';
 
 describe('6 Playable Biomes: Terrain, Gameplay Modifiers & Persistence', () => {
   it('generates valid terrain, entrance lane, water & save/load preservation for all 6 biomes', () => {
@@ -224,5 +225,35 @@ describe('6 Playable Biomes: Terrain, Gameplay Modifiers & Persistence', () => {
     expect(applyTileTool(alpine, 'surface_water', gentleSlope!.x, gentleSlope!.y).ok).toBe(true);
     expect(isTileStream(alpine.heights, alpine.tiles[gentleSlope!.y][gentleSlope!.x])).toBe(true);
     expect(applyTileTool(alpine, 'surface_wood_bridge', gentleSlope!.x, gentleSlope!.y).ok).toBe(true);
+  });
+
+  it('propagates stream flow across flat 1-tile channels connected to sloped water while keeping 2x3 ponds calm', () => {
+    const world = createScenarioWorld('sandbox', 'meadow', 4219);
+    // Build a clean test stream in the flat center:
+    // (12, 12) sloped down to the right -> flat channel (13, 12), (14, 12) -> 2x3 pond at x=15..17, y=12..13
+    world.heights[12][12] = 2;
+    world.heights[13][12] = 2;
+    for (let x = 12; x <= 14; x++) {
+      world.tiles[12][x].surface = 'water';
+    }
+    for (let y = 12; y <= 13; y++) {
+      for (let x = 15; x <= 17; x++) {
+        world.tiles[y][x].surface = 'water';
+      }
+    }
+
+    const field = getWaterFlowField(world);
+    // Sloped upstream tile AND both flat single-tile channel tiles flow East (+x) toward the pond
+    for (const x of [12, 13, 14]) {
+      expect(isFlowingStreamTile(world, x, 12)).toBe(true);
+      expect(field.dirX[12 * world.size + x]).toBeGreaterThan(0.5);
+    }
+    // All 6 tiles of the 2x3 pond stay calm (kind === 0)
+    for (let y = 12; y <= 13; y++) {
+      for (let x = 15; x <= 17; x++) {
+        expect(isFlowingStreamTile(world, x, y)).toBe(false);
+        expect(field.kind[y * world.size + x]).toBe(0);
+      }
+    }
   });
 });

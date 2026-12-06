@@ -2059,6 +2059,115 @@ export function drawTileObject(
   ctx.save();
   ctx.globalAlpha = alpha;
 
+  // Local 2:1 isometric projection aligned strictly with the 64x32 tile diamond:
+  // lx runs NW->SE (+1, +0.5), ly runs NE->SW (-1, +0.5), lz runs straight up (0, -1).
+  const ix = (lx: number, ly: number) => cx + lx - ly;
+  const iy = (lx: number, ly: number, lz = 0) => cy + (lx + ly) * 0.5 - lz;
+
+  const isoBox = (
+    x0: number,
+    y0: number,
+    z0: number,
+    x1: number,
+    y1: number,
+    z1: number,
+    topCol: string,
+    leftCol: string,
+    rightCol: string,
+    strokeCol = 'rgba(35, 22, 12, 0.78)'
+  ) => {
+    // Front-left face (y = y1)
+    ctx.fillStyle = leftCol;
+    ctx.beginPath();
+    ctx.moveTo(ix(x0, y1), iy(x0, y1, z0));
+    ctx.lineTo(ix(x1, y1), iy(x1, y1, z0));
+    ctx.lineTo(ix(x1, y1), iy(x1, y1, z1));
+    ctx.lineTo(ix(x0, y1), iy(x0, y1, z1));
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = strokeCol;
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+
+    // Front-right face (x = x1)
+    ctx.fillStyle = rightCol;
+    ctx.beginPath();
+    ctx.moveTo(ix(x1, y0), iy(x1, y0, z0));
+    ctx.lineTo(ix(x1, y1), iy(x1, y1, z0));
+    ctx.lineTo(ix(x1, y1), iy(x1, y1, z1));
+    ctx.lineTo(ix(x1, y0), iy(x1, y0, z1));
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Top face (z = z1)
+    ctx.fillStyle = topCol;
+    ctx.beginPath();
+    ctx.moveTo(ix(x0, y0), iy(x0, y0, z1));
+    ctx.lineTo(ix(x1, y0), iy(x1, y0, z1));
+    ctx.lineTo(ix(x1, y1), iy(x1, y1, z1));
+    ctx.lineTo(ix(x0, y1), iy(x0, y1, z1));
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  };
+
+  const isoGableRoof = (
+    x0: number,
+    y0: number,
+    x1: number,
+    y1: number,
+    eaveZ: number,
+    peakZ: number,
+    sunSlopeCol: string,
+    shadeSlopeCol: string,
+    gableCol: string,
+    strokeCol = '#2c1c12'
+  ) => {
+    const my = (y0 + y1) * 0.5;
+    // Back slope (y0 -> my)
+    ctx.fillStyle = shadeSlopeCol;
+    ctx.beginPath();
+    ctx.moveTo(ix(x0, y0), iy(x0, y0, eaveZ));
+    ctx.lineTo(ix(x1, y0), iy(x1, y0, eaveZ));
+    ctx.lineTo(ix(x1, my), iy(x1, my, peakZ));
+    ctx.lineTo(ix(x0, my), iy(x0, my, peakZ));
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = strokeCol;
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    // Front-right gable triangle (x = x1)
+    ctx.fillStyle = gableCol;
+    ctx.beginPath();
+    ctx.moveTo(ix(x1, y0), iy(x1, y0, eaveZ));
+    ctx.lineTo(ix(x1, y1), iy(x1, y1, eaveZ));
+    ctx.lineTo(ix(x1, my), iy(x1, my, peakZ));
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Front-left slope (y1 -> my, sunlit!)
+    ctx.fillStyle = sunSlopeCol;
+    ctx.beginPath();
+    ctx.moveTo(ix(x0, y1), iy(x0, y1, eaveZ));
+    ctx.lineTo(ix(x1, y1), iy(x1, y1, eaveZ));
+    ctx.lineTo(ix(x1, my), iy(x1, my, peakZ));
+    ctx.lineTo(ix(x0, my), iy(x0, my, peakZ));
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Ridge highlight
+    ctx.strokeStyle = 'rgba(255, 244, 224, 0.35)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(ix(x0, my), iy(x0, my, peakZ));
+    ctx.lineTo(ix(x1, my), iy(x1, my, peakZ));
+    ctx.stroke();
+  };
+
   switch (type) {
     case 'stall': {
       // Straw bedding diamond
@@ -2120,61 +2229,69 @@ export function drawTileObject(
     }
 
     case 'hay_bin': {
-      // Stacked golden hay bales
-      const drawBale = (bx: number, by: number) => {
-        ctx.fillStyle = '#dfb54c';
-        ctx.fillRect(bx - 10, by - 8, 20, 10);
-        ctx.fillStyle = '#edd076';
+      // Stacked 3D isometric golden hay bales with twine ties
+      const drawBale = (bx: number, by: number, bz: number) => {
+        isoBox(bx - 5, by - 3.5, bz, bx + 5, by + 3.5, bz + 6, '#f0d378', '#dfb44b', '#c29732', '#7a5a18');
+        ctx.strokeStyle = '#85601a';
+        ctx.lineWidth = 0.85;
         ctx.beginPath();
-        ctx.moveTo(bx - 10, by - 8);
-        ctx.lineTo(bx, by - 13);
-        ctx.lineTo(bx + 10, by - 8);
-        ctx.lineTo(bx, by - 3);
-        ctx.closePath();
-        ctx.fill();
-        ctx.strokeStyle = '#8f6c22';
-        ctx.lineWidth = 1;
-        ctx.strokeRect(bx - 10, by - 8, 20, 10);
+        for (const ox of [-2, 2]) {
+          ctx.moveTo(ix(bx + ox, by - 3.5), iy(bx + ox, by - 3.5, bz + 6));
+          ctx.lineTo(ix(bx + ox, by + 3.5), iy(bx + ox, by + 3.5, bz + 6));
+          ctx.lineTo(ix(bx + ox, by + 3.5), iy(bx + ox, by + 3.5, bz));
+        }
+        ctx.stroke();
       };
-      drawBale(cx - 4, cy + 1);
-      drawBale(cx + 5, cy + 3);
-      drawBale(cx, cy - 6);
+      drawBale(-3, -3, 0);
+      drawBale(3.5, 2, 0);
+      drawBale(-3, 4.5, 0);
+      drawBale(0, 0.5, 6);
       break;
     }
 
     case 'tack_rack': {
       const tackCond = meta?.tackCondition ?? 100;
       const isDirty = tackCond < 50;
-      // Wooden saddle horse + leather saddle
+      // Isometric wooden A-frame saddle horse aligned along lx
       ctx.strokeStyle = '#5c391c';
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = 2.1;
       ctx.beginPath();
-      ctx.moveTo(cx - 9, cy + 4);
-      ctx.lineTo(cx - 6, cy - 11);
-      ctx.moveTo(cx + 9, cy + 4);
-      ctx.lineTo(cx + 6, cy - 11);
-      ctx.moveTo(cx - 10, cy - 10);
-      ctx.lineTo(cx + 10, cy - 10);
+      // Back & front A-legs
+      ctx.moveTo(ix(-6, -3.5), iy(-6, -3.5, 0));
+      ctx.lineTo(ix(-6, 0), iy(-6, 0, 11));
+      ctx.lineTo(ix(-6, 3.5), iy(-6, 3.5, 0));
+      ctx.moveTo(ix(6, -3.5), iy(6, -3.5, 0));
+      ctx.lineTo(ix(6, 0), iy(6, 0, 11));
+      ctx.lineTo(ix(6, 3.5), iy(6, 3.5, 0));
+      // Top beam
+      ctx.moveTo(ix(-7.5, 0), iy(-7.5, 0, 11));
+      ctx.lineTo(ix(7.5, 0), iy(7.5, 0, 11));
       ctx.stroke();
-      // Leather saddle draped over top (rich oiled chestnut when clean, dusty muted brown when neglected)
-      ctx.fillStyle = isDirty ? '#7a6856' : '#5e2c15';
+      // Isometric leather saddle draped across the beam
+      ctx.fillStyle = isDirty ? '#7a6856' : '#632e16';
       ctx.beginPath();
-      ctx.ellipse(cx, cy - 12, 9, 5, 0, 0, Math.PI * 2);
+      ctx.moveTo(ix(-5, -4), iy(-5, -4, 9));
+      ctx.lineTo(ix(5, -4), iy(5, -4, 9));
+      ctx.lineTo(ix(6, 0), iy(6, 0, 13.5));
+      ctx.lineTo(ix(5, 4.5), iy(5, 4.5, 7));
+      ctx.lineTo(ix(-5, 4.5), iy(-5, 4.5, 7));
+      ctx.lineTo(ix(-6, 0), iy(-6, 0, 13.5));
+      ctx.closePath();
       ctx.fill();
       ctx.strokeStyle = isDirty ? '#4f4338' : '#331609';
-      ctx.lineWidth = 1;
+      ctx.lineWidth = 0.95;
       ctx.stroke();
       if (isDirty) {
-        // Subtle dusty specks on neglected tack
         ctx.fillStyle = 'rgba(220, 210, 192, 0.75)';
-        ctx.fillRect(cx - 4, cy - 13, 2, 1.5);
-        ctx.fillRect(cx + 2, cy - 11, 2, 1.5);
+        ctx.fillRect(ix(-1, 0) - 2, iy(-1, 0, 11), 2, 1.5);
+        ctx.fillRect(ix(2, 1), iy(2, 1, 9.5), 2, 1.5);
       } else {
-        // Subtle oiled leather highlight sheen
-        ctx.fillStyle = 'rgba(255, 224, 182, 0.35)';
+        ctx.strokeStyle = 'rgba(255, 224, 182, 0.42)';
+        ctx.lineWidth = 1.3;
         ctx.beginPath();
-        ctx.ellipse(cx - 2, cy - 13.5, 4, 1.4, -0.15, 0, Math.PI * 2);
-        ctx.fill();
+        ctx.moveTo(ix(-3.5, 0), iy(-3.5, 0, 12.6));
+        ctx.lineTo(ix(3.5, 0), iy(3.5, 0, 12.6));
+        ctx.stroke();
       }
       break;
     }
@@ -2251,86 +2368,191 @@ export function drawTileObject(
     }
 
     case 'maintenance_shed': {
-      // Shadow
-      ctx.fillStyle = 'rgba(0,0,0,0.25)';
+      // Isometric ground shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.22)';
       ctx.beginPath();
-      ctx.ellipse(cx, cy + 4, 24, 11, 0, 0, Math.PI * 2);
+      ctx.moveTo(ix(-12, -10), iy(-12, -10, -1));
+      ctx.lineTo(ix(14, -10), iy(14, -10, -1));
+      ctx.lineTo(ix(14, 12), iy(14, 12, -1));
+      ctx.lineTo(ix(-12, 12), iy(-12, 12, -1));
+      ctx.closePath();
       ctx.fill();
-      // Main wooden shed walls
-      ctx.fillStyle = '#6c7a67';
-      ctx.fillRect(cx - 20, cy - 24, 40, 22);
-      ctx.strokeStyle = '#2d362a';
-      ctx.lineWidth = 1.2;
-      ctx.strokeRect(cx - 20, cy - 24, 40, 22);
-      // Open tractor garage bay
-      ctx.fillStyle = '#282d26';
-      ctx.fillRect(cx - 13, cy - 17, 22, 15);
-      // Mini green & yellow utility tractor peeking out
-      ctx.fillStyle = '#348c3c';
-      ctx.fillRect(cx - 8, cy - 11, 13, 8);
+
+      // Main 3D isometric sage-timber garage walls
+      isoBox(-11, -9, 0, 11, 9, 17, '#7c8c76', '#74856e', '#586653', '#2d362a');
+
+      // Recessed isometric open tractor bay on front-left wall (y = 9)
+      ctx.fillStyle = '#252b23';
+      ctx.beginPath();
+      ctx.moveTo(ix(-7.5, 9), iy(-7.5, 9, 0));
+      ctx.lineTo(ix(6.5, 9), iy(6.5, 9, 0));
+      ctx.lineTo(ix(6.5, 9), iy(6.5, 9, 12.5));
+      ctx.lineTo(ix(-7.5, 9), iy(-7.5, 9, 12.5));
+      ctx.closePath();
+      ctx.fill();
+      // White bay doorway trim
+      ctx.strokeStyle = '#e8e3d5';
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+
+      // Small green & yellow utility tractor parked inside the isometric bay
+      isoBox(-5, 5.5, 2.5, 4, 9.5, 8, '#44a84c', '#348c3c', '#266b2c', '#18421c');
       ctx.fillStyle = '#f2c938';
       ctx.beginPath();
-      ctx.arc(cx - 6, cy - 3, 3.2, 0, Math.PI * 2);
-      ctx.arc(cx + 4, cy - 3, 2.5, 0, Math.PI * 2);
+      ctx.arc(ix(-3, 9.5), iy(-3, 9.5, 2.2), 2.8, 0, Math.PI * 2);
+      ctx.arc(ix(3, 9.5), iy(3, 9.5, 2.0), 2.3, 0, Math.PI * 2);
       ctx.fill();
-      // Pitched slate roof
+
+      // Small side window on front-right wall (x = 11)
+      ctx.fillStyle = '#9dd0e3';
       ctx.beginPath();
-      ctx.moveTo(cx - 24, cy - 23);
-      ctx.lineTo(cx, cy - 36);
-      ctx.lineTo(cx + 24, cy - 23);
+      ctx.moveTo(ix(11, -3.5), iy(11, -3.5, 7));
+      ctx.lineTo(ix(11, 3.5), iy(11, 3.5, 7));
+      ctx.lineTo(ix(11, 3.5), iy(11, 3.5, 13));
+      ctx.lineTo(ix(11, -3.5), iy(11, -3.5, 13));
       ctx.closePath();
-      ctx.fillStyle = '#475259';
       ctx.fill();
-      ctx.strokeStyle = '#22282c';
+      ctx.strokeStyle = '#e8e3d5';
+      ctx.lineWidth = 1;
       ctx.stroke();
+
+      // Overhanging 3D isometric slate gable roof
+      isoGableRoof(-12.5, -10.5, 12.5, 10.5, 16.5, 26.5, '#596670', '#414b52', '#586653', '#22282c');
       break;
     }
 
     case 'hay_feeder': {
-      // Timber hay rack + pitched mini roof
-      ctx.fillStyle = '#dfb54c';
-      ctx.fillRect(cx - 10, cy - 10, 20, 10);
-      ctx.strokeStyle = '#5c3b1e';
-      ctx.lineWidth = 2;
-      ctx.strokeRect(cx - 11, cy - 11, 22, 11);
-      // Roof
+      // Ground shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.18)';
       ctx.beginPath();
-      ctx.moveTo(cx - 15, cy - 13);
-      ctx.lineTo(cx, cy - 23);
-      ctx.lineTo(cx + 15, cy - 13);
+      ctx.moveTo(ix(-9, -6.5), iy(-9, -6.5, -0.5));
+      ctx.lineTo(ix(10, -6.5), iy(10, -6.5, -0.5));
+      ctx.lineTo(ix(10, 7.5), iy(10, 7.5, -0.5));
+      ctx.lineTo(ix(-9, 7.5), iy(-9, 7.5, -0.5));
       ctx.closePath();
-      ctx.fillStyle = '#734529';
       ctx.fill();
-      ctx.strokeStyle = '#3d2112';
-      ctx.lineWidth = 1;
+
+      // Back corner posts
+      ctx.strokeStyle = '#4f3117';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(ix(-8, -5.5), iy(-8, -5.5, 0));
+      ctx.lineTo(ix(-8, -5.5), iy(-8, -5.5, 13.5));
+      ctx.moveTo(ix(8, -5.5), iy(8, -5.5, 0));
+      ctx.lineTo(ix(8, -5.5), iy(8, -5.5, 13.5));
       ctx.stroke();
+
+      // Isometric wooden hay crib base
+      isoBox(-8, -5.5, 0, 8, 5.5, 5.5, '#c7973c', '#8c5c30', '#6e4722', '#422911');
+      // Golden hay mound inside the crib
+      isoBox(-6.5, -4, 5, 6.5, 4, 9.5, '#f2d372', '#dfb449', '#c2952e', '#8c691c');
+
+      // Front wooden rack bars & corner posts
+      ctx.strokeStyle = '#5c391c';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(ix(-8, 5.5), iy(-8, 5.5, 0));
+      ctx.lineTo(ix(-8, 5.5), iy(-8, 5.5, 13.5));
+      ctx.moveTo(ix(8, 5.5), iy(8, 5.5, 0));
+      ctx.lineTo(ix(8, 5.5), iy(8, 5.5, 13.5));
+      ctx.stroke();
+      ctx.lineWidth = 1.05;
+      ctx.beginPath();
+      for (const sx of [-4, 0, 4]) {
+        ctx.moveTo(ix(sx, 5.5), iy(sx, 5.5, 5.2));
+        ctx.lineTo(ix(sx, 5.5), iy(sx, 5.5, 11.5));
+      }
+      ctx.stroke();
+
+      // 3D isometric pitched cedar canopy roof
+      isoGableRoof(-9.5, -7, 9.5, 7, 13, 20.5, '#824f31', '#633b23', '#6e4328', '#3b2011');
       break;
     }
 
     case 'run_in_shed': {
-      // Shadow
-      ctx.fillStyle = 'rgba(0,0,0,0.2)';
+      // Isometric ground shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.22)';
       ctx.beginPath();
-      ctx.ellipse(cx, cy + 3, 21, 10, 0, 0, Math.PI * 2);
-      ctx.fill();
-      // Back & side wooden walls
-      ctx.fillStyle = '#7a4d2a';
-      ctx.fillRect(cx - 18, cy - 20, 36, 18);
-      ctx.strokeStyle = '#3d2411';
-      ctx.lineWidth = 1.2;
-      ctx.strokeRect(cx - 18, cy - 20, 36, 18);
-      // Dark open interior entrance
-      ctx.fillStyle = '#362316';
-      ctx.fillRect(cx - 12, cy - 16, 24, 14);
-      // Slanted wooden shingle roof
-      ctx.beginPath();
-      ctx.moveTo(cx - 22, cy - 19);
-      ctx.lineTo(cx, cy - 30);
-      ctx.lineTo(cx + 22, cy - 19);
-      ctx.lineTo(cx, cy - 12);
+      ctx.moveTo(ix(-12, -9), iy(-12, -9, -1));
+      ctx.lineTo(ix(13, -9), iy(13, -9, -1));
+      ctx.lineTo(ix(13, 10), iy(13, 10, -1));
+      ctx.lineTo(ix(-12, 10), iy(-12, 10, -1));
       ctx.closePath();
-      ctx.fillStyle = '#593b28';
       ctx.fill();
+
+      // Shaded interior floor + straw bedding inside the open 3-sided shelter
+      ctx.fillStyle = '#b89448';
+      ctx.beginPath();
+      ctx.moveTo(ix(-11, -8), iy(-11, -8, 0));
+      ctx.lineTo(ix(11, -8), iy(11, -8, 0));
+      ctx.lineTo(ix(11, 8), iy(11, 8, 0));
+      ctx.lineTo(ix(-11, 8), iy(-11, 8, 0));
+      ctx.closePath();
+      ctx.fill();
+
+      // Dark interior back walls (y = -8 and x = -11)
+      ctx.fillStyle = '#3b2414';
+      ctx.beginPath();
+      ctx.moveTo(ix(-11, -8), iy(-11, -8, 0));
+      ctx.lineTo(ix(11, -8), iy(11, -8, 0));
+      ctx.lineTo(ix(11, -8), iy(11, -8, 19));
+      ctx.lineTo(ix(-11, -8), iy(-11, -8, 19));
+      ctx.closePath();
+      ctx.fill();
+      ctx.fillStyle = '#4d301a';
+      ctx.beginPath();
+      ctx.moveTo(ix(-11, -8), iy(-11, -8, 0));
+      ctx.lineTo(ix(-11, 8), iy(-11, 8, 0));
+      ctx.lineTo(ix(-11, 8), iy(-11, 8, 15));
+      ctx.lineTo(ix(-11, -8), iy(-11, -8, 19));
+      ctx.closePath();
+      ctx.fill();
+
+      // Solid outer right timber wall (x = 11, sloped roof height 19 at back -> 15 at front)
+      ctx.fillStyle = '#6e4424';
+      ctx.beginPath();
+      ctx.moveTo(ix(11, -8), iy(11, -8, 0));
+      ctx.lineTo(ix(11, 8), iy(11, 8, 0));
+      ctx.lineTo(ix(11, 8), iy(11, 8, 15));
+      ctx.lineTo(ix(11, -8), iy(11, -8, 19));
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#382110';
+      ctx.lineWidth = 1.05;
+      ctx.stroke();
+
+      // Front open-bay timber support posts (y = 8, open front-left shelter!)
+      ctx.strokeStyle = '#5c381c';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      for (const px of [-10.5, 0, 10.5]) {
+        ctx.moveTo(ix(px, 8), iy(px, 8, 0));
+        ctx.lineTo(ix(px, 8), iy(px, 8, 15));
+      }
+      ctx.stroke();
+
+      // Overhanging sloped isometric timber shingle roof (higher at back y=-9.5, sloping down to front y=9.5)
+      ctx.fillStyle = '#5e3c26';
+      ctx.beginPath();
+      ctx.moveTo(ix(-12.5, -9.5), iy(-12.5, -9.5, 20.5));
+      ctx.lineTo(ix(12.5, -9.5), iy(12.5, -9.5, 20.5));
+      ctx.lineTo(ix(12.5, 9.5), iy(12.5, 9.5, 14.5));
+      ctx.lineTo(ix(-12.5, 9.5), iy(-12.5, 9.5, 14.5));
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = '#361f12';
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+      // Shingle lines running along the isometric roof slope
+      ctx.strokeStyle = 'rgba(35, 18, 9, 0.4)';
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      for (const f of [0.33, 0.67]) {
+        const ry = -9.5 + 19 * f;
+        const rz = 20.5 - 6 * f;
+        ctx.moveTo(ix(-12.2, ry), iy(-12.2, ry, rz));
+        ctx.lineTo(ix(12.2, ry), iy(12.2, ry, rz));
+      }
       ctx.stroke();
       break;
     }
@@ -2612,17 +2834,12 @@ export function drawTileObject(
     }
 
     case 'trash_bin': {
-      ctx.fillStyle = 'rgba(0,0,0,0.2)';
+      ctx.fillStyle = 'rgba(0,0,0,0.18)';
       ctx.beginPath();
-      ctx.ellipse(cx, cy + 2, 6, 3, 0, 0, Math.PI * 2);
+      ctx.ellipse(cx + 1, cy + 1, 5.5, 2.8, 0, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#6b4c2d';
-      ctx.fillRect(cx - 5, cy - 11, 10, 12);
-      ctx.strokeStyle = '#362413';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(cx - 5, cy - 11, 10, 12);
-      ctx.fillStyle = '#3b4a3e';
-      ctx.fillRect(cx - 6, cy - 13, 12, 3);
+      isoBox(-3.5, -3.5, 0, 3.5, 3.5, 9.5, '#7c5835', '#6b4c2d', '#543a21', '#332110');
+      isoBox(-4.2, -4.2, 9.5, 4.2, 4.2, 11.5, '#4b5e4f', '#3b4a3e', '#2d382f', '#1d261f');
       break;
     }
 
@@ -2647,141 +2864,180 @@ export function drawTileObject(
     }
 
     case 'jump_crossrail': {
-      // White standards + crossed wooden poles
-      ctx.fillStyle = '#ffffff';
-      ctx.strokeStyle = '#5a635d';
-      ctx.lineWidth = 1;
-      ctx.fillRect(cx - 14, cy - 14, 3, 15);
-      ctx.strokeRect(cx - 14, cy - 14, 3, 15);
-      ctx.fillRect(cx + 11, cy - 14, 3, 15);
-      ctx.strokeRect(cx + 11, cy - 14, 3, 15);
+      // Isometric ground shadow
+      ctx.strokeStyle = 'rgba(0,0,0,0.18)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(ix(-11, 1), iy(-11, 1));
+      ctx.lineTo(ix(11, 1), iy(11, 1));
+      ctx.stroke();
+      // Back-left white isometric standard
+      isoBox(-12.5, -1.5, 0, -9.5, 1.5, 14, '#ffffff', '#edf0ee', '#cfd6d2', '#525c56');
+      // Crossed orange/natural wooden poles aligned cleanly along the isometric lx axis!
       ctx.strokeStyle = '#d98434';
       ctx.lineWidth = 2.6;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(cx - 12, cy - 12);
-      ctx.lineTo(cx + 12, cy - 2);
-      ctx.moveTo(cx - 12, cy - 2);
-      ctx.lineTo(cx + 12, cy - 12);
+      ctx.moveTo(ix(-10.5, 0), iy(-10.5, 0, 11.5));
+      ctx.lineTo(ix(10.5, 0), iy(10.5, 0, 2.5));
+      ctx.moveTo(ix(-10.5, 0), iy(-10.5, 0, 2.5));
+      ctx.lineTo(ix(10.5, 0), iy(10.5, 0, 11.5));
       ctx.stroke();
+      ctx.lineCap = 'butt';
+      // Front-right white isometric standard
+      isoBox(9.5, -1.5, 0, 12.5, 1.5, 14, '#ffffff', '#edf0ee', '#cfd6d2', '#525c56');
       break;
     }
 
     case 'jump_vertical': {
-      // Striped red-and-white show vertical jump
-      ctx.fillStyle = '#ffffff';
-      ctx.strokeStyle = '#474f4a';
-      ctx.lineWidth = 1;
-      ctx.fillRect(cx - 15, cy - 18, 3.5, 19);
-      ctx.strokeRect(cx - 15, cy - 18, 3.5, 19);
-      ctx.fillRect(cx + 11.5, cy - 18, 3.5, 19);
-      ctx.strokeRect(cx + 11.5, cy - 18, 3.5, 19);
-      for (const py of [cy - 6, cy - 11, cy - 16]) {
+      // Isometric ground shadow
+      ctx.strokeStyle = 'rgba(0,0,0,0.18)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(ix(-12, 1.5), iy(-12, 1.5));
+      ctx.lineTo(ix(12, 1.5), iy(12, 1.5));
+      ctx.stroke();
+      // Back-left standard
+      isoBox(-13, -1.8, 0, -10, 1.8, 17, '#ffffff', '#edf0ee', '#cfd6d2', '#474f4a');
+      // 3 crisp red-and-white striped rails parallel to the isometric lx axis
+      for (const pz of [5, 10, 15]) {
         ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 3;
+        ctx.lineWidth = 2.9;
         ctx.beginPath();
-        ctx.moveTo(cx - 12, py);
-        ctx.lineTo(cx + 12, py);
+        ctx.moveTo(ix(-10.5, 0), iy(-10.5, 0, pz));
+        ctx.lineTo(ix(10.5, 0), iy(10.5, 0, pz));
         ctx.stroke();
         ctx.strokeStyle = '#cc332b';
-        ctx.lineWidth = 3;
-        ctx.setLineDash([4, 4]);
+        ctx.lineWidth = 2.9;
+        ctx.setLineDash([4.2, 4.2]);
         ctx.beginPath();
-        ctx.moveTo(cx - 12, py);
-        ctx.lineTo(cx + 12, py);
+        ctx.moveTo(ix(-10.5, 0), iy(-10.5, 0, pz));
+        ctx.lineTo(ix(10.5, 0), iy(10.5, 0, pz));
         ctx.stroke();
         ctx.setLineDash([]);
       }
+      // Front-right standard
+      isoBox(10, -1.8, 0, 13, 1.8, 17, '#ffffff', '#edf0ee', '#cfd6d2', '#474f4a');
       break;
     }
 
     case 'jump_oxer': {
-      // Wide blue-and-white spread oxer with flower boxes
-      ctx.fillStyle = '#2d6e35';
-      ctx.fillRect(cx - 13, cy - 3, 26, 5);
-      ctx.fillStyle = '#ffffff';
-      ctx.strokeStyle = '#2b3d54';
-      ctx.lineWidth = 1;
-      for (const sx of [-16, -12, 10, 14]) {
-        ctx.fillRect(cx + sx, cy - 19, 3, 19);
-        ctx.strokeRect(cx + sx, cy - 19, 3, 19);
-      }
-      for (const [py, col] of [
-        [cy - 17, '#2a6fdb'],
-        [cy - 12, '#ffffff'],
-        [cy - 8, '#2a6fdb'],
+      // True 3D spread oxer: back rail pair (ly=-4), isometric flower box base, front rail pair (ly=+4)
+      isoBox(-12.5, -5.2, 0, -10, -2.8, 17, '#ffffff', '#e8edf2', '#c8d2dc', '#2b3d54');
+      for (const [pz, col] of [
+        [15.5, '#2a6fdb'],
+        [10.5, '#ffffff'],
       ] as [number, string][]) {
         ctx.strokeStyle = col;
-        ctx.lineWidth = 2.8;
+        ctx.lineWidth = 2.7;
         ctx.beginPath();
-        ctx.moveTo(cx - 14, py);
-        ctx.lineTo(cx + 14, py);
+        ctx.moveTo(ix(-10.5, -4), iy(-10.5, -4, pz));
+        ctx.lineTo(ix(10.5, -4), iy(10.5, -4, pz));
         ctx.stroke();
       }
+      isoBox(10, -5.2, 0, 12.5, -2.8, 17, '#ffffff', '#e8edf2', '#c8d2dc', '#2b3d54');
+
+      // Lush isometric green flower box nestled under the spread
+      isoBox(-9.5, -2.2, 0, 9.5, 2.2, 4.5, '#3b8c45', '#2d6e35', '#215427', '#173b1b');
+      ctx.fillStyle = '#f5d742';
+      for (const fx of [-6, 0, 6]) {
+        ctx.beginPath();
+        ctx.arc(ix(fx, 0), iy(fx, 0, 4.8), 1.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      // Front rail pair (ly=+4)
+      isoBox(-12.5, 2.8, 0, -10, 5.2, 16, '#ffffff', '#edf1f5', '#cdd6e0', '#2b3d54');
+      for (const [pz, col] of [
+        [13.5, '#ffffff'],
+        [8.5, '#2a6fdb'],
+      ] as [number, string][]) {
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2.7;
+        ctx.beginPath();
+        ctx.moveTo(ix(-10.5, 4), iy(-10.5, 4, pz));
+        ctx.lineTo(ix(10.5, 4), iy(10.5, 4, pz));
+        ctx.stroke();
+      }
+      isoBox(10, 2.8, 0, 12.5, 5.2, 16, '#ffffff', '#edf1f5', '#cdd6e0', '#2b3d54');
       break;
     }
 
     case 'jump_water_tray': {
-      // Sparkling cyan Liverpool water tray + gold/blue Grand Prix rails
+      // Isometric sparkling cyan Liverpool water tray aligned strictly to tile axes
       ctx.fillStyle = '#3dc5f2';
       ctx.strokeStyle = '#1b5f80';
-      ctx.lineWidth = 1.2;
+      ctx.lineWidth = 1.3;
       ctx.beginPath();
-      ctx.moveTo(cx, cy - 6);
-      ctx.lineTo(cx + 18, cy + 2);
-      ctx.lineTo(cx, cy + 9);
-      ctx.lineTo(cx - 18, cy + 2);
+      ctx.moveTo(ix(-11.5, -5.5), iy(-11.5, -5.5));
+      ctx.lineTo(ix(11.5, -5.5), iy(11.5, -5.5));
+      ctx.lineTo(ix(11.5, 5.5), iy(11.5, 5.5));
+      ctx.lineTo(ix(-11.5, 5.5), iy(-11.5, 5.5));
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(cx - 16, cy - 19, 3.5, 20);
-      ctx.fillRect(cx + 12.5, cy - 19, 3.5, 20);
+      // Water glints
+      ctx.strokeStyle = 'rgba(255,255,255,0.72)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(ix(-6, 1), iy(-6, 1));
+      ctx.lineTo(ix(2, 1), iy(2, 1));
+      ctx.stroke();
+      // Back-left white standard
+      isoBox(-13, -1.8, 0, -10, 1.8, 17.5, '#ffffff', '#edf0ee', '#cfd6d2', '#354a5c');
+      // Gold & blue Grand Prix rails aligned along lx
       ctx.strokeStyle = '#e8b931';
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.moveTo(cx - 13, cy - 16);
-      ctx.lineTo(cx + 13, cy - 16);
-      ctx.moveTo(cx - 13, cy - 10);
-      ctx.lineTo(cx + 13, cy - 10);
+      ctx.moveTo(ix(-10.5, 0), iy(-10.5, 0, 15));
+      ctx.lineTo(ix(10.5, 0), iy(10.5, 0, 15));
+      ctx.moveTo(ix(-10.5, 0), iy(-10.5, 0, 9.5));
+      ctx.lineTo(ix(10.5, 0), iy(10.5, 0, 9.5));
       ctx.stroke();
+      // Front-right white standard
+      isoBox(10, -1.8, 0, 13, 1.8, 17.5, '#ffffff', '#edf0ee', '#cfd6d2', '#354a5c');
       break;
     }
 
     case 'trailhead': {
-      // Wooden mounting block + rustic trailhead signboard
-      ctx.fillStyle = '#8c5e34';
-      ctx.fillRect(cx - 12, cy - 7, 11, 8);
-      ctx.strokeStyle = '#472d14';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(cx - 12, cy - 7, 11, 8);
-      ctx.fillStyle = '#5c3b1e';
-      ctx.fillRect(cx + 5, cy - 22, 3, 23);
-      ctx.fillStyle = '#e8d7b5';
-      ctx.fillRect(cx - 2, cy - 22, 16, 9);
-      ctx.strokeRect(cx - 2, cy - 22, 16, 9);
-      ctx.fillStyle = '#2d5a3b';
-      ctx.fillRect(cx, cy - 19, 12, 2);
-      ctx.fillRect(cx, cy - 16, 8, 1.5);
+      // Two-step isometric wooden mounting block + angled rustic trailhead signboard
+      isoBox(-9, 1, 0, -2, 7.5, 4.5, '#b07b47', '#8c5e34', '#6e4724', '#472d14');
+      isoBox(-9, 1, 4.5, -5.2, 7.5, 8.2, '#b8834d', '#8c5e34', '#6e4724', '#472d14');
+      // Signpost
+      isoBox(4, -5, 0, 6.2, -2.8, 21, '#754b27', '#5c3b1e', '#472c14', '#2e1c0c');
+      // Isometric cream wooden signboard panel
+      isoBox(0, -4.6, 13, 10.5, -3.2, 20.5, '#f2e4c7', '#e8d7b5', '#cfc09f', '#472d14');
+      // Painted forest-green trail lines on board front face
+      ctx.strokeStyle = '#2d5a3b';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(ix(1.5, -3.2), iy(1.5, -3.2, 18));
+      ctx.lineTo(ix(9, -3.2), iy(9, -3.2, 18));
+      ctx.moveTo(ix(1.5, -3.2), iy(1.5, -3.2, 15.5));
+      ctx.lineTo(ix(7, -3.2), iy(7, -3.2, 15.5));
+      ctx.stroke();
       break;
     }
 
     case 'xc_start': {
-      // Cross-Country Start/Finish gate flags
+      // Cross-Country Start/Finish gate flags aligned along isometric lx axis
       for (const [fx, col] of [
-        [-12, '#d93838'],
-        [12, '#ffffff'],
+        [-10, '#ffffff'],
+        [10, '#d93838'],
       ] as [number, string][]) {
+        const px = ix(fx, 0);
+        const py = iy(fx, 0);
         ctx.strokeStyle = '#4a2e16';
         ctx.lineWidth = 2;
         ctx.beginPath();
-        ctx.moveTo(cx + fx, cy + 2);
-        ctx.lineTo(cx + fx, cy - 22);
+        ctx.moveTo(px, py + 1);
+        ctx.lineTo(px, py - 21);
         ctx.stroke();
         ctx.fillStyle = col;
         ctx.beginPath();
-        ctx.moveTo(cx + fx, cy - 22);
-        ctx.lineTo(cx + fx + 9, cy - 18);
-        ctx.lineTo(cx + fx, cy - 14);
+        ctx.moveTo(px, py - 21);
+        ctx.lineTo(px + 8.5, py - 17.5);
+        ctx.lineTo(px, py - 14);
         ctx.closePath();
         ctx.fill();
         ctx.strokeStyle = '#333';
@@ -2792,209 +3048,311 @@ export function drawTileObject(
     }
 
     case 'xc_log': {
-      // Solid timber log jump + red/white XC flags
-      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+      // Isometric ground shadow
+      ctx.strokeStyle = 'rgba(0,0,0,0.22)';
+      ctx.lineWidth = 6.5;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.ellipse(cx, cy + 3, 16, 6, 0, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.moveTo(ix(-10.5, 1.8), iy(-10.5, 1.8));
+      ctx.lineTo(ix(10.5, 1.8), iy(10.5, 1.8));
+      ctx.stroke();
+      // White flag on left post
+      ctx.strokeStyle = '#4a2e16';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(ix(-12, 0), iy(-12, 0, 0));
+      ctx.lineTo(ix(-12, 0), iy(-12, 0, 14));
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(ix(-12, 0) - 5, iy(-12, 0, 14), 5, 3.6);
+      ctx.strokeStyle = '#333';
+      ctx.lineWidth = 0.6;
+      ctx.strokeRect(ix(-12, 0) - 5, iy(-12, 0, 14), 5, 3.6);
+
+      // True 3D isometric solid timber log aligned along lx
       ctx.fillStyle = '#6e4726';
       ctx.strokeStyle = '#382210';
-      ctx.lineWidth = 1.2;
+      ctx.lineWidth = 1.1;
       ctx.beginPath();
-      ctx.roundRect(cx - 14, cy - 9, 28, 10, 4);
+      ctx.moveTo(ix(-10.5, -3), iy(-10.5, -3, 6.5));
+      ctx.lineTo(ix(10.5, -3), iy(10.5, -3, 6.5));
+      ctx.lineTo(ix(10.5, 3), iy(10.5, 3, 2));
+      ctx.lineTo(ix(-10.5, 3), iy(-10.5, 3, 2));
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      // Bark rings at right end
-      ctx.fillStyle = '#c9a06c';
+      // Sunlit upper bark ridge
+      ctx.strokeStyle = '#8f6036';
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.ellipse(cx + 12, cy - 4, 3, 4.5, 0, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.moveTo(ix(-10, -1.2), iy(-10, -1.2, 6));
+      ctx.lineTo(ix(9.5, -1.2), iy(9.5, -1.2, 6));
       ctx.stroke();
-      // Tiny red & white XC flags
+      // Pale wood cut end-grain on right end
+      ctx.fillStyle = '#d1a874';
+      ctx.beginPath();
+      ctx.ellipse(ix(10.5, 0), iy(10.5, 0, 4.2), 3.2, 4.2, 0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = '#382210';
+      ctx.lineWidth = 0.9;
+      ctx.stroke();
+
+      // Red flag on right post
+      ctx.strokeStyle = '#4a2e16';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(ix(12.5, 0), iy(12.5, 0, 0));
+      ctx.lineTo(ix(12.5, 0), iy(12.5, 0, 14));
+      ctx.stroke();
       ctx.fillStyle = '#d93838';
-      ctx.fillRect(cx + 12, cy - 17, 5, 4);
-      ctx.fillStyle = '#ffffff';
-      ctx.fillRect(cx - 16, cy - 17, 5, 4);
+      ctx.fillRect(ix(12.5, 0), iy(12.5, 0, 14), 5, 3.6);
+      ctx.lineCap = 'butt';
       break;
     }
 
     case 'xc_brush': {
-      // Steeplechase hedge brush box
-      ctx.fillStyle = '#6e4726';
-      ctx.fillRect(cx - 15, cy - 8, 30, 9);
-      ctx.strokeStyle = '#382210';
-      ctx.strokeRect(cx - 15, cy - 8, 30, 9);
-      // Dense evergreen brush top
-      ctx.fillStyle = '#2d6b34';
-      for (let bx = -12; bx <= 12; bx += 6) {
+      // White left XC flag
+      ctx.strokeStyle = '#4a2e16';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(ix(-12.5, 0), iy(-12.5, 0, 0));
+      ctx.lineTo(ix(-12.5, 0), iy(-12.5, 0, 16));
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(ix(-12.5, 0) - 5, iy(-12.5, 0, 16), 5, 3.6);
+
+      // Isometric timber brush box aligned along lx
+      isoBox(-11, -3.5, 0, 11, 3.5, 7, '#5c3c20', '#754b27', '#59371b', '#382210');
+
+      // Dense evergreen brush hedge following the exact isometric lx axis!
+      for (const [bx, r, col] of [
+        [-8, 5, '#255c2b'],
+        [-4, 5.4, '#2f7036'],
+        [0, 5.5, '#377d3f'],
+        [4, 5.2, '#2d6b34'],
+        [8, 4.8, '#235428'],
+      ] as [number, number, string][]) {
+        ctx.fillStyle = col;
         ctx.beginPath();
-        ctx.arc(cx + bx, cy - 11, 5.2, 0, Math.PI * 2);
+        ctx.arc(ix(bx, 0), iy(bx, 0, 10), r, 0, Math.PI * 2);
         ctx.fill();
       }
+      // Red right XC flag
+      ctx.strokeStyle = '#4a2e16';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(ix(12.5, 0), iy(12.5, 0, 0));
+      ctx.lineTo(ix(12.5, 0), iy(12.5, 0, 16));
+      ctx.stroke();
       ctx.fillStyle = '#d93838';
-      ctx.fillRect(cx + 13, cy - 20, 5, 4);
+      ctx.fillRect(ix(12.5, 0), iy(12.5, 0, 16), 5, 3.6);
       break;
     }
 
     case 'xc_water_splash': {
-      // Stone-edged water splash jump
+      // Stone-rimmed isometric water splash basin
       ctx.fillStyle = '#47b0e0';
       ctx.strokeStyle = '#75726b';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.ellipse(cx, cy + 1, 18, 9, 0, 0, Math.PI * 2);
+      ctx.moveTo(ix(-12.5, -8.5), iy(-12.5, -8.5));
+      ctx.lineTo(ix(12.5, -8.5), iy(12.5, -8.5));
+      ctx.lineTo(ix(12.5, 8.5), iy(12.5, 8.5));
+      ctx.lineTo(ix(-12.5, 8.5), iy(-12.5, 8.5));
+      ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      // Splash timber log across center
-      ctx.fillStyle = '#7a4d2a';
-      ctx.fillRect(cx - 12, cy - 9, 24, 6);
-      ctx.strokeStyle = '#3d2411';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(cx - 12, cy - 9, 24, 6);
-      // Foam crests
-      ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+      // Isometric timber jump log crossing cleanly through the center
+      isoBox(-9.5, -2, 0, 9.5, 2, 5.2, '#966337', '#7a4d2a', '#5e391d', '#382210');
+      // Water ripple crests parallel to the basin
+      ctx.strokeStyle = 'rgba(255,255,255,0.72)';
+      ctx.lineWidth = 1.1;
       ctx.beginPath();
-      ctx.moveTo(cx - 8, cy + 4);
-      ctx.lineTo(cx + 6, cy + 4);
+      ctx.moveTo(ix(-6, 5), iy(-6, 5));
+      ctx.lineTo(ix(5, 5), iy(5, 5));
       ctx.stroke();
       break;
     }
 
     case 'xc_bank': {
-      // Terraced timber & turf drop bank
-      ctx.fillStyle = '#6e4726';
-      ctx.fillRect(cx - 16, cy - 13, 32, 14);
-      ctx.strokeStyle = '#382210';
-      ctx.strokeRect(cx - 16, cy - 13, 32, 14);
-      ctx.fillStyle = '#5fa13b';
+      // True 3D isometric terraced timber & turf drop bank
+      isoBox(-11.5, -7, 0, 11.5, 7, 10, '#5fa13b', '#754b27', '#59371b', '#382210');
+      // Horizontal timber retaining log lines on front-left & front-right faces
+      ctx.strokeStyle = 'rgba(42, 24, 10, 0.45)';
+      ctx.lineWidth = 0.9;
       ctx.beginPath();
-      ctx.moveTo(cx - 17, cy - 13);
-      ctx.lineTo(cx, cy - 20);
-      ctx.lineTo(cx + 17, cy - 13);
-      ctx.lineTo(cx, cy - 8);
-      ctx.closePath();
-      ctx.fill();
+      for (const lz of [3.5, 7]) {
+        ctx.moveTo(ix(-11.5, 7), iy(-11.5, 7, lz));
+        ctx.lineTo(ix(11.5, 7), iy(11.5, 7, lz));
+        ctx.lineTo(ix(11.5, -7), iy(11.5, -7, lz));
+      }
       ctx.stroke();
+      // Red & white XC flags atop the bank
+      ctx.strokeStyle = '#4a2e16';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(ix(-10.5, 0), iy(-10.5, 0, 10));
+      ctx.lineTo(ix(-10.5, 0), iy(-10.5, 0, 19));
+      ctx.moveTo(ix(10.5, 0), iy(10.5, 0, 10));
+      ctx.lineTo(ix(10.5, 0), iy(10.5, 0, 19));
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(ix(-10.5, 0) - 5, iy(-10.5, 0, 19), 5, 3.6);
       ctx.fillStyle = '#d93838';
-      ctx.fillRect(cx + 13, cy - 22, 5, 4);
+      ctx.fillRect(ix(10.5, 0), iy(10.5, 0, 19), 5, 3.6);
       break;
     }
 
     case 'grandstand': {
-      // Tiered spectator wooden grandstand with classic green & cream roof!
-      ctx.fillStyle = 'rgba(0,0,0,0.26)';
+      // Isometric ground shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.24)';
       ctx.beginPath();
-      ctx.ellipse(cx, cy + 5, 25, 11, 0, 0, Math.PI * 2);
+      ctx.moveTo(ix(-13, -10), iy(-13, -10, -1));
+      ctx.lineTo(ix(14, -10), iy(14, -10, -1));
+      ctx.lineTo(ix(14, 11), iy(14, 11, -1));
+      ctx.lineTo(ix(-13, 11), iy(-13, 11, -1));
+      ctx.closePath();
       ctx.fill();
-      // 3 bleacher steps
-      for (let tier = 0; tier < 3; tier++) {
-        ctx.fillStyle = tier % 2 === 0 ? '#9e6b3b' : '#85582e';
-        ctx.fillRect(cx - 21, cy - 6 - tier * 5, 42, 5);
-        ctx.strokeStyle = '#472c14';
-        ctx.lineWidth = 0.9;
-        ctx.strokeRect(cx - 21, cy - 6 - tier * 5, 42, 5);
-      }
-      // Support posts
+
+      // 3 tiered isometric wooden bleacher steps rising toward back (y = -9)
+      isoBox(-12, -9, 0, 12, -3, 13, '#a87442', '#8c5c30', '#6e4722', '#452b13');
+      isoBox(-12, -3, 0, 12, 3, 8.5, '#996739', '#82552c', '#66411f', '#452b13');
+      isoBox(-12, 3, 0, 12, 9, 4, '#a87442', '#8c5c30', '#6e4722', '#452b13');
+
+      // Cream timber roof support posts
       ctx.strokeStyle = '#f5eedb';
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(cx - 20, cy - 15);
-      ctx.lineTo(cx - 20, cy - 29);
-      ctx.moveTo(cx + 20, cy - 15);
-      ctx.lineTo(cx + 20, cy - 29);
+      for (const [px, py, zBase] of [
+        [-11.5, -8.5, 13],
+        [11.5, -8.5, 13],
+        [-11.5, 8.5, 4],
+        [11.5, 8.5, 4],
+      ] as [number, number, number][]) {
+        ctx.moveTo(ix(px, py), iy(px, py, zBase));
+        ctx.lineTo(ix(px, py), iy(px, py, py < 0 ? 28 : 24));
+      }
       ctx.stroke();
-      // Striped green-and-cream grandstand awning roof
-      ctx.beginPath();
-      ctx.moveTo(cx - 25, cy - 27);
-      ctx.lineTo(cx, cy - 39);
-      ctx.lineTo(cx + 25, cy - 27);
-      ctx.closePath();
+
+      // Sloped isometric classic green-and-cream striped grandstand canopy
       ctx.fillStyle = '#265c37';
+      ctx.beginPath();
+      ctx.moveTo(ix(-13.5, -10), iy(-13.5, -10, 29));
+      ctx.lineTo(ix(13.5, -10), iy(13.5, -10, 29));
+      ctx.lineTo(ix(13.5, 10), iy(13.5, 10, 24));
+      ctx.lineTo(ix(-13.5, 10), iy(-13.5, 10, 24));
+      ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = '#f5eedb';
-      ctx.lineWidth = 1.6;
+      // Cream stripes along isometric canopy
+      ctx.fillStyle = '#f5eedb';
+      for (const sx of [-9, -1, 7]) {
+        ctx.beginPath();
+        ctx.moveTo(ix(sx, -9.8), iy(sx, -9.8, 29));
+        ctx.lineTo(ix(sx + 3.5, -9.8), iy(sx + 3.5, -9.8, 29));
+        ctx.lineTo(ix(sx + 3.5, 9.8), iy(sx + 3.5, 9.8, 24));
+        ctx.lineTo(ix(sx, 9.8), iy(sx, 9.8, 24));
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.strokeStyle = '#183d23';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(ix(-13.5, -10), iy(-13.5, -10, 29));
+      ctx.lineTo(ix(13.5, -10), iy(13.5, -10, 29));
+      ctx.lineTo(ix(13.5, 10), iy(13.5, 10, 24));
+      ctx.lineTo(ix(-13.5, 10), iy(-13.5, 10, 24));
+      ctx.closePath();
       ctx.stroke();
       break;
     }
 
     case 'bench': {
-      ctx.fillStyle = '#3b3d40';
-      ctx.fillRect(cx - 9, cy - 4, 2, 7);
-      ctx.fillRect(cx + 7, cy - 4, 2, 7);
-      ctx.fillStyle = '#9e6837';
-      ctx.fillRect(cx - 11, cy - 6, 22, 4);
-      ctx.fillRect(cx - 11, cy - 11, 22, 3.5);
-      ctx.strokeStyle = '#4a2e14';
-      ctx.lineWidth = 0.8;
-      ctx.strokeRect(cx - 11, cy - 6, 22, 4);
+      // Isometric wooden park bench aligned along lx
+      ctx.strokeStyle = '#3b3d40';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      for (const bx of [-7, 7]) {
+        ctx.moveTo(ix(bx, 2.5), iy(bx, 2.5, 0));
+        ctx.lineTo(ix(bx, 2.5), iy(bx, 2.5, 4.5));
+        ctx.moveTo(ix(bx, -2.5), iy(bx, -2.5, 0));
+        ctx.lineTo(ix(bx, -2.5), iy(bx, -2.5, 9.5));
+      }
+      ctx.stroke();
+      isoBox(-8.5, -2.5, 4, 8.5, 2.8, 5.5, '#b57b42', '#946130', '#784c24', '#4a2e14');
+      isoBox(-8.5, -3.2, 7.5, 8.5, -1.8, 10.5, '#b57b42', '#946130', '#784c24', '#4a2e14');
       break;
     }
 
     case 'hitching_post': {
+      // Isometric timber hitching rail aligned along lx with iron tie rings
       ctx.strokeStyle = '#5e3c1f';
-      ctx.lineWidth = 3;
+      ctx.lineWidth = 2.8;
       ctx.beginPath();
-      ctx.moveTo(cx - 10, cy + 2);
-      ctx.lineTo(cx - 10, cy - 13);
-      ctx.moveTo(cx + 10, cy + 2);
-      ctx.lineTo(cx + 10, cy - 13);
-      ctx.moveTo(cx - 12, cy - 11);
-      ctx.lineTo(cx + 12, cy - 11);
+      ctx.moveTo(ix(-8.5, 0), iy(-8.5, 0, 0));
+      ctx.lineTo(ix(-8.5, 0), iy(-8.5, 0, 12.5));
+      ctx.moveTo(ix(8.5, 0), iy(8.5, 0, 0));
+      ctx.lineTo(ix(8.5, 0), iy(8.5, 0, 12.5));
+      ctx.moveTo(ix(-10, 0), iy(-10, 0, 11));
+      ctx.lineTo(ix(10, 0), iy(10, 0, 11));
       ctx.stroke();
-      // Iron tie rings
       ctx.strokeStyle = '#2a2a2a';
-      ctx.lineWidth = 1.4;
+      ctx.lineWidth = 1.3;
       ctx.beginPath();
-      ctx.arc(cx - 4, cy - 8, 2.2, 0, Math.PI * 2);
-      ctx.arc(cx + 4, cy - 8, 2.2, 0, Math.PI * 2);
+      ctx.arc(ix(-3.5, 0), iy(-3.5, 0, 9), 2, 0, Math.PI * 2);
+      ctx.arc(ix(3.5, 0), iy(3.5, 0, 9), 2, 0, Math.PI * 2);
       ctx.stroke();
       break;
     }
 
     case 'treat_stand': {
-      // Ground shadow
-      ctx.fillStyle = 'rgba(0,0,0,0.22)';
+      // Isometric ground shadow
+      ctx.fillStyle = 'rgba(0,0,0,0.2)';
       ctx.beginPath();
-      ctx.ellipse(cx, cy + 3, 14, 7, 0, 0, Math.PI * 2);
+      ctx.moveTo(ix(-8, -5.5), iy(-8, -5.5, -0.5));
+      ctx.lineTo(ix(9, -5.5), iy(9, -5.5, -0.5));
+      ctx.lineTo(ix(9, 6.5), iy(9, 6.5, -0.5));
+      ctx.lineTo(ix(-8, 6.5), iy(-8, 6.5, -0.5));
+      ctx.closePath();
       ctx.fill();
-      // Wooden counter base
-      ctx.fillStyle = '#8c5a2b';
-      ctx.fillRect(cx - 11, cy - 11, 22, 12);
-      ctx.strokeStyle = '#472b11';
-      ctx.lineWidth = 1;
-      ctx.strokeRect(cx - 11, cy - 11, 22, 12);
-      // Basket of carrots & apples on counter
+      // Back posts
+      ctx.strokeStyle = '#5c3919';
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(ix(-7.5, -4.5), iy(-7.5, -4.5, 8));
+      ctx.lineTo(ix(-7.5, -4.5), iy(-7.5, -4.5, 19.5));
+      ctx.moveTo(ix(7.5, -4.5), iy(7.5, -4.5, 8));
+      ctx.lineTo(ix(7.5, -4.5), iy(7.5, -4.5, 19.5));
+      ctx.stroke();
+      // Isometric wooden market counter
+      isoBox(-7.5, -4.5, 0, 7.5, 4.5, 9, '#b57b42', '#8c5a2b', '#6e451f', '#472b11');
+      // Baskets of carrots & apples on top of counter
       ctx.fillStyle = '#f28222';
       ctx.beginPath();
-      ctx.arc(cx - 4, cy - 12, 3.2, 0, Math.PI * 2);
-      ctx.arc(cx, cy - 13, 3, 0, Math.PI * 2);
+      ctx.arc(ix(-3, 0), iy(-3, 0, 10.2), 2.8, 0, Math.PI * 2);
+      ctx.arc(ix(-0.5, 1), iy(-0.5, 1, 10.6), 2.6, 0, Math.PI * 2);
       ctx.fill();
       ctx.fillStyle = '#d93838';
       ctx.beginPath();
-      ctx.arc(cx + 5, cy - 12, 3, 0, Math.PI * 2);
+      ctx.arc(ix(3.5, 0), iy(3.5, 0, 10.2), 2.8, 0, Math.PI * 2);
       ctx.fill();
-      // Posts holding awning
+      // Front posts
       ctx.strokeStyle = '#5c3919';
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 1.8;
       ctx.beginPath();
-      ctx.moveTo(cx - 10, cy - 11);
-      ctx.lineTo(cx - 10, cy - 23);
-      ctx.moveTo(cx + 10, cy - 11);
-      ctx.lineTo(cx + 10, cy - 23);
+      ctx.moveTo(ix(-7.5, 4.5), iy(-7.5, 4.5, 8));
+      ctx.lineTo(ix(-7.5, 4.5), iy(-7.5, 4.5, 19.5));
+      ctx.moveTo(ix(7.5, 4.5), iy(7.5, 4.5, 8));
+      ctx.lineTo(ix(7.5, 4.5), iy(7.5, 4.5, 19.5));
       ctx.stroke();
-      // Striped red & cream awning
-      ctx.fillStyle = '#d9483b';
+      // 3D isometric striped red & cream pitched canopy awning
+      isoGableRoof(-9, -6, 9, 6, 19, 25, '#d9483b', '#b03429', '#c43e32', '#6e1d16');
+      ctx.strokeStyle = '#fff5e1';
+      ctx.lineWidth = 2.2;
       ctx.beginPath();
-      ctx.moveTo(cx - 13, cy - 21);
-      ctx.lineTo(cx, cy - 27);
-      ctx.lineTo(cx + 13, cy - 21);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = '#fff5e1';
-      ctx.fillRect(cx - 5, cy - 24, 3, 3);
-      ctx.fillRect(cx + 2, cy - 24, 3, 3);
-      ctx.strokeStyle = '#6e1d16';
-      ctx.lineWidth = 1;
+      for (const sx of [-4, 4]) {
+        ctx.moveTo(ix(sx, 0), iy(sx, 0, 24.8));
+        ctx.lineTo(ix(sx, 5.8), iy(sx, 5.8, 19.2));
+      }
       ctx.stroke();
       break;
     }

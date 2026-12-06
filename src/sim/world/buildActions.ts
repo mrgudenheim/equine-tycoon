@@ -13,6 +13,7 @@ import type {
 } from '../types';
 import { validateHorseAssignments } from '../entities/horseSim';
 import { recordExpense } from '../systems/economy';
+import { invalidateMaintenanceShedCache } from '../systems/maintenance';
 import { isArenaJump, recomputeArenas } from './arenaBuilder';
 import { recomputeBarns } from './barnBuilder';
 import { recomputePastures } from './pastureBuilder';
@@ -313,6 +314,7 @@ function finalizeFacilityRefresh(
   prevCompletedPastures: number
 ): void {
   const prevArenas = world.arenas?.length ?? 0;
+  invalidateMaintenanceShedCache(world);
   recomputeBarns(world);
   recomputePastures(world);
   recomputeArenas(world);

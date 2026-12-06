@@ -15,13 +15,23 @@ import {
 } from '../world/tileGrid';
 import { getSeasonInfo } from './nutrition';
 
+const shedCountCache = new WeakMap<WorldState, number>();
+
+export function invalidateMaintenanceShedCache(world: WorldState): void {
+  shedCountCache.delete(world);
+}
+
 export function countMaintenanceSheds(world: WorldState): number {
+  const cached = shedCountCache.get(world);
+  if (cached !== undefined) return cached;
   let count = 0;
   for (let y = 0; y < world.size; y++) {
+    const row = world.tiles[y];
     for (let x = 0; x < world.size; x++) {
-      if (world.tiles[y][x].object?.type === 'maintenance_shed') count++;
+      if (row[x].object?.type === 'maintenance_shed') count++;
     }
   }
+  shedCountCache.set(world, count);
   return count;
 }
 
@@ -150,7 +160,8 @@ export function stepMaintenance(world: WorldState, stepFactor: number): void {
     }
   }
 
-  // 1. Tile-level growth, grazing, manure, troughs & flowers
+  // 1. Tile-level growth, grazing, manure, troughs & flowers (also refreshes shed count in O(0) extra work)
+  let foundSheds = 0;
   for (let y = 0; y < size; y++) {
     const row = world.tiles[y];
     const rowOff = y * size;
@@ -159,6 +170,7 @@ export function stepMaintenance(world: WorldState, stepFactor: number): void {
       const idx = rowOff + x;
       const horsesHere = horseTileCounts[idx];
       const pi = pastureIdxByTile[idx];
+      if (tile.object?.type === 'maintenance_shed') foundSheds++;
 
       if (tile.surface === 'grass') {
         if (horsesHere > 0) {
@@ -206,6 +218,7 @@ export function stepMaintenance(world: WorldState, stepFactor: number): void {
       }
     }
   }
+  shedCountCache.set(world, foundSheds);
 
   // 2. Fence, Gate & Barn Wall durability wear
   let newlyBroken = false;

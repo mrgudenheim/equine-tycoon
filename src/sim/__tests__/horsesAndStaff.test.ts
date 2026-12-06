@@ -190,11 +190,11 @@ describe('Phase 2: Horse genetics, market, pathfinding & staff AI', () => {
 
     // Dirty the stall & trigger horse care needs
     const stallObj = world.tiles[10][12].object!;
-    stallObj.cleanliness = 25;
+    stallObj.cleanliness = 45;
     const horse = world.horses[0];
     horse.healthTrait = 'average';
-    horse.needs.hunger = 30;
-    horse.needs.hooves = 25;
+    horse.needs.hunger = 55;
+    horse.needs.hooves = 40;
     horse.condition = 'mild_colic';
     setHorseDesiredShoe(world, horse.id, 'aluminum_racing');
 

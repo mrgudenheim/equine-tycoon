@@ -154,6 +154,7 @@ export function App() {
   const worldRef = useRef<WorldState>(createInitialAppWorld());
   const camRef = useRef<CameraState>(createInitialCameraForViewport(worldRef.current.size));
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const canvasSizeRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 });
 
   const [, setRenderTick] = useState(0);
   const bumpHud = useCallback(() => setRenderTick((n) => n + 1), []);
@@ -754,6 +755,30 @@ export function App() {
     [bumpHud, pushUndoSnapshot, showToast]
   );
 
+  // Track canvas CSS size via ResizeObserver instead of calling getBoundingClientRect() 60x/sec
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const syncSize = () => {
+      const rect = canvas.getBoundingClientRect();
+      canvasSizeRef.current.width = rect.width;
+      canvasSizeRef.current.height = rect.height;
+    };
+    syncSize();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver((entries) => {
+        for (const entry of entries) {
+          canvasSizeRef.current.width = entry.contentRect.width;
+          canvasSizeRef.current.height = entry.contentRect.height;
+        }
+      });
+      ro.observe(canvas);
+      return () => ro.disconnect();
+    }
+    window.addEventListener('resize', syncSize);
+    return () => window.removeEventListener('resize', syncSize);
+  }, []);
+
   // Main 60 FPS Render Loop + 10 Hz Simulation Tick + WASD Camera Pan
   useEffect(() => {
     let rafId = 0;
@@ -786,10 +811,20 @@ export function App() {
 
       const canvas = canvasRef.current;
       if (canvas) {
-        const dpr = window.devicePixelRatio || 1;
-        const rect = canvas.getBoundingClientRect();
-        const targetW = Math.max(1, Math.round(rect.width * dpr));
-        const targetH = Math.max(1, Math.round(rect.height * dpr));
+        // Cap DPR on compact/mobile screens (1.5x vs 3x cuts GPU fill-rate by ~75% while staying crisp)
+        const maxDpr = isCompactRef.current ? 1.5 : 2;
+        const dpr = Math.min(window.devicePixelRatio || 1, maxDpr);
+        let viewW = canvasSizeRef.current.width;
+        let viewH = canvasSizeRef.current.height;
+        if (viewW <= 0 || viewH <= 0) {
+          const rect = canvas.getBoundingClientRect();
+          viewW = rect.width;
+          viewH = rect.height;
+          canvasSizeRef.current.width = viewW;
+          canvasSizeRef.current.height = viewH;
+        }
+        const targetW = Math.max(1, Math.round(viewW * dpr));
+        const targetH = Math.max(1, Math.round(viewH * dpr));
         if (canvas.width !== targetW || canvas.height !== targetH) {
           canvas.width = targetW;
           canvas.height = targetH;
@@ -803,7 +838,7 @@ export function App() {
               (fx) => now - fx.createdAtMs < 1850
             );
           }
-          renderWorld(ctx, rect.width, rect.height, worldRef.current, camRef.current, {
+          renderWorld(ctx, viewW, viewH, worldRef.current, camRef.current, {
             showGrid: gridRef.current,
             cutawayRoofs: cutawayRef.current,
             showFacilityOverlay: overlayRef.current,

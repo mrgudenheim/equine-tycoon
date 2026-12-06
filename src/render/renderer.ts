@@ -41,6 +41,14 @@ import {
   type ScreenPoint,
 } from './isoMath';
 
+const INTERIOR_BARN_TOOLS = new Set<BuildTool>([
+  'bulldoze',
+  'obj_stall',
+  'obj_hay_bin',
+  'obj_tack_rack',
+  'obj_wash_bay',
+]);
+
 export interface RenderOptions {
   showGrid: boolean;
   cutawayRoofs: boolean;
@@ -200,12 +208,28 @@ export function renderWorld(
   ctx.scale(cam.zoom, cam.zoom);
   ctx.translate(-cam.x, -cam.y);
 
-  // PASS 1: Ground tiles + island skirts (back-to-front by rotated depth)
+  // Viewport frustum bounds in world-iso pixels (with generous margins for tall trees, walls, roofs & skirts)
+  const halfViewW = viewportW / (2 * cam.zoom);
+  const halfViewH = viewportH / (2 * cam.zoom);
+  const viewMinX = cam.x - halfViewW - 96;
+  const viewMaxX = cam.x + halfViewW + 96;
+  const viewMinY = cam.y - halfViewH - 120;
+  const viewMaxY = cam.y + halfViewH + 110;
+  const isRotatedTileVisible = (rx: number, ry: number): boolean => {
+    const approxX = (rx - ry) * 32;
+    if (approxX + 32 < viewMinX || approxX - 32 > viewMaxX) return false;
+    const approxY = (rx + ry + 1) * 16;
+    // Account for max elevation upward shift (MAX_ELEVATION * ELEV_PX = 72px)
+    return approxY >= viewMinY && approxY - 72 <= viewMaxY;
+  };
+
+  // PASS 1: Ground tiles + island skirts (back-to-front by rotated depth, frustum-culled)
   for (let depth = 0; depth <= (size - 1) * 2; depth++) {
     const rxStart = Math.max(0, depth - (size - 1));
     const rxEnd = Math.min(size - 1, depth);
     for (let rx = rxStart; rx <= rxEnd; rx++) {
       const ry = depth - rx;
+      if (!isRotatedTileVisible(rx, ry)) continue;
       const [wx, wy] = unrotateTile(rx, ry, rot, size);
       const tile = tiles[wy][wx];
       const quad = getTilePolygon(wx, wy, heights, rot, size);
@@ -427,17 +451,10 @@ export function renderWorld(
   }
 
   // PASS 2: Back border edges -> Tile objects -> Front edges (exact isometric painter's order!)
-  const interiorBarnTools = new Set<BuildTool>([
-    'bulldoze',
-    'obj_stall',
-    'obj_hay_bin',
-    'obj_tack_rack',
-    'obj_wash_bay',
-  ]);
   const autoCutaway =
     opts.cutawayRoofs ||
     Boolean(opts.showMaintenanceOverlay) ||
-    interiorBarnTools.has(opts.activeTool);
+    INTERIOR_BARN_TOOLS.has(opts.activeTool);
   const tractorStaffIds = getGroundskeeperTractorSet(world);
 
   for (let depth = 0; depth <= (size - 1) * 2; depth++) {
@@ -445,6 +462,7 @@ export function renderWorld(
     const rxEnd = Math.min(size - 1, depth);
     for (let rx = rxStart; rx <= rxEnd; rx++) {
       const ry = depth - rx;
+      if (!isRotatedTileVisible(rx, ry)) continue;
       const [wx, wy] = unrotateTile(rx, ry, rot, size);
 
       // Far outer border back edges (drawn once before tile interior)
@@ -543,6 +561,11 @@ export function renderWorld(
       });
       for (const cell of sorted) {
         const quad = getTilePolygon(cell.x, cell.y, heights, rot, size);
+        const cx = (quad[0].sx + quad[2].sx) * 0.5;
+        const cy = (quad[0].sy + quad[2].sy) * 0.5;
+        if (cx + 36 < viewMinX || cx - 36 > viewMaxX || cy < viewMinY || cy - 40 > viewMaxY) {
+          continue;
+        }
         const roofH = 30;
         ctx.beginPath();
         ctx.moveTo(quad[0].sx, quad[0].sy - roofH - 3);

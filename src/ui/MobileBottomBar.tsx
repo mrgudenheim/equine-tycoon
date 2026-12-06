@@ -10,6 +10,7 @@ interface MobileBottomBarProps {
   canUndo: boolean;
   touchPaintLock: boolean;
   quickPastureFence: QuickPastureFence;
+  terrainCliffMode: boolean;
   hasRectAnchor: boolean;
   cutawayRoofs: boolean;
   showFacilityOverlay: boolean;
@@ -23,6 +24,7 @@ interface MobileBottomBarProps {
   onUndo: () => void;
   onTogglePaintLock: () => void;
   onCycleQuickPastureFence: () => void;
+  onToggleTerrainCliffMode: () => void;
   onCancelRectAnchor: () => void;
   onRotateCamera: (delta: -1 | 1) => void;
   onToggleCutaway: () => void;
@@ -49,6 +51,7 @@ export function MobileBottomBar({
   canUndo,
   touchPaintLock,
   quickPastureFence,
+  terrainCliffMode,
   hasRectAnchor,
   cutawayRoofs,
   showFacilityOverlay,
@@ -62,6 +65,7 @@ export function MobileBottomBar({
   onUndo,
   onTogglePaintLock,
   onCycleQuickPastureFence,
+  onToggleTerrainCliffMode,
   onCancelRectAnchor,
   onRotateCamera,
   onToggleCutaway,
@@ -148,6 +152,15 @@ export function MobileBottomBar({
               {hasRectAnchor && (
                 <button className="rct-btn danger" onClick={onCancelRectAnchor}>
                   Cancel
+                </button>
+              )}
+              {(activeTool === 'terrain_raise' || activeTool === 'terrain_lower') && (
+                <button
+                  className={`rct-btn ${terrainCliffMode ? 'active-accent' : ''}`}
+                  onClick={onToggleTerrainCliffMode}
+                  title="Switch between smooth 1-step slopes and sheer 3-step rock cliffs"
+                >
+                  {terrainCliffMode ? '🪨 Cliff' : '⛰️ Smooth'}
                 </button>
               )}
               {activeTool === 'pasture_rect' && (

@@ -378,16 +378,17 @@ export function applyTileTool(
   tool: BuildTool,
   x: number,
   y: number,
-  facing: Rotation = 0
+  facing: Rotation = 0,
+  terrainMaxStep = 1
 ): ActionResult {
   const prevBarns = world.barns.filter(
     (b) => b.enclosed && b.doorCount > 0 && b.stallCount > 0
   ).length;
   const prevPastures = world.pastures.filter((p) => p.gateCount > 0).length;
 
-  if (tool === 'terrain_raise') return sculptTile(world, x, y, 'raise');
-  if (tool === 'terrain_lower') return sculptTile(world, x, y, 'lower');
-  if (tool === 'terrain_flatten') return sculptTile(world, x, y, 'flatten');
+  if (tool === 'terrain_raise') return sculptTile(world, x, y, 'raise', terrainMaxStep);
+  if (tool === 'terrain_lower') return sculptTile(world, x, y, 'lower', terrainMaxStep);
+  if (tool === 'terrain_flatten') return sculptTile(world, x, y, 'flatten', 1);
 
   const check = canApplyTileTool(world, tool, x, y);
   if (!check.ok) return check;

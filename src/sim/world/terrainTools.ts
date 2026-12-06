@@ -38,7 +38,8 @@ export function sculptTile(
   world: WorldState,
   x: number,
   y: number,
-  mode: 'raise' | 'lower' | 'flatten'
+  mode: 'raise' | 'lower' | 'flatten',
+  maxStep = 1
 ): ActionResult {
   const check = canSculptTile(world, x, y, mode);
   if (!check.ok) return check;
@@ -61,7 +62,7 @@ export function sculptTile(
         world.heights[vy][vx] = targetH;
       }
     }
-    relaxHeightsAround(world.heights, corners, 'up');
+    relaxHeightsAround(world.heights, corners, 'up', maxStep);
   } else if (mode === 'lower') {
     const maxH = Math.max(...corners.map(([vx, vy]) => world.heights[vy][vx]));
     const targetH = Math.max(0, maxH - 1);
@@ -70,16 +71,16 @@ export function sculptTile(
         world.heights[vy][vx] = targetH;
       }
     }
-    relaxHeightsAround(world.heights, corners, 'down');
+    relaxHeightsAround(world.heights, corners, 'down', maxStep);
   } else {
-    // Flatten to the rounded average height
+    // Flatten smoothly to the rounded average height (always grades cliffs back into ramps)
     const avg = Math.round(
       corners.reduce((sum, [vx, vy]) => sum + world.heights[vy][vx], 0) / 4
     );
     for (const [vx, vy] of corners) {
       world.heights[vy][vx] = avg;
     }
-    relaxHeightsAround(world.heights, corners, 'both');
+    relaxHeightsAround(world.heights, corners, 'both', 1);
   }
 
   invalidateWaterFlowCache(world);

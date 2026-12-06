@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { deserializeWorld, serializeWorld } from '../persistence/serializer';
 import { applyEdgeTool, applyRectBuild, applyTileTool, planRectBuild } from '../world/buildActions';
-import { createInitialWorld, getEdge } from '../world/tileGrid';
+import { createInitialWorld, getEdge, isTileCliff } from '../world/tileGrid';
 
 describe('terrain, barn & pasture tile-by-tile builders', () => {
   it('maintains max 1-step elevation difference when sculpting terrain', () => {
@@ -10,7 +10,7 @@ describe('terrain, barn & pasture tile-by-tile builders', () => {
     expect(applyTileTool(world, 'terrain_raise', 8, 8).ok).toBe(true);
     expect(applyTileTool(world, 'terrain_raise', 8, 8).ok).toBe(true);
 
-    // Every pair of adjacent vertices must differ by <= 1
+    // Every pair of adjacent vertices must differ by <= 1 in Smooth mode
     for (let vy = 0; vy <= world.size; vy++) {
       for (let vx = 0; vx <= world.size; vx++) {
         if (vx < world.size) {
@@ -21,6 +21,16 @@ describe('terrain, barn & pasture tile-by-tile builders', () => {
         }
       }
     }
+
+    // Raising in Sheer Cliff mode (maxStep = 3) creates sheer rock cliff walls around the plateau
+    const cliffWorld = createInitialWorld(16, 'meadow', 4219);
+    expect(applyTileTool(cliffWorld, 'terrain_raise', 8, 8, 0, 3).ok).toBe(true);
+    expect(applyTileTool(cliffWorld, 'terrain_raise', 8, 8, 0, 3).ok).toBe(true);
+    expect(isTileCliff(cliffWorld.heights, 7, 8)).toBe(true);
+    expect(isTileCliff(cliffWorld.heights, 9, 8)).toBe(true);
+    // Flatten smoothly grades a sheer cliff face back down
+    expect(applyTileTool(cliffWorld, 'terrain_flatten', 7, 8).ok).toBe(true);
+    expect(isTileCliff(cliffWorld.heights, 7, 8)).toBe(false);
   });
 
   it('detects custom tile-by-tile barns, enclosure, doors, stalls, and ratings', () => {

@@ -5,10 +5,12 @@ interface BuildToolbarProps {
   activeCategory: ToolCategory;
   activeTool: BuildTool;
   quickPastureFence: QuickPastureFence;
+  terrainCliffMode: boolean;
   isCompact?: boolean;
   onSelectCategory: (cat: ToolCategory) => void;
   onSelectTool: (tool: BuildTool) => void;
   onChangeQuickPastureFence: (fence: QuickPastureFence) => void;
+  onChangeTerrainCliffMode: (cliffMode: boolean) => void;
   onOpenTrackBuilder: () => void;
   onCloseDrawer?: () => void;
 }
@@ -23,10 +25,12 @@ export function BuildToolbar({
   activeCategory,
   activeTool,
   quickPastureFence,
+  terrainCliffMode,
   isCompact = false,
   onSelectCategory,
   onSelectTool,
   onChangeQuickPastureFence,
+  onChangeTerrainCliffMode,
   onOpenTrackBuilder,
   onCloseDrawer,
 }: BuildToolbarProps) {
@@ -100,6 +104,34 @@ export function BuildToolbar({
         <strong>{currentDef.label}</strong>
         {currentDef.cost > 0 ? ` — $${currentDef.cost}` : ''}
         <div style={{ marginTop: 3 }}>{currentDef.description}</div>
+        {(activeTool === 'terrain_raise' || activeTool === 'terrain_lower') && (
+          <div style={{ marginTop: 6 }}>
+            <div style={{ fontSize: 10, fontWeight: 700, marginBottom: 4, color: '#2b5936' }}>
+              Slope Style:
+            </div>
+            <div className="pill-row">
+              <button
+                className={`pill-chip ${!terrainCliffMode ? 'active' : ''}`}
+                onClick={() => onChangeTerrainCliffMode(false)}
+                title="Smooth 1-step rolling hills and walkable slopes"
+              >
+                ⛰️ Smooth
+              </button>
+              <button
+                className={`pill-chip ${terrainCliffMode ? 'active' : ''}`}
+                onClick={() => onChangeTerrainCliffMode(true)}
+                title="Allow steep 2–3 step sheer rock cliffs & mesas"
+              >
+                🪨 Sheer Cliff
+              </button>
+            </div>
+            {terrainCliffMode && (
+              <div style={{ marginTop: 4, color: '#2b5936', fontWeight: 600 }}>
+                Tip: {activeTool === 'terrain_raise' ? 'Raise 2–3× to form sheer rock cliffs (paint Water on cliff faces for custom waterfalls!).' : 'Carve steep canyon walls & drop-offs.'}
+              </div>
+            )}
+          </div>
+        )}
         {activeTool === 'pasture_rect' && (
           <div style={{ marginTop: 6 }}>
             <div style={{ fontSize: 10, fontWeight: 700, marginBottom: 4, color: '#2b5936' }}>

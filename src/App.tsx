@@ -171,6 +171,7 @@ export function App() {
   const [zonePaintShape, setZonePaintShape] = useState<'box' | 'brush'>('box');
   const [touchPaintLock, setTouchPaintLock] = useState(false);
   const [quickPastureFence, setQuickPastureFence] = useState<QuickPastureFence>('fence_wood');
+  const [terrainCliffMode, setTerrainCliffMode] = useState(false);
   const [rectAnchorTile, setRectAnchorTile] = useState<TileCoord | null>(null);
   const [mobileDrawer, setMobileDrawer] = useState<MobileDrawerKind>('none');
   const [showGrid, setShowGrid] = useState(true);
@@ -242,6 +243,8 @@ export function App() {
   touchPaintLockRef.current = touchPaintLock;
   const quickPastureFenceRef = useRef(quickPastureFence);
   quickPastureFenceRef.current = quickPastureFence;
+  const terrainCliffModeRef = useRef(terrainCliffMode);
+  terrainCliffModeRef.current = terrainCliffMode;
   const rectAnchorRef = useRef<TileCoord | null>(rectAnchorTile);
   rectAnchorRef.current = rectAnchorTile;
   const rectDragStartRef = useRef<TileCoord | null>(null);
@@ -693,7 +696,14 @@ export function App() {
         pushUndoSnapshot();
         strokeSavedRef.current = true;
       }
-      const res = applyTileTool(world, tool, tile.x, tile.y, camRef.current.rotation);
+      const res = applyTileTool(
+        world,
+        tool,
+        tile.x,
+        tile.y,
+        camRef.current.rotation,
+        terrainCliffModeRef.current ? 3 : 1
+      );
       if (res.ok) {
         lastDragKeyRef.current = key;
         playSfx(tool === 'bulldoze' ? 'bulldoze' : 'place');
@@ -1457,6 +1467,7 @@ export function App() {
               activeCategory={activeCategory}
               activeTool={activeTool}
               quickPastureFence={quickPastureFence}
+              terrainCliffMode={terrainCliffMode}
               isCompact={isCompact}
               onSelectCategory={handleSelectCategory}
               onSelectTool={(t) => {
@@ -1471,6 +1482,7 @@ export function App() {
                 }
               }}
               onChangeQuickPastureFence={setQuickPastureFence}
+              onChangeTerrainCliffMode={setTerrainCliffMode}
               onOpenTrackBuilder={() => {
                 setZonePaintStaffId(null);
                 setZoneEraseMode(false);
@@ -1690,6 +1702,7 @@ export function App() {
             canUndo={undoCount > 0}
             touchPaintLock={touchPaintLock}
             quickPastureFence={quickPastureFence}
+            terrainCliffMode={terrainCliffMode}
             hasRectAnchor={rectAnchorTile !== null}
             cutawayRoofs={cutawayRoofs}
             showFacilityOverlay={showFacilityOverlay}
@@ -1737,6 +1750,7 @@ export function App() {
                     : 'fence_wood'
               )
             }
+            onToggleTerrainCliffMode={() => setTerrainCliffMode((v) => !v)}
             onCancelRectAnchor={clearRectBuildState}
             onRotateCamera={(d) => {
               camRef.current = rotateCamera(camRef.current, d, world.size);

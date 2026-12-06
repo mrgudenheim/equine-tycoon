@@ -69,7 +69,14 @@ function evaluateSceneryAround(world: WorldState, cells: TileCoord[]): {
         seen.add(k);
         const t = world.tiles[ny][nx];
         if (t.surface === 'water') water++;
-        if (t.object?.type === 'tree_oak' || t.object?.type === 'tree_pine') trees++;
+        if (
+          t.object?.type === 'tree_oak' ||
+          t.object?.type === 'tree_pine' ||
+          t.object?.type === 'rock_boulder' ||
+          t.object?.type === 'rock_outcrop'
+        ) {
+          trees++;
+        }
         if (t.object?.type === 'flowers') flowers++;
         if ((t.manure ?? 0) > 65 || (t.object?.type === 'stall' && (t.object.cleanliness ?? 100) < 35)) {
           muckPenalty++;

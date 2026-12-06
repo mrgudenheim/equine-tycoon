@@ -55,4 +55,51 @@ describe('6 Playable Biomes: Terrain, Gameplay Modifiers & Persistence', () => {
       getFeedUnitPrice('alfalfa', 1, 'coastal')
     );
   });
+
+  it('scatters natural rocks on rocky biomes and allows placing/bulldozing boulders & outcrops', () => {
+    const desert = createScenarioWorld('sandbox', 'desert');
+    const alpine = createScenarioWorld('sandbox', 'alpine');
+
+    const countRocks = (world: ReturnType<typeof createScenarioWorld>) => {
+      let boulders = 0;
+      let outcrops = 0;
+      for (let y = 0; y < world.size; y++) {
+        for (let x = 0; x < world.size; x++) {
+          const objType = world.tiles[y][x].object?.type;
+          if (objType === 'rock_boulder') boulders++;
+          if (objType === 'rock_outcrop') outcrops++;
+        }
+      }
+      return { boulders, outcrops };
+    };
+
+    const desertRocks = countRocks(desert);
+    const alpineRocks = countRocks(alpine);
+    expect(desertRocks.boulders + desertRocks.outcrops).toBeGreaterThan(0);
+    expect(alpineRocks.boulders + alpineRocks.outcrops).toBeGreaterThan(0);
+
+    // Find a clear grass tile and place/bulldoze both rock types
+    let tx = -1;
+    let ty = -1;
+    for (let y = 4; y < desert.size - 4 && tx < 0; y++) {
+      for (let x = 4; x < desert.size - 4 && tx < 0; x++) {
+        const t = desert.tiles[y][x];
+        if (t.surface === 'grass' && t.object === null) {
+          tx = x;
+          ty = y;
+        }
+      }
+    }
+    expect(tx).toBeGreaterThanOrEqual(0);
+
+    expect(applyTileTool(desert, 'obj_rock_boulder', tx, ty).ok).toBe(true);
+    expect(desert.tiles[ty][tx].object?.type).toBe('rock_boulder');
+    expect(applyTileTool(desert, 'bulldoze', tx, ty).ok).toBe(true);
+    expect(desert.tiles[ty][tx].object).toBeNull();
+
+    expect(applyTileTool(desert, 'obj_rock_outcrop', tx, ty).ok).toBe(true);
+    expect(desert.tiles[ty][tx].object?.type).toBe('rock_outcrop');
+    expect(applyTileTool(desert, 'bulldoze', tx, ty).ok).toBe(true);
+    expect(desert.tiles[ty][tx].object).toBeNull();
+  });
 });

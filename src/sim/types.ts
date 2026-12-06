@@ -53,6 +53,8 @@ export type TileObjectType =
   | 'grandstand'
   | 'tree_oak'
   | 'tree_pine'
+  | 'rock_boulder'
+  | 'rock_outcrop'
   | 'flowers'
   | 'bench'
   | 'hitching_post'
@@ -634,6 +636,8 @@ export type BuildTool =
   // Scenery
   | 'obj_tree_oak'
   | 'obj_tree_pine'
+  | 'obj_rock_boulder'
+  | 'obj_rock_outcrop'
   | 'obj_flowers'
   | 'obj_bench'
   | 'obj_hitching_post'

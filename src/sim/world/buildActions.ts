@@ -90,7 +90,9 @@ export function recomputeEstateRating(world: WorldState): number {
           obj.type === 'treat_stand' ||
           obj.type === 'trash_bin' ||
           obj.type === 'tree_oak' ||
-          obj.type === 'tree_pine')
+          obj.type === 'tree_pine' ||
+          obj.type === 'rock_boulder' ||
+          obj.type === 'rock_outcrop')
       ) {
         sceneryCount++;
       }

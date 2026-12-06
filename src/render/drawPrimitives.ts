@@ -881,6 +881,149 @@ export function drawTileObject(
       break;
     }
 
+    case 'rock_boulder': {
+      const b = meta?.biome ?? 'meadow';
+      const dark =
+        b === 'desert' ? '#8c4223' : b === 'alpine' ? '#525c66' : b === 'coastal' || b === 'bluegrass' ? '#8f8776' : '#635f58';
+      const mid =
+        b === 'desert' ? '#b85c35' : b === 'alpine' ? '#707b85' : b === 'coastal' || b === 'bluegrass' ? '#b0a794' : '#858077';
+      const light =
+        b === 'desert' ? '#d47c4e' : b === 'alpine' ? '#95a1ab' : b === 'coastal' || b === 'bluegrass' ? '#cfc7b6' : '#a8a297';
+
+      // Ground shadow
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
+      ctx.beginPath();
+      ctx.ellipse(cx + 2, cy + 2, 15, 7, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Main left boulder (faceted polygon)
+      ctx.beginPath();
+      ctx.moveTo(cx - 12, cy + 1);
+      ctx.lineTo(cx - 10, cy - 9);
+      ctx.lineTo(cx - 2, cy - 13);
+      ctx.lineTo(cx + 5, cy - 8);
+      ctx.lineTo(cx + 6, cy + 1);
+      ctx.closePath();
+      ctx.fillStyle = mid;
+      ctx.fill();
+      ctx.strokeStyle = dark;
+      ctx.lineWidth = 1;
+      ctx.stroke();
+
+      // Sunlit top facet
+      ctx.beginPath();
+      ctx.moveTo(cx - 10, cy - 9);
+      ctx.lineTo(cx - 2, cy - 13);
+      ctx.lineTo(cx + 4, cy - 8);
+      ctx.lineTo(cx - 3, cy - 5);
+      ctx.closePath();
+      ctx.fillStyle = light;
+      ctx.fill();
+
+      // Companion smaller right stone
+      ctx.beginPath();
+      ctx.moveTo(cx + 2, cy + 3);
+      ctx.lineTo(cx + 4, cy - 5);
+      ctx.lineTo(cx + 11, cy - 4);
+      ctx.lineTo(cx + 13, cy + 2);
+      ctx.closePath();
+      ctx.fillStyle = dark;
+      ctx.fill();
+      ctx.strokeStyle = '#332e28';
+      ctx.lineWidth = 0.8;
+      ctx.stroke();
+
+      // Biome detail: moss on meadow/autumn/bluegrass, snow cap on alpine
+      if (b === 'alpine') {
+        ctx.fillStyle = 'rgba(240, 248, 255, 0.82)';
+        ctx.beginPath();
+        ctx.ellipse(cx - 3, cy - 10.5, 4.5, 1.8, -0.2, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (b === 'meadow' || b === 'autumn' || b === 'bluegrass') {
+        ctx.fillStyle = b === 'autumn' ? 'rgba(138, 140, 56, 0.72)' : 'rgba(72, 130, 55, 0.72)';
+        ctx.beginPath();
+        ctx.ellipse(cx - 6, cy - 3, 3.5, 1.8, 0.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      break;
+    }
+
+    case 'rock_outcrop': {
+      const b = meta?.biome ?? 'meadow';
+      const dark =
+        b === 'desert' ? '#7a3519' : b === 'alpine' ? '#454e57' : b === 'coastal' || b === 'bluegrass' ? '#807968' : '#57534c';
+      const mid =
+        b === 'desert' ? '#ad512b' : b === 'alpine' ? '#636e78' : b === 'coastal' || b === 'bluegrass' ? '#a69e8a' : '#78736a';
+      const light =
+        b === 'desert' ? '#cf7344' : b === 'alpine' ? '#8996a1' : b === 'coastal' || b === 'bluegrass' ? '#c7bfa8' : '#9c968b';
+
+      // Shadow
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+      ctx.beginPath();
+      ctx.ellipse(cx + 3, cy + 3, 18, 8.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Tall craggy rock spire / red rock butte
+      ctx.beginPath();
+      ctx.moveTo(cx - 15, cy + 2);
+      ctx.lineTo(cx - 12, cy - 15);
+      ctx.lineTo(cx - 4, cy - 28);
+      ctx.lineTo(cx + 5, cy - 26);
+      ctx.lineTo(cx + 13, cy - 11);
+      ctx.lineTo(cx + 15, cy + 2);
+      ctx.closePath();
+      ctx.fillStyle = mid;
+      ctx.fill();
+      ctx.strokeStyle = dark;
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+
+      // Left sunlit cliff face
+      ctx.beginPath();
+      ctx.moveTo(cx - 15, cy + 2);
+      ctx.lineTo(cx - 12, cy - 15);
+      ctx.lineTo(cx - 4, cy - 28);
+      ctx.lineTo(cx - 1, cy - 10);
+      ctx.lineTo(cx - 3, cy + 2);
+      ctx.closePath();
+      ctx.fillStyle = light;
+      ctx.fill();
+
+      // Right shaded cliff face
+      ctx.beginPath();
+      ctx.moveTo(cx - 1, cy - 10);
+      ctx.lineTo(cx + 5, cy - 26);
+      ctx.lineTo(cx + 13, cy - 11);
+      ctx.lineTo(cx + 15, cy + 2);
+      ctx.lineTo(cx - 3, cy + 2);
+      ctx.closePath();
+      ctx.fillStyle = dark;
+      ctx.fill();
+
+      // Stratified bands in Red Rock Desert, or snow crest in Alpine!
+      if (b === 'desert') {
+        ctx.strokeStyle = 'rgba(242, 182, 122, 0.55)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(cx - 11, cy - 10);
+        ctx.lineTo(cx + 11, cy - 10);
+        ctx.moveTo(cx - 8, cy - 18);
+        ctx.lineTo(cx + 7, cy - 18);
+        ctx.stroke();
+      } else if (b === 'alpine') {
+        ctx.fillStyle = 'rgba(242, 249, 255, 0.9)';
+        ctx.beginPath();
+        ctx.moveTo(cx - 6, cy - 22);
+        ctx.lineTo(cx - 4, cy - 28);
+        ctx.lineTo(cx + 5, cy - 26);
+        ctx.lineTo(cx + 6, cy - 21);
+        ctx.lineTo(cx, cy - 19);
+        ctx.closePath();
+        ctx.fill();
+      }
+      break;
+    }
+
     case 'flowers': {
       const wilted = (meta?.flowerWater ?? 100) < 40;
       const dots: [number, number, string][] = [

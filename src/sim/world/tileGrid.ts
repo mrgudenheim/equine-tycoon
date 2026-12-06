@@ -389,27 +389,38 @@ export function createInitialWorld(size = MAP_SIZE, biome: BiomeId = 'meadow'): 
       const onHill = getTileMinHeight(heights, x, y) >= 2;
 
       if (biome === 'alpine') {
-        if (onHill && r < 0.34) t.object = { type: 'tree_pine', facing: 0 };
-        else if (!onHill && r < 0.12) t.object = { type: 'tree_pine', facing: 0 };
+        if (onHill && r < 0.28) t.object = { type: 'tree_pine', facing: 0 };
+        else if (onHill && r < 0.39) t.object = { type: r < 0.34 ? 'rock_outcrop' : 'rock_boulder', facing: 0 };
+        else if (!onHill && r < 0.11) t.object = { type: 'tree_pine', facing: 0 };
+        else if (!onHill && r < 0.15) t.object = { type: 'rock_boulder', facing: 0 };
         else if (r > 0.965) t.object = { type: 'flowers', facing: 0 };
       } else if (biome === 'desert') {
-        if (r < 0.085) t.object = { type: r < 0.065 ? 'tree_pine' : 'tree_oak', facing: 0 };
+        if (onHill && r < 0.22) t.object = { type: r < 0.14 ? 'rock_outcrop' : 'rock_boulder', facing: 0 };
+        else if (r < 0.085) t.object = { type: r < 0.065 ? 'tree_pine' : 'tree_oak', facing: 0 };
+        else if (r < 0.135) t.object = { type: r < 0.12 ? 'rock_boulder' : 'rock_outcrop', facing: 0 };
         else if (r > 0.975) t.object = { type: 'flowers', facing: 0 };
       } else if (biome === 'autumn') {
-        if (onHill && r < 0.32) t.object = { type: 'tree_oak', facing: 0 };
-        else if (!onHill && r < 0.16) t.object = { type: r < 0.13 ? 'tree_oak' : 'tree_pine', facing: 0 };
+        if (onHill && r < 0.3) t.object = { type: 'tree_oak', facing: 0 };
+        else if (onHill && r < 0.35) t.object = { type: 'rock_boulder', facing: 0 };
+        else if (!onHill && r < 0.15) t.object = { type: r < 0.12 ? 'tree_oak' : 'tree_pine', facing: 0 };
+        else if (!onHill && r < 0.175) t.object = { type: 'rock_boulder', facing: 0 };
         else if (r > 0.96) t.object = { type: 'flowers', facing: 0 };
       } else if (biome === 'bluegrass') {
-        if (onHill && r < 0.16) t.object = { type: 'tree_oak', facing: 0 };
+        if (onHill && r < 0.15) t.object = { type: 'tree_oak', facing: 0 };
+        else if (onHill && r < 0.19) t.object = { type: 'rock_boulder', facing: 0 };
         else if (!onHill && r < 0.055) t.object = { type: 'tree_oak', facing: 0 };
         else if (r > 0.955) t.object = { type: 'flowers', facing: 0 };
       } else if (biome === 'coastal') {
-        if (onHill && r < 0.2) t.object = { type: 'tree_pine', facing: 0 };
+        if (onHill && r < 0.18) t.object = { type: 'tree_pine', facing: 0 };
+        else if (onHill && r < 0.27) t.object = { type: r < 0.23 ? 'rock_outcrop' : 'rock_boulder', facing: 0 };
         else if (!onHill && r < 0.07) t.object = { type: r < 0.05 ? 'tree_pine' : 'tree_oak', facing: 0 };
+        else if (!onHill && r < 0.11) t.object = { type: 'rock_boulder', facing: 0 };
         else if (r > 0.965) t.object = { type: 'flowers', facing: 0 };
       } else {
-        if (onHill && r < 0.24) t.object = { type: 'tree_pine', facing: 0 };
+        if (onHill && r < 0.22) t.object = { type: 'tree_pine', facing: 0 };
+        else if (onHill && r < 0.27) t.object = { type: 'rock_boulder', facing: 0 };
         else if (!onHill && r < 0.08) t.object = { type: r < 0.045 ? 'tree_oak' : 'tree_pine', facing: 0 };
+        else if (!onHill && r < 0.098) t.object = { type: 'rock_boulder', facing: 0 };
         else if (r > 0.965) t.object = { type: 'flowers', facing: 0 };
       }
     }

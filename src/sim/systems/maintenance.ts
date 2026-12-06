@@ -41,7 +41,11 @@ function isManagedGroundsTile(world: WorldState, x: number, y: number): boolean 
         t.surface === 'path_gravel' ||
         t.surface === 'path_cobble' ||
         t.surface === 'sand' ||
-        (t.object !== null && t.object.type !== 'tree_oak' && t.object.type !== 'tree_pine')
+        (t.object !== null &&
+          t.object.type !== 'tree_oak' &&
+          t.object.type !== 'tree_pine' &&
+          t.object.type !== 'rock_boulder' &&
+          t.object.type !== 'rock_outcrop')
       ) {
         return true;
       }

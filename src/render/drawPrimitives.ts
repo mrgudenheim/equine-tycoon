@@ -204,8 +204,7 @@ export function drawGroundTile(
   waterOutMask = 0,
   cameraRotation: 0 | 1 | 2 | 3 = 0,
   cliffTopSide: 0 | 1 | 2 | 3 = 0,
-  bridgeAxis: 0 | 1 = 0,
-  bridgeSideMask = 0,
+  bridgeConnMask = 0,
   waterfallNeighborMask = 0
 ): void {
   const bDef = BIOME_DEFS[biome] ?? BIOME_DEFS.meadow;
@@ -727,214 +726,309 @@ export function drawGroundTile(
     ctx.fillRect(cx + 3, cy + 3, 3, 1.8);
     ctx.fillRect(cx - 1, cy - 4, 2.5, 1.8);
   } else if (surface === 'wood_bridge') {
-    // 🌉 3D Isometric Timber Bridge suspended over live water with grounded shoreline ramps,
-    // visible water margins, pilings, plank deck & back railing
-    const screenAxis = ((bridgeAxis + cameraRotation) & 1) as 0 | 1;
-    const p00 = quad[0];
-    const p10 = screenAxis === 0 ? quad[1] : quad[3];
-    const p01 = screenAxis === 0 ? quad[3] : quad[1];
-    const p11 = quad[2];
-
+    // 🌉 3D Isometric 4-Side Hub-and-Arm Timber Bridge suspended over live water:
+    // Seamlessly handles straight spans, L-corners, T-junctions, 4-way crossings, piers, 2x2 docks,
+    // and grounded shoreline ramps on all 4 camera rotations!
+    const q0 = quad[0];
+    const q1 = quad[1];
+    const q2 = quad[2];
+    const q3 = quad[3];
     const bX = (u: number, v: number) =>
-      (1 - u) * (1 - v) * p00.sx + u * (1 - v) * p10.sx + (1 - u) * v * p01.sx + u * v * p11.sx;
+      (1 - u) * (1 - v) * q0.sx + u * (1 - v) * q1.sx + u * v * q2.sx + (1 - u) * v * q3.sx;
     const bY = (u: number, v: number, z = 0) =>
-      (1 - u) * (1 - v) * p00.sy + u * (1 - v) * p10.sy + (1 - u) * v * p01.sy + u * v * p11.sy - z;
+      (1 - u) * (1 - v) * q0.sy + u * (1 - v) * q1.sy + u * v * q2.sy + (1 - u) * v * q3.sy - z;
 
-    const hasBackBridge = (bridgeSideMask & 1) !== 0;
-    const hasFrontBridge = (bridgeSideMask & 2) !== 0;
-    const rampStart = (bridgeSideMask & 4) !== 0;
-    const rampEnd = (bridgeSideMask & 8) !== 0;
-    const vStart = hasBackBridge ? 0 : 0.18;
-    const vEnd = hasFrontBridge ? 1 : 0.82;
+    const s0 = bridgeConnMask & 3;        // Top-Right (v=0, back): 0=water, 1=bridge, 2=land
+    const s1 = (bridgeConnMask >> 2) & 3; // Bottom-Right (u=1, front)
+    const s2 = (bridgeConnMask >> 4) & 3; // Bottom-Left (v=1, front)
+    const s3 = (bridgeConnMask >> 6) & 3; // Top-Left (u=0, back)
+    const diag0 = (bridgeConnMask & 256) !== 0;  // (0,0) corner
+    const diag1 = (bridgeConnMask & 512) !== 0;  // (1,0) corner
+    const diag2 = (bridgeConnMask & 1024) !== 0; // (1,1) corner
+    const diag3 = (bridgeConnMask & 2048) !== 0; // (0,1) corner
+
+    const m = 0.18;
+    const M = 1 - m;
     const deckZ = 3.6;
-    const rampLen = 1 / 3;
-    const zAt = (u: number) => {
-      let f = 1;
-      if (rampStart && u < rampLen) f = Math.min(f, Math.max(0, u / rampLen));
-      if (rampEnd && u > 1 - rampLen) f = Math.min(f, Math.max(0, (1 - u) / rampLen));
-      return deckZ * f;
-    };
 
-    // 1. Subtle animated water ripple highlights peeking out along the exposed water edges
+    // 1. Subtle animated water ripples peeking out along open water margins
     ctx.strokeStyle = 'rgba(225, 246, 255, 0.5)';
     ctx.lineWidth = 1.05;
     ctx.beginPath();
-    const waveShift = Math.sin(timeSec * 2.2 + wx * 0.9 + wy * 0.7) * 0.08;
-    if (!hasBackBridge) {
-      ctx.moveTo(bX(0.22 + waveShift, 0.08), bY(0.22 + waveShift, 0.08));
-      ctx.lineTo(bX(0.56 + waveShift, 0.08), bY(0.56 + waveShift, 0.08));
+    const waveShift = Math.sin(timeSec * 2.2 + wx * 0.9 + wy * 0.7) * 0.06;
+    if (s0 === 0) {
+      ctx.moveTo(bX(0.24 + waveShift, 0.08), bY(0.24 + waveShift, 0.08));
+      ctx.lineTo(bX(0.58 + waveShift, 0.08), bY(0.58 + waveShift, 0.08));
     }
-    if (!hasFrontBridge) {
-      ctx.moveTo(bX(0.42 - waveShift, 0.92), bY(0.42 - waveShift, 0.92));
-      ctx.lineTo(bX(0.78 - waveShift, 0.92), bY(0.78 - waveShift, 0.92));
+    if (s2 === 0) {
+      ctx.moveTo(bX(0.38 - waveShift, 0.92), bY(0.38 - waveShift, 0.92));
+      ctx.lineTo(bX(0.74 - waveShift, 0.92), bY(0.74 - waveShift, 0.92));
+    }
+    if (s3 === 0) {
+      ctx.moveTo(bX(0.08, 0.24 + waveShift), bY(0.08, 0.24 + waveShift));
+      ctx.lineTo(bX(0.08, 0.58 + waveShift), bY(0.08, 0.58 + waveShift));
+    }
+    if (s1 === 0) {
+      ctx.moveTo(bX(0.92, 0.38 - waveShift), bY(0.92, 0.38 - waveShift));
+      ctx.lineTo(bX(0.92, 0.74 - waveShift), bY(0.92, 0.74 - waveShift));
     }
     ctx.stroke();
 
-    // 2. Soft drop shadow cast by the elevated bridge onto the water below (tucked inward at land ramps)
-    const shU0 = rampStart ? 0.14 : 0;
-    const shU1 = rampEnd ? 0.86 : 1;
-    ctx.fillStyle = 'rgba(10, 32, 48, 0.34)';
+    // 2. Soft drop shadow cast by the raised deck onto the water below
+    const fillShadowQuad = (u0: number, v0: number, u1: number, v1: number) => {
+      ctx.moveTo(bX(u0, v0), bY(u0, v0, -1.2));
+      ctx.lineTo(bX(u1, v0), bY(u1, v0, -1.2));
+      ctx.lineTo(bX(u1, v1), bY(u1, v1, -1.2));
+      ctx.lineTo(bX(u0, v1), bY(u0, v1, -1.2));
+      ctx.closePath();
+    };
+    ctx.fillStyle = 'rgba(10, 32, 48, 0.33)';
     ctx.beginPath();
-    ctx.moveTo(bX(shU0, Math.min(1, vStart + 0.05)), bY(shU0, Math.min(1, vStart + 0.05), -1.2));
-    ctx.lineTo(bX(shU1, Math.min(1, vStart + 0.05)), bY(shU1, Math.min(1, vStart + 0.05), -1.2));
-    ctx.lineTo(bX(shU1, Math.min(1, vEnd + 0.09)), bY(shU1, Math.min(1, vEnd + 0.09), -1.2));
-    ctx.lineTo(bX(shU0, Math.min(1, vEnd + 0.09)), bY(shU0, Math.min(1, vEnd + 0.09), -1.2));
-    ctx.closePath();
+    fillShadowQuad(
+      s3 === 1 ? 0 : m,
+      s0 === 1 ? 0 : m,
+      s1 === 1 ? 1 : Math.min(1, M + 0.08),
+      s2 === 1 ? 1 : Math.min(1, M + 0.08)
+    );
     ctx.fill();
 
-    // 3. Back wooden railing (sloped smoothly onto shoreline banks, drawn behind deck & Pass 2 entities)
-    if (!hasBackBridge) {
-      drawBridgeRailingStrip(
-        ctx,
-        p00,
-        p10,
-        p01,
-        p11,
-        0.19,
-        deckZ,
-        rampStart,
-        rampEnd,
-        isSnowy,
-        true
-      );
+    // 3. Back wooden railings (sides 0 & 3, plus inner corner 0 if L-bend) — drawn BEFORE deck & entities
+    if (s0 === 0) drawBridgeSideRail(ctx, quad, 0, s3, s1, isSnowy, true);
+    if (s3 === 0) drawBridgeSideRail(ctx, quad, 3, s0, s2, isSnowy, true);
+    if (s3 === 1 && s0 === 1 && !diag0) {
+      drawBridgeInnerCornerRail(ctx, quad, 0, isSnowy, true);
     }
 
-    // 4. Timber support pilings & water-line foam on the front water edge (shifted inside land ramps)
-    if (!hasFrontBridge) {
-      const pilingUs = [rampStart ? 0.34 : 0.16, rampEnd ? 0.66 : 0.84];
+    // 4. Front water pilings & 3D fascia beams on open front water sides (side 1 = BR, side 2 = BL)
+    const drawFrontEdgeStructure = (side: 1 | 2, leftState: number, rightState: number) => {
+      const t0 = leftState === 0 ? m : 0;
+      const t1 = rightState === 0 ? M : 1;
+      const zAtT = (t: number) => {
+        if (leftState === 2 && t < m) return deckZ * Math.max(0, t / m);
+        if (rightState === 2 && t > M) return deckZ * Math.max(0, (1 - t) / m);
+        return deckZ;
+      };
+      const uv = (t: number): [number, number] => (side === 1 ? [M, t] : [t, M]);
+
+      // Support pilings dipping into the water
+      const pilingTs: number[] = [];
+      if (leftState === 0) pilingTs.push(m + 0.04);
+      else if (leftState === 1) pilingTs.push(0.18);
+      else pilingTs.push(0.28);
+      if (rightState === 0) pilingTs.push(M - 0.04);
+      else if (rightState === 1) pilingTs.push(0.82);
+      else pilingTs.push(0.72);
+
       ctx.strokeStyle = '#432914';
       ctx.lineWidth = 2.4;
       ctx.beginPath();
-      for (const pu of pilingUs) {
-        ctx.moveTo(bX(pu, 0.81), bY(pu, 0.81, zAt(pu) - 0.5));
-        ctx.lineTo(bX(pu, 0.81), bY(pu, 0.81, -1.6));
+      for (const pt of pilingTs) {
+        const [pu, pv] = uv(pt);
+        ctx.moveTo(bX(pu, pv), bY(pu, pv, zAtT(pt) - 0.5));
+        ctx.lineTo(bX(pu, pv), bY(pu, pv, -1.6));
       }
       ctx.stroke();
 
-      // Tiny white water-line ripples around each piling base
       ctx.strokeStyle = 'rgba(232, 248, 255, 0.65)';
       ctx.lineWidth = 1;
       ctx.beginPath();
-      for (const pu of pilingUs) {
-        const px = bX(pu, 0.81);
-        const py = bY(pu, 0.81, -1.4);
-        ctx.moveTo(px - 2.6, py);
-        ctx.lineTo(px + 2.6, py);
+      for (const pt of pilingTs) {
+        const [pu, pv] = uv(pt);
+        const px = bX(pu, pv);
+        const py = bY(pu, pv, -1.4);
+        ctx.moveTo(px - 2.4, py);
+        ctx.lineTo(px + 2.4, py);
       }
       ctx.stroke();
 
-      // 3D front timber fascia beam following the exact ramp contour down onto land
-      const knots = [0, rampLen, 1 - rampLen, 1];
+      // 3D fascia beam along the exposed edge following any shoreline ramp
+      const knots: number[] = [t0];
+      if (t0 < m) knots.push(m);
+      if (t1 > M) knots.push(M);
+      knots.push(t1);
+
       ctx.fillStyle = shadeHex('#623e20', slopeShade - 4);
       ctx.beginPath();
-      ctx.moveTo(bX(knots[0], vEnd), bY(knots[0], vEnd, zAt(knots[0])));
-      for (let i = 1; i < knots.length; i++) {
-        ctx.lineTo(bX(knots[i], vEnd), bY(knots[i], vEnd, zAt(knots[i])));
+      for (let i = 0; i < knots.length; i++) {
+        const [fu, fv] = uv(knots[i]);
+        const z = zAtT(knots[i]);
+        if (i === 0) ctx.moveTo(bX(fu, fv), bY(fu, fv, z));
+        else ctx.lineTo(bX(fu, fv), bY(fu, fv, z));
       }
       for (let i = knots.length - 1; i >= 0; i--) {
-        const u = knots[i];
-        ctx.lineTo(bX(u, vEnd), bY(u, vEnd, Math.max(0, zAt(u) - 3.0)));
+        const [fu, fv] = uv(knots[i]);
+        const z = Math.max(0, zAtT(knots[i]) - 3.0);
+        ctx.lineTo(bX(fu, fv), bY(fu, fv, z));
       }
       ctx.closePath();
       ctx.fill();
       ctx.strokeStyle = '#3f2612';
       ctx.lineWidth = 0.8;
       ctx.stroke();
-    }
-
-    // 5. Raised timber plank deck (6 individual planks following ramp slopes smoothly onto the banks)
-    const plankCount = 6;
-    const deckColorLight = shadeHex('#b5814e', slopeShade);
-    const deckColorAlt = shadeHex('#a37141', slopeShade);
-    for (let k = 0; k < plankCount; k++) {
-      const u0 = k / plankCount;
-      const u1 = (k + 1) / plankCount;
-      const z0 = zAt(u0);
-      const z1 = zAt(u1);
-      ctx.fillStyle = k % 2 === 0 ? deckColorLight : deckColorAlt;
-      ctx.beginPath();
-      ctx.moveTo(bX(u0, vStart), bY(u0, vStart, z0));
-      ctx.lineTo(bX(u1, vStart), bY(u1, vStart, z1));
-      ctx.lineTo(bX(u1, vEnd), bY(u1, vEnd, z1));
-      ctx.lineTo(bX(u0, vEnd), bY(u0, vEnd, z0));
-      ctx.closePath();
-      ctx.fill();
-    }
-
-    // Grounded timber abutment threshold sills where the bridge lands on dry ground
-    const drawAbutmentSill = (uOuter: number, uInner: number) => {
-      const sv0 = Math.max(0, vStart - 0.03);
-      const sv1 = Math.min(1, vEnd + 0.03);
-      const zIn = zAt(uInner);
-      ctx.fillStyle = '#5c3c20';
-      ctx.beginPath();
-      ctx.moveTo(bX(uOuter, sv0), bY(uOuter, sv0, 0));
-      ctx.lineTo(bX(uInner, sv0), bY(uInner, sv0, zIn));
-      ctx.lineTo(bX(uInner, sv1), bY(uInner, sv1, zIn));
-      ctx.lineTo(bX(uOuter, sv1), bY(uOuter, sv1, 0));
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = '#3b2410';
-      ctx.lineWidth = 1;
-      ctx.stroke();
     };
-    if (rampStart) drawAbutmentSill(-0.02, 0.05);
-    if (rampEnd) drawAbutmentSill(1.02, 0.95);
+    if (s1 === 0) drawFrontEdgeStructure(1, s0, s2);
+    if (s2 === 0) drawFrontEdgeStructure(2, s3, s1);
 
-    // Crisp dark plank seams running perpendicular to bridge travel direction
-    ctx.strokeStyle = '#58371b';
-    ctx.lineWidth = 1.05;
-    ctx.beginPath();
-    for (let k = 1; k < plankCount; k++) {
-      const u = k / plankCount;
-      const z = zAt(u);
-      ctx.moveTo(bX(u, vStart), bY(u, vStart, z));
-      ctx.lineTo(bX(u, vEnd), bY(u, vEnd, z));
-    }
-    ctx.stroke();
-
-    // Longitudinal wooden curb stringers framing the exposed edges of the deck
-    const curbKnots = [0, rampLen, 1 - rampLen, 1];
-    ctx.strokeStyle = '#754b27';
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    if (!hasBackBridge) {
-      const vc = vStart + 0.015;
-      ctx.moveTo(bX(curbKnots[0], vc), bY(curbKnots[0], vc, zAt(curbKnots[0])));
-      for (let i = 1; i < curbKnots.length; i++) {
-        ctx.lineTo(bX(curbKnots[i], vc), bY(curbKnots[i], vc, zAt(curbKnots[i])));
-      }
-    }
-    if (!hasFrontBridge) {
-      const vc = vEnd - 0.015;
-      ctx.moveTo(bX(curbKnots[0], vc), bY(curbKnots[0], vc, zAt(curbKnots[0])));
-      for (let i = 1; i < curbKnots.length; i++) {
-        ctx.lineTo(bX(curbKnots[i], vc), bY(curbKnots[i], vc, zAt(curbKnots[i])));
-      }
-    }
-    ctx.stroke();
-
-    // Subtle snow dusting along deck outer curbs during snowfall
-    if (isSnowy) {
-      ctx.strokeStyle = 'rgba(240, 248, 255, 0.55)';
-      ctx.lineWidth = 1.3;
+    // 5. Timber Plank Deck (Central Hub [m..M]x[m..M] + Connected Arms + Solid 2x2 Corner Pockets)
+    const deckLight = shadeHex('#b5814e', slopeShade);
+    const deckAlt = shadeHex('#a37141', slopeShade);
+    const fillDeckQuad = (
+      u0: number,
+      v0: number,
+      z00: number,
+      u1: number,
+      v1: number,
+      z10: number,
+      z11: number,
+      z01: number,
+      color: string
+    ) => {
+      ctx.fillStyle = color;
       ctx.beginPath();
-      if (!hasBackBridge) {
-        const vc = vStart + 0.03;
-        ctx.moveTo(bX(0.04, vc), bY(0.04, vc, zAt(0.04) + 0.3));
-        ctx.lineTo(bX(rampLen, vc), bY(rampLen, vc, zAt(rampLen) + 0.3));
-        ctx.lineTo(bX(1 - rampLen, vc), bY(1 - rampLen, vc, zAt(1 - rampLen) + 0.3));
-        ctx.lineTo(bX(0.96, vc), bY(0.96, vc, zAt(0.96) + 0.3));
+      ctx.moveTo(bX(u0, v0), bY(u0, v0, z00));
+      ctx.lineTo(bX(u1, v0), bY(u1, v0, z10));
+      ctx.lineTo(bX(u1, v1), bY(u1, v1, z11));
+      ctx.lineTo(bX(u0, v1), bY(u0, v1, z01));
+      ctx.closePath();
+      ctx.fill();
+    };
+
+    // Determine primary plank orientation for the central hub
+    const uScore = (s1 > 0 ? 1 : 0) + (s3 > 0 ? 1 : 0) + (s1 === 1 ? 1 : 0) + (s3 === 1 ? 1 : 0);
+    const vScore = (s0 > 0 ? 1 : 0) + (s2 > 0 ? 1 : 0) + (s0 === 1 ? 1 : 0) + (s2 === 1 ? 1 : 0);
+    const hubAlongU = uScore >= vScore;
+
+    // Draw 4 crisp planks across the flat central hub [m..M] x [m..M]
+    const hubPlanks = 4;
+    for (let k = 0; k < hubPlanks; k++) {
+      const a0 = m + ((M - m) * k) / hubPlanks;
+      const a1 = m + ((M - m) * (k + 1)) / hubPlanks;
+      const col = k % 2 === 0 ? deckLight : deckAlt;
+      if (hubAlongU) {
+        fillDeckQuad(a0, m, deckZ, a1, M, deckZ, deckZ, deckZ, col);
+      } else {
+        fillDeckQuad(m, a0, deckZ, M, a1, deckZ, deckZ, deckZ, col);
       }
-      if (!hasFrontBridge) {
-        const vc = vEnd - 0.03;
-        ctx.moveTo(bX(0.04, vc), bY(0.04, vc, zAt(0.04) + 0.3));
-        ctx.lineTo(bX(rampLen, vc), bY(rampLen, vc, zAt(rampLen) + 0.3));
-        ctx.lineTo(bX(1 - rampLen, vc), bY(1 - rampLen, vc, zAt(1 - rampLen) + 0.3));
-        ctx.lineTo(bX(0.96, vc), bY(0.96, vc, zAt(0.96) + 0.3));
-      }
-      ctx.stroke();
     }
+
+    // Fill solid corner pockets ONLY when forming a 2x2 wide bridge/dock (diagonal tile is also bridge)
+    if (s3 === 1 && s0 === 1 && diag0) fillDeckQuad(0, 0, deckZ, m, m, deckZ, deckZ, deckZ, deckAlt);
+    if (s0 === 1 && s1 === 1 && diag1) fillDeckQuad(M, 0, deckZ, 1, m, deckZ, deckZ, deckZ, deckAlt);
+    if (s1 === 1 && s2 === 1 && diag2) fillDeckQuad(M, M, deckZ, 1, 1, deckZ, deckZ, deckZ, deckAlt);
+    if (s2 === 1 && s3 === 1 && diag3) fillDeckQuad(0, M, deckZ, m, 1, deckZ, deckZ, deckZ, deckAlt);
+
+    // Draw each connected arm (level at deckZ for Bridge=1, sloped ramp to 0 for Land=2!)
+    const drawArm = (side: 0 | 1 | 2 | 3, state: number) => {
+      if (state === 0) return;
+      const zOuter = state === 2 ? 0 : deckZ;
+      if (side === 0) {
+        fillDeckQuad(m, 0, zOuter, M, m, zOuter, deckZ, deckZ, deckAlt);
+      } else if (side === 1) {
+        fillDeckQuad(M, m, deckZ, 1, M, zOuter, zOuter, deckZ, deckLight);
+      } else if (side === 2) {
+        fillDeckQuad(m, M, deckZ, M, 1, deckZ, zOuter, zOuter, deckLight);
+      } else {
+        fillDeckQuad(0, m, zOuter, m, M, deckZ, deckZ, zOuter, deckAlt);
+      }
+      // Grounded dark-timber abutment threshold sill where a land ramp meets dry earth
+      if (state === 2) {
+        ctx.fillStyle = '#5c3c20';
+        ctx.beginPath();
+        const sill = 0.045;
+        if (side === 0) {
+          ctx.moveTo(bX(m - 0.02, -0.02), bY(m - 0.02, -0.02, 0));
+          ctx.lineTo(bX(M + 0.02, -0.02), bY(M + 0.02, -0.02, 0));
+          ctx.lineTo(bX(M + 0.02, sill), bY(M + 0.02, sill, deckZ * (sill / m)));
+          ctx.lineTo(bX(m - 0.02, sill), bY(m - 0.02, sill, deckZ * (sill / m)));
+        } else if (side === 1) {
+          ctx.moveTo(bX(1.02, m - 0.02), bY(1.02, m - 0.02, 0));
+          ctx.lineTo(bX(1.02, M + 0.02), bY(1.02, M + 0.02, 0));
+          ctx.lineTo(bX(1 - sill, M + 0.02), bY(1 - sill, M + 0.02, deckZ * (sill / m)));
+          ctx.lineTo(bX(1 - sill, m - 0.02), bY(1 - sill, m - 0.02, deckZ * (sill / m)));
+        } else if (side === 2) {
+          ctx.moveTo(bX(m - 0.02, 1.02), bY(m - 0.02, 1.02, 0));
+          ctx.lineTo(bX(M + 0.02, 1.02), bY(M + 0.02, 1.02, 0));
+          ctx.lineTo(bX(M + 0.02, 1 - sill), bY(M + 0.02, 1 - sill, deckZ * (sill / m)));
+          ctx.lineTo(bX(m - 0.02, 1 - sill), bY(m - 0.02, 1 - sill, deckZ * (sill / m)));
+        } else {
+          ctx.moveTo(bX(-0.02, m - 0.02), bY(-0.02, m - 0.02, 0));
+          ctx.lineTo(bX(-0.02, M + 0.02), bY(-0.02, M + 0.02, 0));
+          ctx.lineTo(bX(sill, M + 0.02), bY(sill, M + 0.02, deckZ * (sill / m)));
+          ctx.lineTo(bX(sill, m - 0.02), bY(sill, m - 0.02, deckZ * (sill / m)));
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = '#3b2410';
+        ctx.lineWidth = 0.95;
+        ctx.stroke();
+      }
+    };
+    drawArm(0, s0);
+    drawArm(3, s3);
+    drawArm(1, s1);
+    drawArm(2, s2);
+
+    // Crisp dark plank seams across the central hub & arm joints
+    ctx.strokeStyle = '#58371b';
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    for (let k = 1; k < hubPlanks; k++) {
+      const a = m + ((M - m) * k) / hubPlanks;
+      if (hubAlongU) {
+        ctx.moveTo(bX(a, m), bY(a, m, deckZ));
+        ctx.lineTo(bX(a, M), bY(a, M, deckZ));
+      } else {
+        ctx.moveTo(bX(m, a), bY(m, a, deckZ));
+        ctx.lineTo(bX(M, a), bY(M, a, deckZ));
+      }
+    }
+    if (s0 > 0) {
+      ctx.moveTo(bX(m, m), bY(m, m, deckZ));
+      ctx.lineTo(bX(M, m), bY(M, m, deckZ));
+    }
+    if (s1 > 0) {
+      ctx.moveTo(bX(M, m), bY(M, m, deckZ));
+      ctx.lineTo(bX(M, M), bY(M, M, deckZ));
+    }
+    if (s2 > 0) {
+      ctx.moveTo(bX(m, M), bY(m, M, deckZ));
+      ctx.lineTo(bX(M, M), bY(M, M, deckZ));
+    }
+    if (s3 > 0) {
+      ctx.moveTo(bX(m, m), bY(m, m, deckZ));
+      ctx.lineTo(bX(m, M), bY(m, M, deckZ));
+    }
+    ctx.stroke();
+
+    // Wooden edge curb trim along open water sides
+    ctx.strokeStyle = '#754b27';
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    const traceCurb = (side: 0 | 1 | 2 | 3, leftState: number, rightState: number) => {
+      const t0 = leftState === 0 ? m : 0;
+      const t1 = rightState === 0 ? M : 1;
+      const zAtT = (t: number) => {
+        if (leftState === 2 && t < m) return deckZ * Math.max(0, t / m);
+        if (rightState === 2 && t > M) return deckZ * Math.max(0, (1 - t) / m);
+        return deckZ;
+      };
+      const uv = (t: number): [number, number] =>
+        side === 0 ? [t, m] : side === 1 ? [M, t] : side === 2 ? [t, M] : [m, t];
+      const knots: number[] = [t0];
+      if (t0 < m) knots.push(m);
+      if (t1 > M) knots.push(M);
+      knots.push(t1);
+      for (let i = 0; i < knots.length; i++) {
+        const [cu, cv] = uv(knots[i]);
+        if (i === 0) ctx.moveTo(bX(cu, cv), bY(cu, cv, zAtT(knots[i])));
+        else ctx.lineTo(bX(cu, cv), bY(cu, cv, zAtT(knots[i])));
+      }
+    };
+    if (s0 === 0) traceCurb(0, s3, s1);
+    if (s1 === 0) traceCurb(1, s0, s2);
+    if (s2 === 0) traceCurb(2, s3, s1);
+    if (s3 === 0) traceCurb(3, s0, s2);
+    ctx.stroke();
   } else if (surface === 'track_dirt' || surface === 'track_turf') {
     // Racing surface lanes + white rail trim
     ctx.strokeStyle =
@@ -955,57 +1049,73 @@ export function drawGroundTile(
 }
 
 /**
- * Draw one timber railing side (posts + twin horizontal handrails) along a wood_bridge flank,
- * sloping smoothly onto dry land banks when rampStart or rampEnd is active.
+ * Draw a timber railing strip along one water-facing rotated side (0=TR, 1=BR, 2=BL, 3=TL),
+ * joining cleanly at corners, connecting continuously into neighboring bridges, and sloping onto land ramps.
  */
-function drawBridgeRailingStrip(
+function drawBridgeSideRail(
   ctx: CanvasRenderingContext2D,
-  p00: ScreenPoint,
-  p10: ScreenPoint,
-  p01: ScreenPoint,
-  p11: ScreenPoint,
-  v: number,
-  deckZ: number,
-  rampStart: boolean,
-  rampEnd: boolean,
+  quad: [ScreenPoint, ScreenPoint, ScreenPoint, ScreenPoint],
+  side: 0 | 1 | 2 | 3,
+  leftState: number,
+  rightState: number,
   isSnowy: boolean,
   isBack: boolean
 ): void {
-  const bX = (u: number) =>
-    (1 - u) * (1 - v) * p00.sx + u * (1 - v) * p10.sx + (1 - u) * v * p01.sx + u * v * p11.sx;
-  const bY = (u: number, z: number) =>
-    (1 - u) * (1 - v) * p00.sy + u * (1 - v) * p10.sy + (1 - u) * v * p01.sy + u * v * p11.sy - z;
+  const q0 = quad[0];
+  const q1 = quad[1];
+  const q2 = quad[2];
+  const q3 = quad[3];
+  const bX = (u: number, v: number) =>
+    (1 - u) * (1 - v) * q0.sx + u * (1 - v) * q1.sx + u * v * q2.sx + (1 - u) * v * q3.sx;
+  const bY = (u: number, v: number, z: number) =>
+    (1 - u) * (1 - v) * q0.sy + u * (1 - v) * q1.sy + u * v * q2.sy + (1 - u) * v * q3.sy - z;
 
-  const rampLen = 1 / 3;
-  const zAt = (u: number) => {
-    let f = 1;
-    if (rampStart && u < rampLen) f = Math.min(f, Math.max(0, u / rampLen));
-    if (rampEnd && u > 1 - rampLen) f = Math.min(f, Math.max(0, (1 - u) / rampLen));
-    return deckZ * f;
+  const m = 0.18;
+  const M = 1 - m;
+  const deckZ = 3.6;
+  const t0 = leftState === 0 ? m : 0;
+  const t1 = rightState === 0 ? M : 1;
+  const zAt = (t: number) => {
+    if (leftState === 2 && t < m) return deckZ * Math.max(0, t / m);
+    if (rightState === 2 && t > M) return deckZ * Math.max(0, (1 - t) / m);
+    return deckZ;
   };
+  const uv = (t: number): [number, number] =>
+    side === 0 ? [t, m] : side === 1 ? [M, t] : side === 2 ? [t, M] : [m, t];
 
-  const knots = [0, rampLen, 1 - rampLen, 1];
+  const knots: number[] = [t0];
+  if (t0 < m) knots.push(m);
+  if (t1 > M) knots.push(M);
+  knots.push(t1);
+
   const traceRail = (zOffset: number) => {
-    ctx.moveTo(bX(knots[0]), bY(knots[0], zAt(knots[0]) + zOffset));
-    for (let i = 1; i < knots.length; i++) {
-      ctx.lineTo(bX(knots[i]), bY(knots[i], zAt(knots[i]) + zOffset));
+    for (let i = 0; i < knots.length; i++) {
+      const [ru, rv] = uv(knots[i]);
+      const z = zAt(knots[i]) + zOffset;
+      if (i === 0) ctx.moveTo(bX(ru, rv), bY(ru, rv, z));
+      else ctx.lineTo(bX(ru, rv), bY(ru, rv, z));
     }
   };
 
-  // Vertical support posts (anchored right at shoreline ends when ramping onto land)
-  const postUs = [rampStart ? 0.04 : 0.12, 0.5, rampEnd ? 0.96 : 0.88];
+  // Vertical posts
+  const postTs = [
+    leftState === 0 ? m : leftState === 2 ? 0.03 : 0.14,
+    0.5,
+    rightState === 0 ? M : rightState === 2 ? 0.97 : 0.86,
+  ];
   ctx.strokeStyle = isBack ? '#57361a' : '#653f20';
   ctx.lineWidth = 2.0;
   ctx.beginPath();
-  for (const pu of postUs) {
-    const px = bX(pu);
-    const zBase = zAt(pu);
-    ctx.moveTo(px, bY(pu, zBase - 0.3));
-    ctx.lineTo(px, bY(pu, zBase + 7.8));
+  for (const pt of postTs) {
+    const [pu, pv] = uv(pt);
+    const zBase = zAt(pt);
+    const px = bX(pu, pv);
+    ctx.moveTo(px, bY(pu, pv, zBase - 0.3));
+    ctx.lineTo(px, bY(pu, pv, zBase + 7.8));
   }
   ctx.stroke();
 
-  // Dark rail outline / underside shadow
+  // Rail underside shadow
   ctx.strokeStyle = '#472b14';
   ctx.lineWidth = 2.3;
   ctx.beginPath();
@@ -1013,7 +1123,7 @@ function drawBridgeRailingStrip(
   traceRail(7.1);
   ctx.stroke();
 
-  // Sunlit oak rail top highlight
+  // Sunlit oak rail highlight
   ctx.strokeStyle = isBack ? '#8f6034' : '#a87544';
   ctx.lineWidth = 1.3;
   ctx.beginPath();
@@ -1031,36 +1141,97 @@ function drawBridgeRailingStrip(
 }
 
 /**
- * Draw the front-facing wooden railing of a wood_bridge tile in Pass 2 so horses, riders,
- * staff, and guests cross cleanly BETWEEN the back and front handrails.
+ * Draw a compact inner L-corner railing wrap connecting two perpendicular adjacent bridge rails
+ * cleanly around an inner water corner post (0=top, 1=right, 2=bottom, 3=left).
+ */
+function drawBridgeInnerCornerRail(
+  ctx: CanvasRenderingContext2D,
+  quad: [ScreenPoint, ScreenPoint, ScreenPoint, ScreenPoint],
+  corner: 0 | 1 | 2 | 3,
+  isSnowy: boolean,
+  isBack: boolean
+): void {
+  const q0 = quad[0];
+  const q1 = quad[1];
+  const q2 = quad[2];
+  const q3 = quad[3];
+  const bX = (u: number, v: number) =>
+    (1 - u) * (1 - v) * q0.sx + u * (1 - v) * q1.sx + u * v * q2.sx + (1 - u) * v * q3.sx;
+  const bY = (u: number, v: number, z: number) =>
+    (1 - u) * (1 - v) * q0.sy + u * (1 - v) * q1.sy + u * v * q2.sy + (1 - u) * v * q3.sy - z;
+
+  const m = 0.18;
+  const M = 1 - m;
+  const deckZ = 3.6;
+  const pts: [[number, number], [number, number], [number, number]] =
+    corner === 0
+      ? [[0, m], [m, m], [m, 0]]
+      : corner === 1
+        ? [[M, 0], [M, m], [1, m]]
+        : corner === 2
+          ? [[1, M], [M, M], [M, 1]]
+          : [[m, 1], [m, M], [0, M]];
+
+  // Corner post
+  const [cu, cv] = pts[1];
+  ctx.strokeStyle = isBack ? '#57361a' : '#653f20';
+  ctx.lineWidth = 2.1;
+  ctx.beginPath();
+  ctx.moveTo(bX(cu, cv), bY(cu, cv, deckZ - 0.3));
+  ctx.lineTo(bX(cu, cv), bY(cu, cv, deckZ + 7.8));
+  ctx.stroke();
+
+  const traceWrap = (zOff: number) => {
+    ctx.moveTo(bX(pts[0][0], pts[0][1]), bY(pts[0][0], pts[0][1], deckZ + zOff));
+    ctx.lineTo(bX(pts[1][0], pts[1][1]), bY(pts[1][0], pts[1][1], deckZ + zOff));
+    ctx.lineTo(bX(pts[2][0], pts[2][1]), bY(pts[2][0], pts[2][1], deckZ + zOff));
+  };
+  ctx.strokeStyle = '#472b14';
+  ctx.lineWidth = 2.3;
+  ctx.beginPath();
+  traceWrap(3.8);
+  traceWrap(7.1);
+  ctx.stroke();
+
+  ctx.strokeStyle = isBack ? '#8f6034' : '#a87544';
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  traceWrap(4.2);
+  traceWrap(7.5);
+  ctx.stroke();
+
+  if (isSnowy) {
+    ctx.strokeStyle = 'rgba(240, 248, 255, 0.78)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    traceWrap(8.0);
+    ctx.stroke();
+  }
+}
+
+/**
+ * Draw the front-facing wooden railings & front inner-corner wraps of a wood_bridge tile in Pass 2
+ * so horses, riders, staff, and guests cross cleanly BETWEEN back and front handrails.
  */
 export function drawWoodBridgeFrontRail(
   ctx: CanvasRenderingContext2D,
   quad: [ScreenPoint, ScreenPoint, ScreenPoint, ScreenPoint],
-  bridgeAxis: 0 | 1,
-  cameraRotation: 0 | 1 | 2 | 3,
-  bridgeSideMask: number,
+  bridgeConnMask: number,
   isSnowy = false
 ): void {
-  if ((bridgeSideMask & 2) !== 0) return;
-  const screenAxis = ((bridgeAxis + cameraRotation) & 1) as 0 | 1;
-  const p00 = quad[0];
-  const p10 = screenAxis === 0 ? quad[1] : quad[3];
-  const p01 = screenAxis === 0 ? quad[3] : quad[1];
-  const p11 = quad[2];
-  drawBridgeRailingStrip(
-    ctx,
-    p00,
-    p10,
-    p01,
-    p11,
-    0.81,
-    3.6,
-    (bridgeSideMask & 4) !== 0,
-    (bridgeSideMask & 8) !== 0,
-    isSnowy,
-    false
-  );
+  const s0 = bridgeConnMask & 3;
+  const s1 = (bridgeConnMask >> 2) & 3;
+  const s2 = (bridgeConnMask >> 4) & 3;
+  const s3 = (bridgeConnMask >> 6) & 3;
+  const diag1 = (bridgeConnMask & 512) !== 0;
+  const diag2 = (bridgeConnMask & 1024) !== 0;
+  const diag3 = (bridgeConnMask & 2048) !== 0;
+
+  if (s0 === 1 && s1 === 1 && !diag1) drawBridgeInnerCornerRail(ctx, quad, 1, isSnowy, false);
+  if (s2 === 1 && s3 === 1 && !diag3) drawBridgeInnerCornerRail(ctx, quad, 3, isSnowy, false);
+  if (s1 === 0) drawBridgeSideRail(ctx, quad, 1, s0, s2, isSnowy, false);
+  if (s2 === 0) drawBridgeSideRail(ctx, quad, 2, s3, s1, isSnowy, false);
+  if (s1 === 1 && s2 === 1 && !diag2) drawBridgeInnerCornerRail(ctx, quad, 2, isSnowy, false);
 }
 
 /**

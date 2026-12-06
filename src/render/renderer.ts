@@ -306,58 +306,36 @@ export function renderWorld(
     return approxY >= viewMinY && approxY - maxElevPx <= viewMaxY;
   };
 
-  const isPathOrTrail = (s: string | null) =>
-    s === 'bridle_trail' ||
-    s === 'path_gravel' ||
-    s === 'path_cobble' ||
-    s === 'path_dirt' ||
-    s === 'track_dirt' ||
-    s === 'track_turf';
-
-  const computeBridgeAxis = (wx: number, wy: number): 0 | 1 => {
-    const n = wy > 0 ? tiles[wy - 1][wx].surface : null;
-    const e = wx + 1 < size ? tiles[wy][wx + 1].surface : null;
-    const s = wy + 1 < size ? tiles[wy + 1][wx].surface : null;
-    const w = wx > 0 ? tiles[wy][wx - 1].surface : null;
-    let ewScore = 0;
-    let nsScore = 0;
-    for (const nb of [e, w]) {
-      if (nb === 'wood_bridge') ewScore += 3;
-      else if (isPathOrTrail(nb)) ewScore += 2;
-      else if (nb === 'water') nsScore += 2.5;
-      else if (nb !== null) ewScore += 0.75;
-    }
-    for (const nb of [n, s]) {
-      if (nb === 'wood_bridge') nsScore += 3;
-      else if (isPathOrTrail(nb)) nsScore += 2;
-      else if (nb === 'water') ewScore += 2.5;
-      else if (nb !== null) nsScore += 0.75;
-    }
-    return nsScore > ewScore ? 1 : 0;
-  };
-
-  const computeBridgeSideMask = (wx: number, wy: number, axis: 0 | 1): number => {
-    const screenAxis = (axis + rot) & 1;
-    const backWorldDir = ((screenAxis === 0 ? 0 : 3) + rot) & 3;
-    const frontWorldDir = ((screenAxis === 0 ? 2 : 1) + rot) & 3;
-    const startWorldDir = ((screenAxis === 0 ? 3 : 0) + rot) & 3;
-    const endWorldDir = ((screenAxis === 0 ? 1 : 2) + rot) & 3;
-    const surfAtDir = (d: number) => {
-      const nx = wx + (d === 1 ? 1 : d === 3 ? -1 : 0);
-      const ny = wy + (d === 2 ? 1 : d === 0 ? -1 : 0);
-      return nx >= 0 && ny >= 0 && nx < size && ny < size ? tiles[ny][nx].surface : null;
+  // Compute 12-bit 4-side + diagonal connection bitmask for a wood_bridge tile (0=water, 1=bridge, 2=land per rotated side)
+  const computeBridgeConnMask = (wx: number, wy: number): number => {
+    const dxOf = (rotSide: number) => {
+      const wd = (rotSide + rot) & 3;
+      return wd === 1 ? 1 : wd === 3 ? -1 : 0;
     };
-    const backS = surfAtDir(backWorldDir);
-    const frontS = surfAtDir(frontWorldDir);
-    const startS = surfAtDir(startWorldDir);
-    const endS = surfAtDir(endWorldDir);
-    const isLand = (s: string | null) => s !== null && s !== 'water' && s !== 'wood_bridge';
-    return (
-      (backS === 'wood_bridge' ? 1 : 0) |
-      (frontS === 'wood_bridge' ? 2 : 0) |
-      (isLand(startS) ? 4 : 0) |
-      (isLand(endS) ? 8 : 0)
-    );
+    const dyOf = (rotSide: number) => {
+      const wd = (rotSide + rot) & 3;
+      return wd === 2 ? 1 : wd === 0 ? -1 : 0;
+    };
+    const classify = (nx: number, ny: number): number => {
+      if (nx < 0 || ny < 0 || nx >= size || ny >= size) return 0;
+      const s = tiles[ny][nx].surface;
+      if (s === 'wood_bridge') return 1;
+      if (s === 'water') return 0;
+      return 2; // dry land / path / trail
+    };
+    const dx0 = dxOf(0), dy0 = dyOf(0);
+    const dx1 = dxOf(1), dy1 = dyOf(1);
+    const dx2 = dxOf(2), dy2 = dyOf(2);
+    const dx3 = dxOf(3), dy3 = dyOf(3);
+    const s0 = classify(wx + dx0, wy + dy0);
+    const s1 = classify(wx + dx1, wy + dy1);
+    const s2 = classify(wx + dx2, wy + dy2);
+    const s3 = classify(wx + dx3, wy + dy3);
+    const d0 = classify(wx + dx3 + dx0, wy + dy3 + dy0) === 1 ? 256 : 0;
+    const d1 = classify(wx + dx0 + dx1, wy + dy0 + dy1) === 1 ? 512 : 0;
+    const d2 = classify(wx + dx1 + dx2, wy + dy1 + dy2) === 1 ? 1024 : 0;
+    const d3 = classify(wx + dx2 + dx3, wy + dy2 + dy3) === 1 ? 2048 : 0;
+    return s0 | (s1 << 2) | (s2 << 4) | (s3 << 6) | d0 | d1 | d2 | d3;
   };
 
   // PASS 1: Ground tiles + island skirts (back-to-front by rotated depth, frustum-culled, zero per-tile allocations)
@@ -400,9 +378,7 @@ export function renderWorld(
         : 0;
       fillTilePolygon(wx, wy, heights, rot, size, scratchQuad);
       const slopeShade = computeSlopeShade(heights, wx, wy, rot);
-      const isBridge = tile.surface === 'wood_bridge';
-      const bridgeAxis: 0 | 1 = isBridge ? computeBridgeAxis(wx, wy) : 0;
-      const bridgeSideMask = isBridge ? computeBridgeSideMask(wx, wy, bridgeAxis) : 0;
+      const bridgeConnMask = tile.surface === 'wood_bridge' ? computeBridgeConnMask(wx, wy) : 0;
       let wfNeighborMask = 0;
       if (tile.surface === 'water' && tileIsCliff) {
         for (let rel = 0; rel < 4; rel++) {
@@ -440,8 +416,7 @@ export function renderWorld(
         waterFlow.outMask[flowIdx],
         rot,
         cliffTopSide,
-        bridgeAxis,
-        bridgeSideMask,
+        bridgeConnMask,
         wfNeighborMask
       );
 
@@ -756,12 +731,10 @@ export function renderWorld(
         }
       }
 
-      // Front timber railing for wood bridges (stands cleanly in front of crossing horses/guests!)
+      // Front timber railings for wood bridges (stands cleanly in front of crossing horses/guests!)
       if (tile.surface === 'wood_bridge') {
         fillTilePolygon(wx, wy, heights, rot, size, scratchQuad);
-        const bAxis = computeBridgeAxis(wx, wy);
-        const bMask = computeBridgeSideMask(wx, wy, bAxis);
-        drawWoodBridgeFrontRail(ctx, scratchQuad, bAxis, rot, bMask, isSnowy);
+        drawWoodBridgeFrontRail(ctx, scratchQuad, computeBridgeConnMask(wx, wy), isSnowy);
       }
 
       // Front edges (owned by this tile, standing in front of this tile's object & behind next tiles!)

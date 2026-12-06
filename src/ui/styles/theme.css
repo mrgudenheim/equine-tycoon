@@ -74,6 +74,7 @@ body,
 }
 
 .rct-titlebar {
+  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -249,9 +250,11 @@ body,
   max-height: 100%;
   display: flex;
   flex-direction: column;
+  overflow: hidden;
 }
 
 .category-tabs {
+  flex-shrink: 0;
   display: grid;
   grid-template-columns: repeat(3, 1fr);
   gap: 3px;
@@ -282,8 +285,11 @@ body,
 }
 
 .tool-grid {
+  flex: 1 1 auto;
+  min-height: 0;
   display: grid;
   grid-template-columns: repeat(2, 1fr);
+  align-content: start;
   gap: 5px;
   padding: 8px;
   overflow-y: auto;
@@ -335,6 +341,7 @@ body,
 }
 
 .tool-hint-box {
+  flex-shrink: 0;
   padding: 7px 9px;
   background: var(--bg-panel-alt);
   border-top: 1px solid #b8a888;
@@ -1244,8 +1251,10 @@ body,
 }
 
 .game-shell.is-compact .build-dock-mobile .category-tabs {
+  flex-shrink: 0;
   display: flex;
   overflow-x: auto;
+  overflow-y: hidden;
   scrollbar-width: none;
   gap: 4px;
   padding: 6px;

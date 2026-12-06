@@ -190,7 +190,7 @@ describe('Groundskeeping & Estate Maintenance', () => {
     expect(applyTileTool(world, 'obj_rock_outcrop', 7, 4).ok).toBe(true);
     expect(outcropTile.grassHeight).toBe(20);
 
-    for (let i = 0; i < 400; i++) {
+    for (let i = 0; i < 600; i++) {
       stepMaintenance(world, 4);
     }
 

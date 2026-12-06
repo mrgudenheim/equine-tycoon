@@ -1,5 +1,5 @@
 import { MONTHS } from '../sim/config';
-import type { WorldState } from '../sim/types';
+import type { SimSpeed, WorldState } from '../sim/types';
 
 interface TopBarProps {
   world: WorldState;
@@ -15,7 +15,7 @@ interface TopBarProps {
   isCompact?: boolean;
   isMenuOpen?: boolean;
   onToggleMobileMenu?: () => void;
-  onSetSpeed: (speed: 0 | 1 | 2 | 4) => void;
+  onSetSpeed: (speed: SimSpeed) => void;
   onSelectInspect: () => void;
   onToggleBulldoze: () => void;
   onUndo: () => void;
@@ -87,7 +87,7 @@ export function TopBar({
           : '☀️';
 
   if (isCompact) {
-    const nextSpeed: Record<0 | 1 | 2 | 4, 0 | 1 | 2 | 4> = { 0: 1, 1: 2, 2: 4, 4: 0 };
+    const nextSpeed: Record<SimSpeed, SimSpeed> = { 0: 1, 1: 2, 2: 4, 4: 8, 8: 0 };
     return (
       <header className="rct-window top-bar top-bar-compact">
         <div className="top-compact-stats">
@@ -119,7 +119,7 @@ export function TopBar({
           <button
             className={`rct-btn ${world.clock.speed === 0 ? 'danger' : 'active-accent'}`}
             onClick={() => onSetSpeed(nextSpeed[world.clock.speed])}
-            title="Tap to cycle simulation speed (Pause / 1x / 2x / 4x)"
+            title="Tap to cycle simulation speed (Pause / 1x / 2x / 4x / 8x)"
             aria-label="Cycle simulation speed"
           >
             {world.clock.speed === 0 ? '⏸' : `${world.clock.speed}x`}
@@ -169,7 +169,7 @@ export function TopBar({
         </button>
 
         <div className="speed-group" aria-label="Simulation speed">
-          {([0, 1, 2, 4] as const).map((spd) => (
+          {([0, 1, 2, 4, 8] as const).map((spd) => (
             <button
               key={spd}
               className={`rct-btn ${world.clock.speed === spd ? 'active-accent' : ''}`}

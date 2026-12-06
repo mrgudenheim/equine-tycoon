@@ -8,6 +8,39 @@ import {
 } from '../config';
 import type { BiomeId, EdgeCoord, EdgeType, TileCoord, WorldState, WorldTile } from '../types';
 
+function hash2D(ix: number, iy: number): number {
+  let n = Math.imul(ix, 374761393) + Math.imul(iy, 668265263);
+  n = Math.imul(n ^ (n >>> 13), 1274126177);
+  return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+}
+
+function smoothNoise2D(x: number, y: number, scale: number): number {
+  const sx = x / scale;
+  const sy = y / scale;
+  const x0 = Math.floor(sx);
+  const y0 = Math.floor(sy);
+  const fx = sx - x0;
+  const fy = sy - y0;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uy = fy * fy * (3 - 2 * fy);
+  const a = hash2D(x0, y0);
+  const b = hash2D(x0 + 1, y0);
+  const c = hash2D(x0, y0 + 1);
+  const d = hash2D(x0 + 1, y0 + 1);
+  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+}
+
+/**
+ * Deterministic 2D multi-octave smooth noise in [0..1] for organic meadow grass patches
+ * (eliminates linear modulo striping on isometric grids).
+ */
+export function getGrassPatchFactor(x: number, y: number): number {
+  const broad = smoothNoise2D(x + 11, y + 23, 5.5);
+  const clump = smoothNoise2D(x + 47, y + 19, 2.4);
+  const micro = hash2D(x + 91, y + 37);
+  return broad * 0.62 + clump * 0.28 + micro * 0.1;
+}
+
 export function isInBounds(x: number, y: number, size: number): boolean {
   return x >= 0 && y >= 0 && x < size && y < size;
 }
@@ -180,23 +213,26 @@ export function createInitialWorld(size = MAP_SIZE, biome: BiomeId = 'meadow'): 
     Array.from({ length: size + 1 }, () => 1)
   );
   const tiles: WorldTile[][] = Array.from({ length: size }, (_, y) =>
-    Array.from({ length: size }, (_, x) => ({
-      x,
-      y,
-      surface: 'grass' as const,
-      object: null,
-      grassHeight:
-        biome === 'desert'
-          ? 8 + ((x * 5 + y * 11) % 10)
-          : biome === 'bluegrass'
-            ? 24 + ((x * 7 + y * 13) % 18)
-            : 16 + ((x * 7 + y * 13) % 18),
-      grazingHealth: biome === 'desert' ? 78 : 100,
-      manure: 0,
-      footingQuality: 100,
-      flowerWater: 100,
-      pathCleanliness: 100,
-    }))
+    Array.from({ length: size }, (_, x) => {
+      const patch = getGrassPatchFactor(x, y);
+      return {
+        x,
+        y,
+        surface: 'grass' as const,
+        object: null,
+        grassHeight:
+          biome === 'desert'
+            ? Math.round(8 + patch * 10)
+            : biome === 'bluegrass'
+              ? Math.round(22 + patch * 18)
+              : Math.round(14 + patch * 18),
+        grazingHealth: biome === 'desert' ? 78 : 100,
+        manure: 0,
+        footingQuality: 100,
+        flowerWater: 100,
+        pathCleanliness: 100,
+      };
+    })
   );
   const hEdges: EdgeType[][] = Array.from({ length: size + 1 }, () =>
     Array.from({ length: size }, () => 'none' as EdgeType)

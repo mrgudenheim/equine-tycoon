@@ -762,12 +762,14 @@ export type SelectionTarget =
   | { kind: 'guest'; id: string }
   | null;
 
+export type SimSpeed = 0 | 1 | 2 | 4 | 8;
+
 export interface GameClock {
   day: number;
   month: number; // 1-12
   year: number;
   tickInDay: number;
-  speed: 0 | 1 | 2 | 4;
+  speed: SimSpeed;
 }
 
 export interface NewsEntry {

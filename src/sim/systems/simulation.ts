@@ -38,64 +38,69 @@ export function stepSimulation(world: WorldState, opts?: StepSimulationOptions):
 
   if (world.clock.speed === 0) return;
 
-  const stepFactor = world.clock.speed;
-  stepMaintenance(world, stepFactor);
-  stepHorses(world, stepFactor);
-  stepStaff(world, stepFactor);
-  stepTestRiders(world, stepFactor);
-  stepGuests(world, stepFactor, opts?.maxGuestsCap);
+  // Sub-step 8x as two 4x passes so path-following entities move smoothly at true 8x speed
+  const subSteps = world.clock.speed > 4 ? Math.ceil(world.clock.speed / 4) : 1;
+  const stepFactor = world.clock.speed / subSteps;
 
-  world.clock.tickInDay += stepFactor;
-  if (world.clock.tickInDay >= TICKS_PER_DAY) {
-    world.clock.tickInDay -= TICKS_PER_DAY;
-    world.clock.day += 1;
-    world.totalDaysElapsed += 1;
-    // Reset daily treat counter, tick stall rest & rider recovery, roll daily weather & evaluate boarding contracts
-    for (const h of world.horses) {
-      h.treatsToday = 0;
-      if ((h.restDaysRemaining ?? 0) > 0 && h.condition === 'healthy') {
-        h.restDaysRemaining = Math.max(0, (h.restDaysRemaining ?? 0) - 1);
-        if (h.restDaysRemaining === 0) {
-          pushNews(
-            world,
-            `✅ ${h.name} completed stall rest and is cleared to return to work!`,
-            'good'
-          );
+  for (let sub = 0; sub < subSteps; sub++) {
+    stepMaintenance(world, stepFactor);
+    stepHorses(world, stepFactor);
+    stepStaff(world, stepFactor);
+    stepTestRiders(world, stepFactor);
+    stepGuests(world, stepFactor, opts?.maxGuestsCap);
+
+    world.clock.tickInDay += stepFactor;
+    if (world.clock.tickInDay >= TICKS_PER_DAY) {
+      world.clock.tickInDay -= TICKS_PER_DAY;
+      world.clock.day += 1;
+      world.totalDaysElapsed += 1;
+      // Reset daily treat counter, tick stall rest & rider recovery, roll daily weather & evaluate boarding contracts
+      for (const h of world.horses) {
+        h.treatsToday = 0;
+        if ((h.restDaysRemaining ?? 0) > 0 && h.condition === 'healthy') {
+          h.restDaysRemaining = Math.max(0, (h.restDaysRemaining ?? 0) - 1);
+          if (h.restDaysRemaining === 0) {
+            pushNews(
+              world,
+              `✅ ${h.name} completed stall rest and is cleared to return to work!`,
+              'good'
+            );
+          }
         }
       }
-    }
-    for (const s of world.staff) {
-      if ((s.restDaysRemaining ?? 0) > 0) {
-        s.restDaysRemaining = Math.max(0, (s.restDaysRemaining ?? 0) - 1);
-        if (s.restDaysRemaining === 0) {
-          pushNews(world, `✅ ${s.name} has recovered from their tumble and is back on duty!`, 'good');
+      for (const s of world.staff) {
+        if ((s.restDaysRemaining ?? 0) > 0) {
+          s.restDaysRemaining = Math.max(0, (s.restDaysRemaining ?? 0) - 1);
+          if (s.restDaysRemaining === 0) {
+            pushNews(world, `✅ ${s.name} has recovered from their tumble and is back on duty!`, 'good');
+          }
         }
       }
-    }
-    rollDailyWeather(world);
-    stepBoardingContractsDaily(world);
-    stepBreedingAndAgingDaily(world);
-    evaluateScenarioProgress(world);
+      rollDailyWeather(world);
+      stepBoardingContractsDaily(world);
+      stepBreedingAndAgingDaily(world);
+      evaluateScenarioProgress(world);
 
-    // Weekly horse market & boarding inquiry rotation
-    if (world.totalDaysElapsed - world.lastMarketRefreshDay >= 7) {
-      refreshHorseMarket(world);
-      refreshBoardingInquiries(world);
-      pushNews(world, 'Weekly Horse Market & Boarding Inquiries refreshed.', 'info');
-    }
-
-    const maxDays = DAYS_IN_MONTH[(world.clock.month - 1) % 12];
-    if (world.clock.day > maxDays) {
-      world.clock.day = 1;
-      world.clock.month += 1;
-      if (world.clock.month > 12) {
-        world.clock.month = 1;
-        world.clock.year += 1;
+      // Weekly horse market & boarding inquiry rotation
+      if (world.totalDaysElapsed - world.lastMarketRefreshDay >= 7) {
+        refreshHorseMarket(world);
+        refreshBoardingInquiries(world);
+        pushNews(world, 'Weekly Horse Market & Boarding Inquiries refreshed.', 'info');
       }
-      processMonthlyPayroll(world);
-      processMonthEndFinances(world);
-    }
 
-    recomputeEstateRating(world);
+      const maxDays = DAYS_IN_MONTH[(world.clock.month - 1) % 12];
+      if (world.clock.day > maxDays) {
+        world.clock.day = 1;
+        world.clock.month += 1;
+        if (world.clock.month > 12) {
+          world.clock.month = 1;
+          world.clock.year += 1;
+        }
+        processMonthlyPayroll(world);
+        processMonthEndFinances(world);
+      }
+
+      recomputeEstateRating(world);
+    }
   }
 }

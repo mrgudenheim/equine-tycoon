@@ -31,20 +31,20 @@ const TALL_GRASS_TUFTS: readonly [number, number][] = [
 
 const BIOME_TALL_GRASS_PALETTE: Record<
   BiomeId,
-  { medium: string; tall: string; seedHead: string }
+  { medium: string; tall: string; oliveTip: string }
 > = {
-  meadow: { medium: '#437d27', tall: '#2c5c19', seedHead: '#dcc568' },
-  bluegrass: { medium: '#357332', tall: '#215222', seedHead: '#d8cb74' },
-  alpine: { medium: '#3f7340', tall: '#27522a', seedHead: '#d6cb84' },
-  coastal: { medium: '#497d3b', tall: '#2f5e27', seedHead: '#e2d286' },
-  autumn: { medium: '#69782a', tall: '#525b1d', seedHead: '#d9913b' },
-  desert: { medium: '#8a8244', tall: '#6e632b', seedHead: '#e6ca75' },
+  meadow: { medium: '#437d27', tall: '#2c5c19', oliveTip: '#89964f' },
+  bluegrass: { medium: '#357332', tall: '#1e4f21', oliveTip: '#7d9458' },
+  alpine: { medium: '#3f7340', tall: '#254f28', oliveTip: '#849464' },
+  coastal: { medium: '#457a3c', tall: '#2a5926', oliveTip: '#929e62' },
+  autumn: { medium: '#647328', tall: '#4a5219', oliveTip: '#a38948' },
+  desert: { medium: '#8a8244', tall: '#695e28', oliveTip: '#bfb06e' },
 };
 
 /**
  * Draw all visible medium-tall (58..80) and very-tall (>80) grass tufts across the entire viewport
- * in at most 3 batched Canvas 2D stroke calls (medium blades, tall 3-blade fans, and biome-matched
- * golden/russet seed-head tips) with zoom-based LOD and shared wind-sway phases.
+ * in at most 3 batched Canvas 2D stroke calls: sparse short medium V-tufts, denser arching deep-green
+ * overgrown blades, and slender flat-cap wispy olive-tan leaning tips (with zoom-based LOD).
  */
 export function drawBatchedTallGrass(
   ctx: CanvasRenderingContext2D,
@@ -64,7 +64,7 @@ export function drawBatchedTallGrass(
 
   const medTufts = zoom >= 0.85 ? 3 : 2;
   const tallTufts = zoom >= 0.85 ? 5 : zoom >= 0.58 ? 4 : 3;
-  const threeBladeTall = zoom >= 0.58;
+  const detailedArch = zoom >= 0.58;
 
   let hasMedium = false;
   let hasTall = false;
@@ -89,15 +89,15 @@ export function drawBatchedTallGrass(
         const bx = cx + tuft[0];
         const by = cy + tuft[1];
         ctx.moveTo(bx, by);
-        ctx.lineTo(bx - 1.3 + sway, by - 4.5);
+        ctx.lineTo(bx - 1.3 + sway, by - 4.4);
         ctx.moveTo(bx, by);
-        ctx.lineTo(bx + 1.3 + sway, by - 4.0);
+        ctx.lineTo(bx + 1.3 + sway, by - 3.9);
       }
     }
     ctx.stroke();
   }
 
-  // Pass B & C: Very tall / overgrown wild grass (taller, denser 3-blade fans + golden/biome seed heads)
+  // Pass B & C: Very tall / overgrown wild grass (arching deep-green blades + slender olive-tan tips)
   if (hasTall) {
     ctx.strokeStyle = palette.tall;
     ctx.lineWidth = 1.55;
@@ -106,47 +106,50 @@ export function drawBatchedTallGrass(
       if (tiers[t] !== 2) continue;
       const cx = xs[t];
       const cy = ys[t];
-      const sway = (phases[t] === 0 ? sway0 : sway1) * 1.4;
+      const sway = (phases[t] === 0 ? sway0 : sway1) * 1.45;
       for (let i = 0; i < tallTufts; i++) {
         const tuft = TALL_GRASS_TUFTS[i];
         const bx = cx + tuft[0];
         const by = cy + tuft[1];
-        ctx.moveTo(bx, by);
-        ctx.lineTo(bx - 2.5 + sway, by - 8.2);
-        if (threeBladeTall) {
+        if (detailedArch) {
           ctx.moveTo(bx, by);
-          ctx.lineTo(bx + sway * 1.15, by - 9.4);
+          ctx.quadraticCurveTo(bx - 1.4 + sway * 0.4, by - 5.0, bx - 3.2 + sway, by - 8.6);
+          ctx.moveTo(bx, by);
+          ctx.lineTo(bx + sway * 0.8, by - 7.2);
+          ctx.moveTo(bx, by);
+          ctx.quadraticCurveTo(bx + 1.4 + sway * 0.4, by - 4.8, bx + 3.1 + sway, by - 8.0);
+        } else {
+          ctx.moveTo(bx, by);
+          ctx.lineTo(bx - 3.0 + sway, by - 8.4);
+          ctx.moveTo(bx, by);
+          ctx.lineTo(bx + 3.0 + sway, by - 7.8);
         }
-        ctx.moveTo(bx, by);
-        ctx.lineTo(bx + 2.5 + sway, by - 7.6);
       }
     }
     ctx.stroke();
 
-    // Seed-head tips on the tallest stalks (1 batched stroke across entire viewport)
-    ctx.save();
-    ctx.strokeStyle = palette.seedHead;
-    ctx.lineWidth = 2.0;
-    ctx.lineCap = 'round';
+    // Slender flat-cap wispy olive-tan blade tips bending gently with the breeze
+    ctx.strokeStyle = palette.oliveTip;
+    ctx.lineWidth = 1.1;
     ctx.beginPath();
-    const seedTufts = zoom >= 0.58 ? Math.min(4, tallTufts) : 2;
+    const tipTufts = detailedArch ? tallTufts : 2;
     for (let t = 0; t < count; t++) {
       if (tiers[t] !== 2) continue;
       const cx = xs[t];
       const cy = ys[t];
-      const sway = (phases[t] === 0 ? sway0 : sway1) * 1.4;
-      for (let i = 0; i < seedTufts; i++) {
+      const sway = (phases[t] === 0 ? sway0 : sway1) * 1.65;
+      for (let i = 0; i < tipTufts; i++) {
         const tuft = TALL_GRASS_TUFTS[i];
         const bx = cx + tuft[0];
         const by = cy + tuft[1];
-        const tipX = threeBladeTall ? bx + sway * 1.15 : bx - 2.5 + sway;
-        const tipY = threeBladeTall ? by - 9.4 : by - 8.2;
-        ctx.moveTo(tipX - 0.5, tipY + 1.2);
-        ctx.lineTo(tipX + 0.6, tipY - 1.1);
+        const mx = bx + sway * 0.8;
+        const my = by - 7.0;
+        const bend = i % 2 === 0 ? 2.6 : -2.2;
+        ctx.moveTo(mx, my);
+        ctx.lineTo(mx + bend + sway * 0.5, my - 3.4);
       }
     }
     ctx.stroke();
-    ctx.restore();
   }
 }
 

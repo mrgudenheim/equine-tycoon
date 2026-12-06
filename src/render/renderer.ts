@@ -1,4 +1,4 @@
-import { BIOME_DEFS, TOOL_DEFS } from '../sim/config';
+import { BIOME_DEFS, MAX_ELEVATION, TOOL_DEFS } from '../sim/config';
 import type {
   ActionResult,
   BuildTool,
@@ -35,6 +35,7 @@ import {
 } from './entitySprites';
 import { getNextTrackCursor } from '../sim/world/raceTrackBuilder';
 import {
+  ELEV_PX,
   fillTilePolygon,
   getEdgeVertices,
   getEdgeVisualHeight,
@@ -304,12 +305,13 @@ export function renderWorld(
   const viewMaxX = cam.x + halfViewW + 96;
   const viewMinY = cam.y - halfViewH - 120;
   const viewMaxY = cam.y + halfViewH + 110;
+  const maxElevPx = MAX_ELEVATION * ELEV_PX;
   const isRotatedTileVisible = (rx: number, ry: number): boolean => {
     const approxX = (rx - ry) * 32;
     if (approxX + 32 < viewMinX || approxX - 32 > viewMaxX) return false;
     const approxY = (rx + ry + 1) * 16;
-    // Account for max elevation upward shift (MAX_ELEVATION * ELEV_PX = 72px)
-    return approxY >= viewMinY && approxY - 72 <= viewMaxY;
+    // Account for max elevation upward shift (MAX_ELEVATION * ELEV_PX)
+    return approxY >= viewMinY && approxY - maxElevPx <= viewMaxY;
   };
 
   // PASS 1: Ground tiles + island skirts (back-to-front by rotated depth, frustum-culled, zero per-tile allocations)

@@ -23,7 +23,7 @@ import type {
 } from './types';
 
 export const MAP_SIZE = 36;
-export const MAX_ELEVATION = 6;
+export const MAX_ELEVATION = 12;
 export const STARTING_CASH = 25000;
 export const TICKS_PER_DAY = 120; // 12 seconds per day at 10 Hz (1x)
 export const MAINTENANCE_SHED_CAPACITY = 2; // Groundskeepers equipped with tractors per shed

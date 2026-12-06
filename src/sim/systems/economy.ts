@@ -21,7 +21,7 @@ import type {
   WorldState,
 } from '../types';
 import { pushNews, recomputeEstateRating } from '../world/buildActions';
-import { getSeasonInfo } from './nutrition';
+import { estimateEstateDailyFeedCost, getSeasonInfo } from './nutrition';
 
 const BOARDER_NAMES = [
   'Evelyn Carter', 'Marcus Vance', 'Claire Bennett', 'Julian Mercer',
@@ -70,6 +70,38 @@ export function recordExpense(
 ): void {
   if (!world.currentLedger || amount <= 0) return;
   world.currentLedger.expenses[key] = (world.currentLedger.expenses[key] ?? 0) + Math.round(amount);
+}
+
+export interface ProjectedMonthlyBudget {
+  boardingIncome: number;
+  staffWages: number;
+  loanInterest: number;
+  estimatedFeed: number;
+  totalRecurringIncome: number;
+  totalRecurringExpenses: number;
+  projectedNet: number;
+}
+
+/**
+ * Compute recurring & estimated monthly income vs. expenses so the Finances UI
+ * always gives clear monthly visibility before month-end payroll/fees settle.
+ */
+export function getProjectedMonthlyBudget(world: WorldState): ProjectedMonthlyBudget {
+  const boardingIncome = (world.boardingContracts ?? []).reduce((s, c) => s + c.monthlyFee, 0);
+  const staffWages = (world.staff ?? []).reduce((s, m) => s + m.monthlyWage, 0);
+  const loanInterest = Math.round((world.loanBalance ?? 0) * MONTHLY_LOAN_INTEREST_RATE);
+  const estimatedFeed = Math.round(estimateEstateDailyFeedCost(world) * 10);
+  const totalRecurringIncome = boardingIncome;
+  const totalRecurringExpenses = staffWages + loanInterest + estimatedFeed;
+  return {
+    boardingIncome,
+    staffWages,
+    loanInterest,
+    estimatedFeed,
+    totalRecurringIncome,
+    totalRecurringExpenses,
+    projectedNet: totalRecurringIncome - totalRecurringExpenses,
+  };
 }
 
 export function getLedgerTotals(ledger: FinancialLedger): {

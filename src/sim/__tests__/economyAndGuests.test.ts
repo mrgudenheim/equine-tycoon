@@ -6,6 +6,7 @@ import {
   acceptBoardingInquiry,
   borrowLoan,
   getLedgerTotals,
+  getProjectedMonthlyBudget,
   processMonthEndFinances,
   refreshBoardingInquiries,
   repayLoan,
@@ -177,5 +178,24 @@ describe('Phase 4: Boarding Contracts, Bank Loans, Trainers & Guest AI', () => {
     expect(grump).not.toBeNull();
     expect(grump!.thoughts.some((t) => t.text.includes('too pricey'))).toBe(true);
     expect(aggregateGuestThoughts(world).length).toBeGreaterThan(0);
+  });
+
+  it('computes projected recurring monthly income and expenses accurately', () => {
+    const world = createInitialWorld(28);
+    setupFullFacilityEstate(world);
+    refreshBoardingInquiries(world);
+    expect(acceptBoardingInquiry(world, world.boardingInquiries[0].id).ok).toBe(true);
+    expect(hireStaff(world, 'caretaker', 2).ok).toBe(true);
+    expect(borrowLoan(world).ok).toBe(true);
+
+    const budget = getProjectedMonthlyBudget(world);
+    expect(budget.boardingIncome).toBe(world.boardingContracts[0].monthlyFee);
+    expect(budget.staffWages).toBe(world.staff[0].monthlyWage);
+    expect(budget.loanInterest).toBe(200);
+    expect(budget.estimatedFeed).toBeGreaterThan(0);
+    expect(budget.totalRecurringExpenses).toBe(
+      budget.staffWages + budget.loanInterest + budget.estimatedFeed
+    );
+    expect(budget.projectedNet).toBe(budget.boardingIncome - budget.totalRecurringExpenses);
   });
 });

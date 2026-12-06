@@ -329,9 +329,28 @@ export function HorseMarketModal({
                     <div className="entity-card-head">
                       <HorsePortrait horse={h} />
                       <div style={{ flex: 1 }}>
-                        <div className="entity-card-title">{h.name}</div>
+                        <div className="entity-card-title">
+                          {h.name}
+                          {h.isBoarded && (
+                            <span
+                              style={{
+                                marginLeft: 6,
+                                fontSize: 10,
+                                fontWeight: 700,
+                                padding: '1px 5px',
+                                borderRadius: 3,
+                                background: '#e7dcc2',
+                                border: '1px solid #9e8a62',
+                                color: '#5c4623',
+                              }}
+                            >
+                              🤝 Boarded
+                            </span>
+                          )}
+                        </div>
                         <div className="entity-card-sub">
                           {breed.label} · {h.appearance.label}
+                          {h.isBoarded && h.ownerName ? ` · Owner: ${h.ownerName}` : ''}
                         </div>
                         <div className="entity-card-sub">
                           Status:{' '}
@@ -345,7 +364,17 @@ export function HorseMarketModal({
                           · Happy {Math.round(h.needs.happiness)}%
                         </div>
                       </div>
-                      <div className="price-badge">${h.marketValue.toLocaleString()}</div>
+                      {h.isBoarded ? (
+                        <div
+                          className="price-badge"
+                          style={{ background: '#4b6575' }}
+                          title="Owned by a paying boarding client"
+                        >
+                          Boarded
+                        </div>
+                      ) : (
+                        <div className="price-badge">${h.marketValue.toLocaleString()}</div>
+                      )}
                     </div>
 
                     <div className="mini-stats">
@@ -367,12 +396,26 @@ export function HorseMarketModal({
                       >
                         🔍 Inspect &amp; Assign
                       </button>
-                      <button
-                        className="rct-btn danger"
-                        onClick={() => onSellHorse(h.id)}
-                      >
-                        Sell (${h.marketValue.toLocaleString()})
-                      </button>
+                      {h.isBoarded ? (
+                        <span
+                          style={{
+                            fontSize: 11,
+                            color: '#5a4e3f',
+                            alignSelf: 'center',
+                            fontStyle: 'italic',
+                          }}
+                          title="Manage or cancel boarding contracts in Board → Boarding"
+                        >
+                          Client-owned (manage in Board)
+                        </span>
+                      ) : (
+                        <button
+                          className="rct-btn danger"
+                          onClick={() => onSellHorse(h.id)}
+                        >
+                          Sell (${h.marketValue.toLocaleString()})
+                        </button>
+                      )}
                     </div>
                   </div>
                 );

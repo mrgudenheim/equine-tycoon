@@ -5,7 +5,7 @@ import {
   MAX_LOAN_BALANCE,
 } from '../sim/config';
 import { aggregateGuestThoughts } from '../sim/entities/guestSim';
-import { getLedgerTotals } from '../sim/systems/economy';
+import { getLedgerTotals, getProjectedMonthlyBudget } from '../sim/systems/economy';
 import type { EstatePricing, WorldState } from '../sim/types';
 import { HorsePortrait } from './HorsePortrait';
 
@@ -35,8 +35,15 @@ export function FinanceModal({
   onClose,
 }: FinanceModalProps) {
   const [tab, setTab] = useState<'ledger' | 'pricing' | 'boarding'>(initialTab);
-  const cur = world.currentLedger;
-  const totals = getLedgerTotals(cur);
+  const [selectedMonthIdx, setSelectedMonthIdx] = useState<number>(-1); // -1 = current month, 0..N = ledgerHistory index
+  const history = world.ledgerHistory ?? [];
+  const activeLedger =
+    selectedMonthIdx >= 0 && selectedMonthIdx < history.length
+      ? history[selectedMonthIdx]
+      : world.currentLedger;
+  const totals = getLedgerTotals(activeLedger);
+  const curTotals = getLedgerTotals(world.currentLedger);
+  const projected = getProjectedMonthlyBudget(world);
   const thoughts = aggregateGuestThoughts(world);
 
   return (
@@ -81,26 +88,127 @@ export function FinanceModal({
         <div className="modal-body">
           {tab === 'ledger' && (
             <div>
+              {/* Projected Recurring Monthly Budget */}
+              <div className="entity-card" style={{ marginBottom: 10 }}>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    flexWrap: 'wrap',
+                    gap: 8,
+                    marginBottom: 6,
+                  }}
+                >
+                  <div className="entity-card-title">
+                    📅 Recurring Monthly Budget (Projected)
+                  </div>
+                  <div style={{ fontSize: 12, fontWeight: 700 }}>
+                    Fixed Monthly Net:{' '}
+                    <span
+                      style={{ color: projected.projectedNet >= 0 ? '#246b34' : '#a6382d' }}
+                    >
+                      {projected.projectedNet >= 0 ? '+' : '-'}$
+                      {Math.abs(projected.projectedNet).toLocaleString()}/mo
+                    </span>
+                  </div>
+                </div>
+                <div className="ledger-columns">
+                  <div className="kv-grid" style={{ marginBottom: 0 }}>
+                    <span className="kv-label">
+                      Boarding Contracts ({world.boardingContracts?.length ?? 0})
+                    </span>
+                    <span className="kv-value" style={{ color: '#246b34' }}>
+                      +${projected.boardingIncome.toLocaleString()}/mo
+                    </span>
+                    <span className="kv-label">Variable Guest &amp; Event Income</span>
+                    <span className="kv-value" style={{ color: '#5a4e3f', fontWeight: 500 }}>
+                      +${(
+                        world.currentLedger.income.gateTickets +
+                        world.currentLedger.income.trailTickets +
+                        world.currentLedger.income.lessonFees +
+                        world.currentLedger.income.treatStandSales +
+                        (world.currentLedger.income.eventRevenue ?? 0)
+                      ).toLocaleString()}{' '}
+                      this mo
+                    </span>
+                  </div>
+                  <div className="kv-grid" style={{ marginBottom: 0 }}>
+                    <span className="kv-label">
+                      Staff Payroll ({world.staff.length} staff)
+                    </span>
+                    <span className="kv-value" style={{ color: '#a6382d' }}>
+                      -${projected.staffWages.toLocaleString()}/mo
+                    </span>
+                    <span className="kv-label">
+                      Est. Feed &amp; Supplements ({world.horses.length} horses)
+                    </span>
+                    <span className="kv-value" style={{ color: '#a6382d' }}>
+                      ~-${projected.estimatedFeed.toLocaleString()}/mo
+                    </span>
+                    <span className="kv-label">Bank Loan Interest (4%)</span>
+                    <span className="kv-value" style={{ color: '#a6382d' }}>
+                      -${projected.loanInterest.toLocaleString()}/mo
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Month Selector for Itemized Ledger */}
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 8,
+                  marginBottom: 8,
+                }}
+              >
+                <div style={{ fontWeight: 700, fontSize: 13 }}>
+                  Itemized Monthly Statement — {activeLedger.monthLabel}
+                  {selectedMonthIdx === -1 ? ' (In Progress)' : ' (Closed)'}
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12 }}>
+                  <label htmlFor="ledger-month-select">View Month:</label>
+                  <select
+                    id="ledger-month-select"
+                    value={selectedMonthIdx}
+                    onChange={(e) => setSelectedMonthIdx(Number(e.target.value))}
+                    style={{ padding: '3px 6px', fontSize: 12 }}
+                  >
+                    <option value={-1}>
+                      {world.currentLedger.monthLabel} (Current)
+                    </option>
+                    {history.map((h, idx) => (
+                      <option key={`${h.monthLabel}_${idx}`} value={idx}>
+                        {h.monthLabel}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+
               <div className="ledger-columns">
                 <div className="entity-card">
                   <div className="entity-card-title" style={{ color: '#246b34', marginBottom: 6 }}>
-                    📈 Income — {cur.monthLabel}
+                    📈 Income — {activeLedger.monthLabel}
                   </div>
                   <div className="kv-grid" style={{ marginBottom: 0 }}>
                     <span className="kv-label">Gate Admission</span>
-                    <span className="kv-value">${cur.income.gateTickets.toLocaleString()}</span>
+                    <span className="kv-value">${activeLedger.income.gateTickets.toLocaleString()}</span>
                     <span className="kv-label">Trail Ride Tickets</span>
-                    <span className="kv-value">${cur.income.trailTickets.toLocaleString()}</span>
+                    <span className="kv-value">${activeLedger.income.trailTickets.toLocaleString()}</span>
                     <span className="kv-label">Riding Lessons</span>
-                    <span className="kv-value">${cur.income.lessonFees.toLocaleString()}</span>
+                    <span className="kv-value">${activeLedger.income.lessonFees.toLocaleString()}</span>
                     <span className="kv-label">Horse Boarding</span>
-                    <span className="kv-value">${cur.income.boardingIncome.toLocaleString()}</span>
+                    <span className="kv-value">${activeLedger.income.boardingIncome.toLocaleString()}</span>
                     <span className="kv-label">Treat Stand Sales</span>
-                    <span className="kv-value">${cur.income.treatStandSales.toLocaleString()}</span>
+                    <span className="kv-value">${activeLedger.income.treatStandSales.toLocaleString()}</span>
                     <span className="kv-label">Horse Sales</span>
-                    <span className="kv-value">${cur.income.horseSales.toLocaleString()}</span>
+                    <span className="kv-value">${activeLedger.income.horseSales.toLocaleString()}</span>
                     <span className="kv-label">Competitions &amp; Purses</span>
-                    <span className="kv-value">${(cur.income.eventRevenue ?? 0).toLocaleString()}</span>
+                    <span className="kv-value">${(activeLedger.income.eventRevenue ?? 0).toLocaleString()}</span>
                     <span className="kv-label"><strong>Total Income</strong></span>
                     <span className="kv-value" style={{ color: '#246b34' }}>
                       +${totals.totalIncome.toLocaleString()}
@@ -110,28 +218,28 @@ export function FinanceModal({
 
                 <div className="entity-card">
                   <div className="entity-card-title" style={{ color: '#a6382d', marginBottom: 6 }}>
-                    📉 Expenses — {cur.monthLabel}
+                    📉 Expenses — {activeLedger.monthLabel}
                   </div>
                   <div className="kv-grid" style={{ marginBottom: 0 }}>
                     <span className="kv-label">Staff Wages</span>
-                    <span className="kv-value">${cur.expenses.staffWages.toLocaleString()}</span>
+                    <span className="kv-value">${activeLedger.expenses.staffWages.toLocaleString()}</span>
                     <span className="kv-label">Feed &amp; Treats</span>
-                    <span className="kv-value">${cur.expenses.feedAndTreats.toLocaleString()}</span>
+                    <span className="kv-value">${activeLedger.expenses.feedAndTreats.toLocaleString()}</span>
                     <span className="kv-label">Vet &amp; Farrier</span>
-                    <span className="kv-value">${cur.expenses.vetAndFarrier.toLocaleString()}</span>
+                    <span className="kv-value">${activeLedger.expenses.vetAndFarrier.toLocaleString()}</span>
                     <span className="kv-label">Build &amp; Repairs</span>
                     <span className="kv-value">
-                      ${cur.expenses.constructionAndRepairs.toLocaleString()}
+                      ${activeLedger.expenses.constructionAndRepairs.toLocaleString()}
                     </span>
                     <span className="kv-label">Horse Purchases</span>
                     <span className="kv-value">
-                      ${cur.expenses.horsePurchases.toLocaleString()}
+                      ${activeLedger.expenses.horsePurchases.toLocaleString()}
                     </span>
                     <span className="kv-label">Loan Interest</span>
-                    <span className="kv-value">${cur.expenses.loanInterest.toLocaleString()}</span>
+                    <span className="kv-value">${activeLedger.expenses.loanInterest.toLocaleString()}</span>
                     <span className="kv-label">Breeding &amp; Events</span>
                     <span className="kv-value">
-                      ${(cur.expenses.breedingAndEvents ?? 0).toLocaleString()}
+                      ${(activeLedger.expenses.breedingAndEvents ?? 0).toLocaleString()}
                     </span>
                     <span className="kv-label"><strong>Total Expenses</strong></span>
                     <span className="kv-value" style={{ color: '#a6382d' }}>
@@ -141,6 +249,46 @@ export function FinanceModal({
                 </div>
               </div>
 
+              {/* Monthly History Summary */}
+              {history.length > 0 && (
+                <div className="entity-card" style={{ marginTop: 10 }}>
+                  <div className="entity-card-title" style={{ marginBottom: 6 }}>
+                    🗂️ Past Monthly Statements (Click a month to inspect)
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                    {history.map((m, idx) => {
+                      const mt = getLedgerTotals(m);
+                      const isSel = selectedMonthIdx === idx;
+                      return (
+                        <button
+                          key={`${m.monthLabel}_${idx}`}
+                          className="facility-list-item"
+                          style={{
+                            marginBottom: 0,
+                            borderColor: isSel ? '#2d5c3b' : undefined,
+                            background: isSel ? '#e4f0e4' : undefined,
+                          }}
+                          onClick={() => setSelectedMonthIdx(idx)}
+                        >
+                          <strong>{m.monthLabel}</strong>
+                          <span style={{ display: 'flex', gap: 12, fontSize: 12 }}>
+                            <span style={{ color: '#246b34' }}>
+                              In: +${mt.totalIncome.toLocaleString()}
+                            </span>
+                            <span style={{ color: '#a6382d' }}>
+                              Out: -${mt.totalExpenses.toLocaleString()}
+                            </span>
+                            <strong style={{ color: mt.net >= 0 ? '#246b34' : '#a6382d' }}>
+                              Net: {mt.net >= 0 ? '+' : '-'}${Math.abs(mt.net).toLocaleString()}
+                            </strong>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
               <div className="entity-card" style={{ marginTop: 10 }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
                   <div>
@@ -149,11 +297,11 @@ export function FinanceModal({
                       {MAX_LOAN_BALANCE.toLocaleString()}
                     </div>
                     <div className="entity-card-sub">
-                      Net This Month:{' '}
-                      <strong style={{ color: totals.net >= 0 ? '#246b34' : '#a6382d' }}>
-                        {totals.net >= 0 ? '+' : '-'}${Math.abs(totals.net).toLocaleString()}
+                      Net This Month ({world.currentLedger.monthLabel}):{' '}
+                      <strong style={{ color: curTotals.net >= 0 ? '#246b34' : '#a6382d' }}>
+                        {curTotals.net >= 0 ? '+' : '-'}${Math.abs(curTotals.net).toLocaleString()}
                       </strong>{' '}
-                      · Monthly Interest: 4% (${Math.round(world.loanBalance * 0.04).toLocaleString()}/mo)
+                      · Monthly Interest: 4% (${projected.loanInterest.toLocaleString()}/mo)
                     </div>
                   </div>
                   <div style={{ display: 'flex', gap: 6 }}>

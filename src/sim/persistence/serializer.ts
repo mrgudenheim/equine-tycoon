@@ -52,6 +52,9 @@ export function deserializeWorld(json: string): WorldState {
       if (inq.tier === 'basic' && typeof inq.notes === 'string' && inq.notes.includes('bedded stall')) {
         inq.notes = BOARDING_TIER_DEFS.basic.summary;
       }
+      if (typeof inq.minHappiness !== 'number') {
+        inq.minHappiness = BOARDING_TIER_DEFS[inq.tier]?.minHappiness ?? 55;
+      }
     }
   }
   if (!parsed.weather) parsed.weather = 'sunny';

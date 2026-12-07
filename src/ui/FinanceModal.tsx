@@ -474,6 +474,11 @@ export function FinanceModal({
                             <div className="entity-card-sub">
                               Happiness: <strong>{Math.round(horse?.needs.happiness ?? 0)}%</strong>{' '}
                               (min {c.minHappiness}%) · Active {c.monthsActive} mo
+                              {c.unhappyDays > 0 && (
+                                <span style={{ color: '#c43e2f', fontWeight: 700 }}>
+                                  {' '}· ⚠️ Unhappy {c.unhappyDays}/4d
+                                </span>
+                              )}
                             </div>
                           </div>
                           <div className="price-badge">${c.monthlyFee}/mo</div>
@@ -512,6 +517,13 @@ export function FinanceModal({
               <div className="listing-grid">
                 {(world.boardingInquiries ?? []).map((inq) => {
                   const def = BOARDING_TIER_DEFS[inq.tier];
+                  const minHappy = inq.minHappiness ?? def.minHappiness;
+                  const temperamentTag =
+                    minHappy <= def.minHappiness - 3
+                      ? ' · Easygoing'
+                      : minHappy >= def.minHappiness + 3
+                        ? ' · Particular'
+                        : '';
                   return (
                     <div key={inq.id} className="entity-card">
                       <div className="entity-card-head">
@@ -523,6 +535,10 @@ export function FinanceModal({
                           </div>
                           <div className="entity-card-sub">
                             <strong>{def.label}</strong> ({def.wantsStall ? 'Stall + Pasture' : 'Pasture Only'}) — {inq.notes}
+                          </div>
+                          <div className="entity-card-sub">
+                            Min Happiness: <strong>{minHappy}%</strong>
+                            {temperamentTag}
                           </div>
                         </div>
                         <div className="price-badge">${inq.monthlyFee}/mo</div>

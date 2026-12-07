@@ -232,6 +232,9 @@ export function refreshBoardingInquiries(
     horse.isBoarded = true;
     horse.ownerName = ownerName;
     const fee = Math.round((def.baseMonthlyFee * ratingMult * (0.94 + rng() * 0.14)) / 10) * 10;
+    // Small per-owner variation (-5% to +5%) around the tier's base happiness threshold
+    const minHappinessOffset = Math.round((rng() - 0.5) * 10);
+    const minHappiness = Math.max(45, Math.min(85, def.minHappiness + minHappinessOffset));
 
     inquiries.push({
       id: `inquiry_${world.nextId++}`,
@@ -239,6 +242,7 @@ export function refreshBoardingInquiries(
       horse,
       tier,
       monthlyFee: fee,
+      minHappiness,
       wantsAlfalfa: def.wantsAlfalfa,
       wantsTraining: def.wantsTraining,
       notes: def.summary,
@@ -306,7 +310,7 @@ export function acceptBoardingInquiry(
     horseName: horse.name,
     tier: inq.tier,
     monthlyFee: inq.monthlyFee,
-    minHappiness: tierDef.minHappiness,
+    minHappiness: inq.minHappiness ?? tierDef.minHappiness,
     monthsActive: 0,
     unhappyDays: 0,
     wantsAlfalfa: inq.wantsAlfalfa,

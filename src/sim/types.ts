@@ -713,6 +713,7 @@ export interface BoardingInquiry {
   horse: Horse;
   tier: BoardingTier;
   monthlyFee: number;
+  minHappiness: number;
   wantsAlfalfa: boolean;
   wantsTraining: boolean;
   notes: string;

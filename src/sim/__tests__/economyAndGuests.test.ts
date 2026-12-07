@@ -313,4 +313,50 @@ describe('Phase 4: Boarding Contracts, Bank Loans, Trainers & Guest AI', () => {
     expect(fullWorld.horses[0].assignedStall).toBeNull();
     expect(fullWorld.horses[0].assignedPastureId).not.toBeNull();
   });
+
+  it('gives each boarder a small variation in happiness threshold that governs when they leave', () => {
+    const world = createInitialWorld(28);
+    setupFullFacilityEstate(world);
+
+    // Sample several refreshes with deterministic RNG to confirm ±5% variation around tier base
+    let seed = 17;
+    const seededRng = () => {
+      seed = (seed * 1664525 + 1013904223) % 4294967296;
+      return seed / 4294967296;
+    };
+    const basicThresholds = new Set<number>();
+    for (let r = 0; r < 12; r++) {
+      refreshBoardingInquiries(world, seededRng);
+      for (const inq of world.boardingInquiries) {
+        const base = BOARDING_TIER_DEFS[inq.tier].minHappiness;
+        expect(inq.minHappiness).toBeGreaterThanOrEqual(base - 5);
+        expect(inq.minHappiness).toBeLessThanOrEqual(base + 5);
+        if (inq.tier === 'basic') basicThresholds.add(inq.minHappiness);
+      }
+    }
+    expect(basicThresholds.size).toBeGreaterThanOrEqual(3);
+
+    // Accept two Basic Field Board inquiries with distinct thresholds (50% vs 60%)
+    refreshBoardingInquiries(world, seededRng);
+    const basics = world.boardingInquiries.filter((i) => i.tier === 'basic');
+    expect(basics.length).toBeGreaterThanOrEqual(2);
+    basics[0].minHappiness = 50; // easygoing: leaves below 40%
+    basics[1].minHappiness = 60; // particular: leaves below 50%
+
+    expect(acceptBoardingInquiry(world, basics[0].id).ok).toBe(true);
+    expect(acceptBoardingInquiry(world, basics[1].id).ok).toBe(true);
+    expect(world.boardingContracts[0].minHappiness).toBe(50);
+    expect(world.boardingContracts[1].minHappiness).toBe(60);
+
+    // At 45% happiness, the particular owner (60% min) leaves after 4 days while the easygoing owner (50% min) stays!
+    for (const h of world.horses) {
+      h.needs.happiness = 45;
+      h.condition = 'healthy';
+    }
+    for (let d = 0; d < 4; d++) {
+      stepBoardingContractsDaily(world);
+    }
+    expect(world.boardingContracts.length).toBe(1);
+    expect(world.boardingContracts[0].minHappiness).toBe(50);
+  });
 });

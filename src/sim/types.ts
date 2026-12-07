@@ -317,7 +317,13 @@ export type HorseBreed =
   | 'quarter_horse'
   | 'arabian'
   | 'friesian'
-  | 'connemara';
+  | 'connemara'
+  | 'clydesdale'
+  | 'appaloosa'
+  | 'andalusian'
+  | 'icelandic'
+  | 'irish_sport'
+  | 'fjord';
 
 export type HorseSex = 'mare' | 'stallion' | 'gelding';
 export type HorseLifeStage = 'foal' | 'yearling' | 'adult' | 'senior';
@@ -346,6 +352,10 @@ export interface HorseGenetics {
   gray: ['G' | 'g', 'G' | 'g'];
   /** Tobiano pinto patches */
   tobiano: ['To' | 'to', 'To' | 'to'];
+  /** Appaloosa Leopard Complex: Lp/lp = spotted blanket, Lp/Lp = full leopard spots */
+  leopard?: ['Lp' | 'lp', 'Lp' | 'lp'];
+  /** Dun dilution: D = primitive golden-buff/grullo dun coat + dorsal stripe */
+  dun?: ['D' | 'd', 'D' | 'd'];
   blaze: boolean;
   socks: number; // 0-4
 }
@@ -357,6 +367,8 @@ export interface CoatAppearance {
   muzzleHex: string;
   hasPinto: boolean;
   hasDapples: boolean;
+  hasAppaloosa?: 'blanket' | 'leopard' | false;
+  hasDun?: boolean;
   hasBlaze: boolean;
   socks: number;
 }

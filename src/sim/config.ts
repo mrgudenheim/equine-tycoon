@@ -712,9 +712,14 @@ export interface BreedDefinition {
   basePotentials: HorseStatBlock;
   /** Preferential genetics weights */
   usuallyBlack?: boolean;
+  usuallyDun?: boolean;
+  preferGray?: boolean;
+  preferDraftMarkings?: boolean;
   allowsPinto?: boolean;
   allowsCream?: boolean;
   allowsGray?: boolean;
+  allowsAppaloosa?: boolean;
+  allowsDun?: boolean;
 }
 
 export const BREED_DEFS: Record<HorseBreed, BreedDefinition> = {
@@ -767,6 +772,64 @@ export const BREED_DEFS: Record<HorseBreed, BreedDefinition> = {
     basePrice: 1950,
     basePotentials: { speed: 62, stamina: 76, agility: 80, grace: 72, temperament: 92, conformation: 86 },
     allowsGray: true,
+    allowsCream: true,
+  },
+  clydesdale: {
+    id: 'clydesdale',
+    label: 'Clydesdale',
+    specialty: 'Heavy Draft, Trails & Prestige',
+    basePrice: 3400,
+    basePotentials: { speed: 58, stamina: 84, agility: 62, grace: 74, temperament: 90, conformation: 88 },
+    preferDraftMarkings: true,
+  },
+  appaloosa: {
+    id: 'appaloosa',
+    label: 'Appaloosa',
+    specialty: 'Western Trails, Agility & All-Around',
+    basePrice: 2750,
+    basePotentials: { speed: 78, stamina: 82, agility: 84, grace: 70, temperament: 80, conformation: 82 },
+    allowsAppaloosa: true,
+    allowsCream: true,
+    allowsDun: true,
+  },
+  andalusian: {
+    id: 'andalusian',
+    label: 'Andalusian',
+    specialty: 'Classical Dressage & Show Prestige',
+    basePrice: 3900,
+    basePotentials: { speed: 68, stamina: 78, agility: 82, grace: 94, temperament: 80, conformation: 88 },
+    allowsGray: true,
+    preferGray: true,
+    allowsCream: true,
+  },
+  icelandic: {
+    id: 'icelandic',
+    label: 'Icelandic Horse',
+    specialty: 'Cold-Climate Trails & Endurance',
+    basePrice: 2550,
+    basePotentials: { speed: 70, stamina: 88, agility: 78, grace: 72, temperament: 88, conformation: 86 },
+    allowsCream: true,
+    allowsGray: true,
+    allowsPinto: true,
+    allowsDun: true,
+  },
+  irish_sport: {
+    id: 'irish_sport',
+    label: 'Irish Sport Horse',
+    specialty: 'Eventing, Cross-Country & Jumping',
+    basePrice: 3500,
+    basePotentials: { speed: 80, stamina: 86, agility: 88, grace: 78, temperament: 76, conformation: 84 },
+    allowsGray: true,
+    allowsPinto: true,
+  },
+  fjord: {
+    id: 'fjord',
+    label: 'Norwegian Fjord',
+    specialty: 'Lessons, Trails & Family Driving',
+    basePrice: 2300,
+    basePotentials: { speed: 62, stamina: 84, agility: 74, grace: 74, temperament: 94, conformation: 88 },
+    usuallyDun: true,
+    allowsDun: true,
     allowsCream: true,
   },
 };

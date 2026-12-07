@@ -58,6 +58,10 @@ export function resolveCoatAppearance(g: HorseGenetics): CoatAppearance {
   const creamCount = (g.cream[0] === 'Cr' ? 1 : 0) + (g.cream[1] === 'Cr' ? 1 : 0);
   const isGray = g.gray[0] === 'G' || g.gray[1] === 'G';
   const hasPinto = g.tobiano[0] === 'To' || g.tobiano[1] === 'To';
+  const lpPair = g.leopard ?? ['lp', 'lp'];
+  const lpCount = (lpPair[0] === 'Lp' ? 1 : 0) + (lpPair[1] === 'Lp' ? 1 : 0);
+  const dunPair = g.dun ?? ['d', 'd'];
+  const hasDun = dunPair[0] === 'D' || dunPair[1] === 'D';
 
   let label = 'Bay';
   let bodyHex = '#8c4b27';
@@ -76,6 +80,23 @@ export function resolveCoatAppearance(g: HorseGenetics): CoatAppearance {
     bodyHex = '#efe3c6';
     maneHex = '#f7f1e1';
     muzzleHex = '#d9bfa3';
+  } else if (hasDun) {
+    if (!hasE) {
+      label = creamCount === 1 ? 'Dunalino' : 'Red Dun';
+      bodyHex = creamCount === 1 ? '#e2c588' : '#d19a64';
+      maneHex = creamCount === 1 ? '#f5edd6' : '#854524';
+      muzzleHex = '#8a5934';
+    } else if (hasA) {
+      label = creamCount === 1 ? 'White Dun' : 'Brown Dun';
+      bodyHex = creamCount === 1 ? '#dfd0a8' : '#cfa974';
+      maneHex = '#2b2420';
+      muzzleHex = '#4f3f30';
+    } else {
+      label = 'Grullo Dun';
+      bodyHex = '#969087';
+      maneHex = '#1f1d1c';
+      muzzleHex = '#383431';
+    }
   } else if (!hasE) {
     // Chestnut / Palomino
     if (creamCount === 1) {
@@ -110,7 +131,14 @@ export function resolveCoatAppearance(g: HorseGenetics): CoatAppearance {
     muzzleHex = '#1c1a1c';
   }
 
-  if (hasPinto) {
+  const hasAppaloosa: 'blanket' | 'leopard' | false =
+    lpCount >= 2 ? 'leopard' : lpCount === 1 ? 'blanket' : false;
+
+  if (hasAppaloosa === 'leopard') {
+    label = `${label} Leopard`;
+  } else if (hasAppaloosa === 'blanket') {
+    label = `${label} Blanket`;
+  } else if (hasPinto) {
     label = `${label} Pinto`;
   }
 
@@ -119,8 +147,10 @@ export function resolveCoatAppearance(g: HorseGenetics): CoatAppearance {
     bodyHex,
     maneHex,
     muzzleHex,
-    hasPinto,
+    hasPinto: hasAppaloosa ? false : hasPinto,
     hasDapples,
+    hasAppaloosa,
+    hasDun: hasDun && !isGray && creamCount < 2,
     hasBlaze: g.blaze,
     socks: g.socks,
   };
@@ -135,12 +165,18 @@ export function breedGenetics(
   rng: () => number = Math.random
 ): HorseGenetics {
   const pick = <T,>(pair: [T, T]): T => (rng() < 0.5 ? pair[0] : pair[1]);
+  const sireLp: ['Lp' | 'lp', 'Lp' | 'lp'] = sire.leopard ?? ['lp', 'lp'];
+  const damLp: ['Lp' | 'lp', 'Lp' | 'lp'] = dam.leopard ?? ['lp', 'lp'];
+  const sireDun: ['D' | 'd', 'D' | 'd'] = sire.dun ?? ['d', 'd'];
+  const damDun: ['D' | 'd', 'D' | 'd'] = dam.dun ?? ['d', 'd'];
   return {
     extension: [pick(sire.extension), pick(dam.extension)],
     agouti: [pick(sire.agouti), pick(dam.agouti)],
     cream: [pick(sire.cream), pick(dam.cream)],
     gray: [pick(sire.gray), pick(dam.gray)],
     tobiano: [pick(sire.tobiano), pick(dam.tobiano)],
+    leopard: [pick(sireLp), pick(damLp)],
+    dun: [pick(sireDun), pick(damDun)],
     blaze: (sire.blaze || dam.blaze) ? rng() < 0.65 : rng() < 0.18,
     socks: Math.max(0, Math.min(4, Math.round((sire.socks + dam.socks) / 2 + (rng() * 2 - 1)))),
   };
@@ -158,6 +194,8 @@ export function generateRandomGenetics(
       cream: ['cr', 'cr'],
       gray: ['g', 'g'],
       tobiano: ['to', 'to'],
+      leopard: ['lp', 'lp'],
+      dun: ['d', 'd'],
       blaze: rng() < 0.12,
       socks: 0,
     };
@@ -166,14 +204,35 @@ export function generateRandomGenetics(
     rng() < pA ? a : b,
     rng() < pA ? a : b,
   ];
+  if (def.usuallyDun) {
+    return {
+      extension: allele('E', 'e', 0.78),
+      agouti: allele('A', 'a', 0.82),
+      cream: allele('Cr', 'cr', 0.16),
+      gray: ['g', 'g'],
+      tobiano: ['to', 'to'],
+      leopard: ['lp', 'lp'],
+      dun: ['D', 'D'],
+      blaze: rng() < 0.18,
+      socks: rng() < 0.2 ? 2 : 0,
+    };
+  }
   return {
-    extension: allele('E', 'e', 0.65),
-    agouti: allele('A', 'a', 0.62),
+    extension: allele('E', 'e', def.preferDraftMarkings ? 0.72 : 0.65),
+    agouti: allele('A', 'a', def.preferDraftMarkings ? 0.78 : 0.62),
     cream: def.allowsCream ? allele('Cr', 'cr', 0.25) : ['cr', 'cr'],
-    gray: def.allowsGray ? allele('G', 'g', 0.18) : ['g', 'g'],
+    gray: def.allowsGray ? allele('G', 'g', def.preferGray ? 0.42 : 0.18) : ['g', 'g'],
     tobiano: def.allowsPinto ? allele('To', 'to', 0.22) : ['to', 'to'],
-    blaze: rng() < 0.42,
-    socks: rng() < 0.55 ? Math.floor(rng() * 4) + 1 : 0,
+    leopard: def.allowsAppaloosa ? allele('Lp', 'lp', 0.62) : ['lp', 'lp'],
+    dun: def.allowsDun ? allele('D', 'd', 0.28) : ['d', 'd'],
+    blaze: rng() < (def.preferDraftMarkings ? 0.9 : 0.42),
+    socks: def.preferDraftMarkings
+      ? rng() < 0.92
+        ? 4
+        : 2
+      : rng() < 0.55
+        ? Math.floor(rng() * 4) + 1
+        : 0,
   };
 }
 

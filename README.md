@@ -17,7 +17,7 @@
 - **Bulldoze (`X`) & 40-Step Undo (`Ctrl+Z`)**: Full-height wall/fence removal and snapshot undo.
 
 ### Horses, Coat Genetics & Breeding Barn
-- **6 Breeds & Mendelian Coat Genetics**: Thoroughbred, Dutch Warmblood, Quarter Horse, Arabian, Friesian, and Connemara Pony with coat loci (`E/e`, `A/a`, `Cr/cr`, `G/g`, `To/to`, blaze, socks) producing Bay, Chestnut, Palomino, Buckskin, Cremello, Jet Black, Dapple Gray, and Pinto coats.
+- **12 Breeds & Mendelian Coat Genetics**: Thoroughbred, Dutch Warmblood, Quarter Horse, Arabian, Friesian, Connemara Pony, **Clydesdale** (heavy draft), **Appaloosa**, **Andalusian**, **Icelandic Horse**, **Irish Sport Horse**, and **Norwegian Fjord**—with real coat loci (`E/e`, `A/a`, `Cr/cr`, `G/g`, `To/to`, `Lp/lp` Leopard/Blanket spots, `D/d` primitive Dun + dorsal stripe & Fjord upright two-tone mane, blaze, socks) producing Bay, Chestnut, Palomino, Buckskin, Cremello, Jet Black, Dapple Gray, Pinto, Spotted Blanket, Leopard Appaloosa, and Dun coats.
 - **Horse Market & Pre-Purchase Vet Exams**: Rotating 7-horse market with live miniature coat portraits and optional vet exams to reveal hidden health traits (`Robust`, `Average`, `Sensitive Hooves`, `Colic Prone`).
 - **Health, Injuries & Stall Rest**: Manage colic, sore hooves, and exertion-based `Minor Strain` injuries (reduced by well-maintained footing and Joint Glucosamine) with Vet/Farrier treatment and multi-day stall rest recovery.
 - **Breeding Barn & Pedigrees**: Pair eligible mares with stallions, preview inherited coat probabilities and projected stat ranges, earn an **Alfalfa gestation bonus** (+5 foal potential), watch miniature foals mature (`Foal → Yearling → Adult`), and inspect full sire/dam pedigrees.
@@ -75,7 +75,7 @@ npm run dev
 # Run TypeScript typechecking
 npm run typecheck
 
-# Run the Vitest unit & integration test suite (74 tests across 12 suites)
+# Run the Vitest unit & integration test suite (75 tests across 12 suites)
 npm run test
 
 # Build the static production bundle into dist/

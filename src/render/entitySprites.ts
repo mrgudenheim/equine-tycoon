@@ -27,6 +27,10 @@ interface BreedVisualProfile {
   maneFull: number;
   feathering: boolean;
   dishFace: boolean;
+  /** Optional overall visual scale modifier (e.g. 1.09 for Clydesdale drafts, 0.93 for compact ponies) */
+  scaleMult?: number;
+  /** Signature upright cream-and-black two-tone crescent mane (Norwegian Fjord) */
+  uprightTwoToneMane?: boolean;
 }
 
 const BREED_VISUAL_PROFILES: Record<HorseBreed, BreedVisualProfile> = {
@@ -89,6 +93,72 @@ const BREED_VISUAL_PROFILES: Record<HorseBreed, BreedVisualProfile> = {
     maneFull: 1.22,
     feathering: true,
     dishFace: false,
+    scaleMult: 0.95,
+  },
+  clydesdale: {
+    bodyLen: 1.11,
+    barrelDepth: 1.18,
+    legLen: 1.07,
+    neckArch: 1.14,
+    tailHigh: 0.26,
+    maneFull: 1.25,
+    feathering: true,
+    dishFace: false,
+    scaleMult: 1.09,
+  },
+  appaloosa: {
+    bodyLen: 0.99,
+    barrelDepth: 1.05,
+    legLen: 1.0,
+    neckArch: 0.98,
+    tailHigh: 0.24,
+    maneFull: 0.88,
+    feathering: false,
+    dishFace: false,
+  },
+  andalusian: {
+    bodyLen: 1.01,
+    barrelDepth: 1.06,
+    legLen: 1.01,
+    neckArch: 1.28,
+    tailHigh: 0.45,
+    maneFull: 1.52,
+    feathering: false,
+    dishFace: false,
+  },
+  icelandic: {
+    bodyLen: 0.91,
+    barrelDepth: 1.11,
+    legLen: 0.88,
+    neckArch: 1.02,
+    tailHigh: 0.3,
+    maneFull: 1.48,
+    feathering: true,
+    dishFace: false,
+    scaleMult: 0.93,
+  },
+  irish_sport: {
+    bodyLen: 1.05,
+    barrelDepth: 1.0,
+    legLen: 1.07,
+    neckArch: 1.04,
+    tailHigh: 0.25,
+    maneFull: 0.95,
+    feathering: false,
+    dishFace: false,
+    scaleMult: 1.02,
+  },
+  fjord: {
+    bodyLen: 0.92,
+    barrelDepth: 1.14,
+    legLen: 0.89,
+    neckArch: 1.08,
+    tailHigh: 0.24,
+    maneFull: 1.15,
+    feathering: true,
+    dishFace: false,
+    scaleMult: 0.93,
+    uprightTwoToneMane: true,
   },
 };
 
@@ -162,6 +232,8 @@ interface SculptedHorseParams {
   hasBlaze: boolean;
   hasPinto: boolean;
   hasDapples: boolean;
+  hasAppaloosa?: 'blanket' | 'leopard' | false;
+  hasDun?: boolean;
   socks: number;
   profile: BreedVisualProfile;
   isFoal: boolean;
@@ -502,6 +574,8 @@ function drawSculptedHorseAndRider(
     hasBlaze,
     hasPinto,
     hasDapples,
+    hasAppaloosa = false,
+    hasDun = false,
     socks,
     profile,
     isFoal,
@@ -797,8 +871,55 @@ function drawSculptedHorseAndRider(
     ctx.globalAlpha = 1;
   };
 
-  // Sculpted Style A Feathered Mane (layered notches along crest + flowing Friesian cascade!)
+  // Sculpted Style A Feathered Mane (layered notches along crest + Fjord upright crescent + Friesian cascade!)
   const drawMane = () => {
+    if (profile.uprightTwoToneMane) {
+      // Iconic Norwegian Fjord upright crescent two-tone mane (cream-ivory outer arch + dark center core!)
+      const archThick = grazing ? 2.5 : 3.2;
+      const segs = 7;
+      const outerPts: { x: number; y: number }[] = [];
+      const corePts: { x: number; y: number }[] = [];
+      const innerPts: { x: number; y: number }[] = [];
+      for (let i = 0; i <= segs; i++) {
+        const t = i / segs;
+        const s = sampleQuad(withersX, withersY, crestCtrlX, crestCtrlY, crestEndX, crestEndY, t);
+        const nx = s.ty;
+        const ny = -s.tx;
+        const arch = Math.sin(t * Math.PI) * 0.95 + 0.18;
+        outerPts.push({ x: s.x + nx * archThick * arch, y: s.y + ny * archThick * arch });
+        corePts.push({ x: s.x + nx * archThick * arch * 0.62, y: s.y + ny * archThick * arch * 0.62 });
+        innerPts.push({ x: s.x - nx * 0.35, y: s.y - ny * 0.35 });
+      }
+      // Cream-ivory upright outer crescent
+      ctx.beginPath();
+      ctx.moveTo(withersX, withersY);
+      for (let i = 1; i < outerPts.length; i++) {
+        ctx.lineTo(outerPts[i].x, outerPts[i].y);
+      }
+      for (let i = innerPts.length - 1; i >= 0; i--) {
+        ctx.lineTo(innerPts[i].x, innerPts[i].y);
+      }
+      ctx.closePath();
+      ctx.fillStyle = '#f3ebd4';
+      ctx.fill();
+      ctx.strokeStyle = HORSE_INK;
+      ctx.lineWidth = 0.72;
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+
+      // Signature black-brown center stripe running through the upright crescent!
+      ctx.strokeStyle = '#241e1a';
+      ctx.lineWidth = 1.35;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(corePts[0].x, corePts[0].y);
+      for (let i = 1; i < corePts.length; i++) {
+        ctx.lineTo(corePts[i].x, corePts[i].y);
+      }
+      ctx.stroke();
+      return;
+    }
+
     const maneThick = (grazing ? 1.6 : 1.95) * profile.maneFull;
     const segs = 6;
     const outerPts: { x: number; y: number }[] = [];
@@ -1416,6 +1537,78 @@ function drawSculptedHorseAndRider(
       ctx.fill();
     }
   }
+
+  // Appaloosa Spotted Blanket (Lp/lp) & Full Leopard Appaloosa (Lp/Lp) coat patterns!
+  if (hasAppaloosa === 'blanket' || hasAppaloosa === 'leopard') {
+    const spotCol = avgLum < 60 ? '#2b2726' : shCoat;
+    if (hasAppaloosa === 'leopard') {
+      // Full crisp ivory coat base over body & neck with subtle belly shading
+      ctx.fillStyle = '#f6f2e8';
+      ctx.fillRect(hx - 14 * L, hy - 18 * B, 36 * L, 32 * B);
+      ctx.fillStyle = 'rgba(130, 124, 114, 0.22)';
+      ctx.beginPath();
+      ctx.moveTo(hx - 6 * L, hy + 1.2 * B);
+      ctx.quadraticCurveTo((hx + fx) * 0.5, midBellyY - 1.5 * B, fx + 6 * L, fy + 1.4 * B);
+      ctx.lineTo(fx + 6 * L, fy + 7 * B);
+      ctx.lineTo(hx - 6 * L, hy + 7 * B);
+      ctx.closePath();
+      ctx.fill();
+
+      // Bold scattered leopard spots across croup, barrel, shoulder & neck
+      ctx.fillStyle = spotCol;
+      for (const [t, dy, rx, ry] of [
+        [0.06, -1.6, 1.4, 1.1],
+        [0.14, 0.5, 1.6, 1.2],
+        [0.22, -1.9, 1.2, 1.0],
+        [0.27, 1.3, 1.4, 1.0],
+        [0.36, -0.4, 1.6, 1.2],
+        [0.46, -1.7, 1.2, 1.0],
+        [0.52, 1.0, 1.5, 1.1],
+        [0.62, -0.6, 1.4, 1.05],
+        [0.72, 0.8, 1.3, 0.95],
+        [0.82, -1.2, 1.2, 0.95],
+        [0.92, -0.2, 1.1, 0.85],
+      ] as const) {
+        const sxSpot = hx + (fx - hx) * t;
+        const sySpot = hy + (fy - hy) * t + dy * B;
+        ctx.beginPath();
+        ctx.ellipse(sxSpot, sySpot, rx * L, ry * B, 0.2, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    } else {
+      // Spotted Blanket draped cleanly across the hindquarters/croup
+      ctx.fillStyle = '#f6f2e8';
+      ctx.beginPath();
+      ctx.ellipse(hx + 0.9 * L, hy - 1.2 * B, 5.2 * L, 4.4 * B, -0.15, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.fillStyle = spotCol;
+      for (const [dxOff, dyOff, r] of [
+        [-2.2, -1.8, 1.05],
+        [-0.4, -2.5, 0.95],
+        [1.5, -1.4, 1.15],
+        [-1.3, 0.2, 1.1],
+        [0.8, 0.6, 1.0],
+        [2.8, -0.2, 0.9],
+        [-2.6, 1.2, 0.85],
+      ] as const) {
+        ctx.beginPath();
+        ctx.ellipse(hx + dxOff * L, hy + dyOff * B, r * L, r * 0.82 * B, 0.15, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+
+  // Primitive Dun dorsal stripe along topline (Norwegian Fjord, Dun Icelandic & Dun Appaloosa!)
+  if (hasDun && hasAppaloosa !== 'leopard') {
+    ctx.strokeStyle = 'rgba(42, 30, 22, 0.68)';
+    ctx.lineWidth = 1.15;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(hx - 2.4 * L, hy - 3.3 * B);
+    ctx.quadraticCurveTo(midBackX, midBackY - 0.6 * B, withersX - 0.4 * L, withersY + 0.2 * B);
+    ctx.stroke();
+  }
   ctx.restore();
 
   // Crisp Style A espresso ink outline around the unified body+neck silhouette
@@ -1850,7 +2043,8 @@ export function drawHorseSprite(
   const isFoal = horse.lifeStage === 'foal';
 
   const isPortrait = scale > 1.1;
-  const worldScale = isPortrait ? scale : scale * 1.22;
+  const breedScale = profile.scaleMult ?? 1.0;
+  const worldScale = (isPortrait ? scale * Math.min(1.03, breedScale) : scale * 1.22 * breedScale);
   const effectiveScale = isFoal
     ? worldScale * 0.74
     : horse.lifeStage === 'yearling'
@@ -1885,6 +2079,8 @@ export function drawHorseSprite(
     hasBlaze: appearance.hasBlaze,
     hasPinto: appearance.hasPinto,
     hasDapples: appearance.hasDapples,
+    hasAppaloosa: appearance.hasAppaloosa,
+    hasDun: appearance.hasDun,
     socks: appearance.socks,
     profile,
     isFoal,

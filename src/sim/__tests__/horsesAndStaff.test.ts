@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { breedGenetics, resolveCoatAppearance } from '../entities/genetics';
+import { BREED_DEFS } from '../config';
+import { breedGenetics, createGeneratedHorse, resolveCoatAppearance } from '../entities/genetics';
 import {
   assignHorsePasture,
   assignHorseStall,
@@ -22,7 +23,7 @@ import { deserializeWorld, serializeWorld } from '../persistence/serializer';
 import { scoreHorseForDiscipline } from '../systems/competitions';
 import { findPath } from '../systems/pathfinding';
 import { stepSimulation } from '../systems/simulation';
-import type { HorseGenetics } from '../types';
+import type { HorseBreed, HorseGenetics } from '../types';
 import {
   hasCleanEstateTack,
   hasCleanTackForHorse,
@@ -428,5 +429,62 @@ describe('Phase 2: Horse genetics, market, pathfinding & staff AI', () => {
       stepSimulation(world);
     }
     expect(world.tiles[10][12].object!.cleanliness).toBe(100);
+  });
+
+  it('supports all 12 breeds plus Mendelian Appaloosa Leopard/Blanket (Lp) and Fjord Dun (D) inheritance', () => {
+    const allBreeds = Object.keys(BREED_DEFS) as HorseBreed[];
+    expect(allBreeds.length).toBe(12);
+    for (const breed of allBreeds) {
+      const h = createGeneratedHorse(`test_${breed}`, breed, () => 0.42);
+      expect(h.breed).toBe(breed);
+      expect(h.appearance.label.length).toBeGreaterThan(0);
+      expect(h.marketValue).toBeGreaterThanOrEqual(600);
+    }
+
+    // Norwegian Fjord always generates Dun (D/D)
+    const fjord = createGeneratedHorse('test_fjord_dun', 'fjord', () => 0.3);
+    expect(fjord.appearance.hasDun).toBe(true);
+    expect(fjord.appearance.label).toContain('Dun');
+
+    // Appaloosa Leopard (Lp/Lp) x solid (lp/lp) always produces Spotted Blanket (Lp/lp)!
+    const leopardSire: HorseGenetics = {
+      extension: ['E', 'E'],
+      agouti: ['A', 'A'],
+      cream: ['cr', 'cr'],
+      gray: ['g', 'g'],
+      tobiano: ['to', 'to'],
+      leopard: ['Lp', 'Lp'],
+      dun: ['d', 'd'],
+      blaze: true,
+      socks: 2,
+    };
+    const solidDam: HorseGenetics = {
+      extension: ['E', 'E'],
+      agouti: ['A', 'A'],
+      cream: ['cr', 'cr'],
+      gray: ['g', 'g'],
+      tobiano: ['to', 'to'],
+      blaze: false,
+      socks: 0,
+    };
+    expect(resolveCoatAppearance(leopardSire).hasAppaloosa).toBe('leopard');
+    const foalGen = breedGenetics(leopardSire, solidDam, () => 0.25);
+    const foalCoat = resolveCoatAppearance(foalGen);
+    expect(foalCoat.hasAppaloosa).toBe('blanket');
+    expect(foalCoat.label).toContain('Blanket');
+
+    // Market refreshes shuffle across all 12 breeds so every breed appears in Market Listings
+    const marketWorld = createInitialWorld(20, 'meadow', 99);
+    const seenBreeds = new Set<HorseBreed>();
+    let s = 12345;
+    const detRng = () => {
+      s = (s * 1664525 + 1013904223) >>> 0;
+      return s / 4294967296;
+    };
+    for (let r = 0; r < 15; r++) {
+      refreshHorseMarket(marketWorld, detRng);
+      for (const l of marketWorld.market) seenBreeds.add(l.horse.breed);
+    }
+    expect(seenBreeds.size).toBe(12);
   });
 });

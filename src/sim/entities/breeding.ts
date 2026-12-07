@@ -111,6 +111,77 @@ export function createDefaultStudDirectory(): StudListing[] {
       { speed: 70, stamina: 80, agility: 76, grace: 97, temperament: 88, conformation: 86 },
       'Royal Dressage Gold Medalist'
     ),
+    mkStud(
+      'stud_clydesdale',
+      'Highland Titan',
+      'clydesdale',
+      700,
+      {
+        extension: ['E', 'E'],
+        agouti: ['A', 'A'],
+        cream: ['cr', 'cr'],
+        gray: ['g', 'g'],
+        tobiano: ['to', 'to'],
+        blaze: true,
+        socks: 4,
+      },
+      { speed: 64, stamina: 90, agility: 68, grace: 80, temperament: 96, conformation: 94 },
+      'Scottish Championship Heavy Draft Sire'
+    ),
+    mkStud(
+      'stud_appaloosa',
+      'Painted Canyon',
+      'appaloosa',
+      650,
+      {
+        extension: ['E', 'e'],
+        agouti: ['A', 'a'],
+        cream: ['cr', 'cr'],
+        gray: ['g', 'g'],
+        tobiano: ['to', 'to'],
+        leopard: ['Lp', 'Lp'],
+        dun: ['d', 'd'],
+        blaze: true,
+        socks: 2,
+      },
+      { speed: 84, stamina: 88, agility: 92, grace: 76, temperament: 86, conformation: 88 },
+      'Leopard Appaloosa Trail & Agility Champion'
+    ),
+    mkStud(
+      'stud_andalusian',
+      'Solstice Duke',
+      'andalusian',
+      950,
+      {
+        extension: ['E', 'e'],
+        agouti: ['A', 'a'],
+        cream: ['cr', 'cr'],
+        gray: ['G', 'g'],
+        tobiano: ['to', 'to'],
+        blaze: true,
+        socks: 2,
+      },
+      { speed: 74, stamina: 84, agility: 88, grace: 98, temperament: 86, conformation: 94 },
+      'Classical Baroque Dressage Master'
+    ),
+    mkStud(
+      'stud_icelandic',
+      'Bifrost Storm',
+      'icelandic',
+      580,
+      {
+        extension: ['E', 'e'],
+        agouti: ['A', 'A'],
+        cream: ['Cr', 'cr'],
+        gray: ['g', 'g'],
+        tobiano: ['To', 'to'],
+        dun: ['D', 'd'],
+        blaze: false,
+        socks: 2,
+      },
+      { speed: 76, stamina: 94, agility: 84, grace: 78, temperament: 94, conformation: 90 },
+      'Nordic Fjord Endurance Champion'
+    ),
   ];
 }
 

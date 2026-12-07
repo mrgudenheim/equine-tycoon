@@ -7,6 +7,7 @@ import {
   MONTHS,
 } from '../config';
 import {
+  findPastureSpawnTile,
   getAvailablePastures,
   getAvailableStalls,
   isStallOccupied,
@@ -256,21 +257,27 @@ export function acceptBoardingInquiry(
   const tierDef = BOARDING_TIER_DEFS[inq.tier];
 
   const freeStalls = getAvailableStalls(world);
-  if (freeStalls.length === 0) {
-    return { ok: false, cost: 0, reason: 'Build an empty Barn Stall to board this horse!' };
+  if (tierDef.wantsStall && freeStalls.length === 0) {
+    return {
+      ok: false,
+      cost: 0,
+      reason: `${tierDef.label} requires an empty Barn Stall!`,
+    };
   }
   const freePastures = getAvailablePastures(world);
   if (tierDef.wantsPasture && freePastures.length === 0) {
     return {
       ok: false,
       cost: 0,
-      reason: `${tierDef.label} requires an open Pasture slot too!`,
+      reason: tierDef.wantsStall
+        ? `${tierDef.label} requires an open Pasture slot too!`
+        : `${tierDef.label} requires an enclosed Pasture with an open slot!`,
     };
   }
 
-  const chosenStall = freeStalls[0];
+  const chosenStall = tierDef.wantsStall ? freeStalls[0] : null;
   const chosenPasture = freePastures.length > 0 ? freePastures[0] : null;
-  if (isStallOccupied(world, chosenStall)) {
+  if (chosenStall && isStallOccupied(world, chosenStall)) {
     return { ok: false, cost: 0, reason: 'Selected stall is occupied' };
   }
 
@@ -279,10 +286,16 @@ export function acceptBoardingInquiry(
   horse.isBoarded = true;
   horse.ownerName = inq.ownerName;
   horse.boardingContractId = contractId;
-  horse.assignedStall = { ...chosenStall };
+  horse.assignedStall = chosenStall ? { ...chosenStall } : null;
   horse.assignedPastureId = chosenPasture ? chosenPasture.id : null;
-  horse.x = chosenStall.x + 0.5;
-  horse.y = chosenStall.y + 0.5;
+  if (chosenStall) {
+    horse.x = chosenStall.x + 0.5;
+    horse.y = chosenStall.y + 0.5;
+  } else if (chosenPasture) {
+    const spawn = findPastureSpawnTile(world, chosenPasture);
+    horse.x = spawn.x + 0.5;
+    horse.y = spawn.y + 0.5;
+  }
   horse.targetX = horse.x;
   horse.targetY = horse.y;
 

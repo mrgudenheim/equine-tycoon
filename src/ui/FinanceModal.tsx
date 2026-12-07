@@ -433,14 +433,18 @@ export function FinanceModal({
                 );
                 return (
                   <div
-                    className={freeStalls === 0 ? 'modal-alert' : 'vet-tip-box'}
+                    className={freePastureSlots === 0 ? 'modal-alert' : 'vet-tip-box'}
                     style={{ marginBottom: 10, borderRadius: 3 }}
                   >
                     <strong>Available Boarding Capacity:</strong>{' '}
-                    <strong>{freeStalls}</strong> open barn stall{freeStalls === 1 ? '' : 's'} ·{' '}
-                    <strong>{freePastureSlots}</strong> open pasture turnout slot
-                    {freePastureSlots === 1 ? '' : 's'}
-                    {freeStalls === 0 && ' — build more Barn Stalls to accept new boarders!'}
+                    <strong>{freePastureSlots}</strong> open pasture slot
+                    {freePastureSlots === 1 ? '' : 's'} ·{' '}
+                    <strong>{freeStalls}</strong> open barn stall{freeStalls === 1 ? '' : 's'}
+                    {freePastureSlots === 0
+                      ? ' — enclose a Pasture (or add capacity) to accept boarders!'
+                      : freeStalls === 0
+                        ? ' — Basic Field Board available now; build Barn Stalls for Full Turnout & Premium Sport!'
+                        : ''}
                   </div>
                 );
               })()}
@@ -518,7 +522,7 @@ export function FinanceModal({
                             Horse: <strong>{inq.horse.name}</strong> ({inq.horse.appearance.label})
                           </div>
                           <div className="entity-card-sub">
-                            <strong>{def.label}</strong> — {inq.notes}
+                            <strong>{def.label}</strong> ({def.wantsStall ? 'Stall + Pasture' : 'Pasture Only'}) — {inq.notes}
                           </div>
                         </div>
                         <div className="price-badge">${inq.monthlyFee}/mo</div>

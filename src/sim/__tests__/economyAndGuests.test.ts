@@ -1,11 +1,12 @@
 import { describe, expect, it } from 'vitest';
+import { BOARDING_TIER_DEFS } from '../config';
 import {
   aggregateGuestThoughts,
   MOBILE_MAX_GUESTS,
   spawnGuest,
   stepGuests,
 } from '../entities/guestSim';
-import { buyMarketHorse, refreshHorseMarket, sellHorse } from '../entities/horseSim';
+import { buyMarketHorse, getAvailableStalls, refreshHorseMarket, sellHorse } from '../entities/horseSim';
 import { hireStaff } from '../entities/staffSim';
 import {
   acceptBoardingInquiry,
@@ -39,19 +40,20 @@ function setupFullFacilityEstate(world: ReturnType<typeof createInitialWorld>) {
   expect(applyTileTool(world, 'obj_stall', 12, 10).ok).toBe(true);
   expect(applyTileTool(world, 'obj_stall', 13, 10).ok).toBe(true);
 
-  // 3x2 Pasture with gate at x=15..17, y=12..13
-  for (let x = 15; x <= 17; x++) {
-    applyEdgeTool(world, 'fence_white', { orientation: 'h', x, y: 12 });
-    applyEdgeTool(world, x === 16 ? 'pasture_gate' : 'fence_white', {
+  // 3x3 Pasture with gate at x=16..18, y=9..11 (clear of starter gravel road at y=12 / x=14)
+  for (let x = 16; x <= 18; x++) {
+    applyEdgeTool(world, 'fence_white', { orientation: 'h', x, y: 9 });
+    applyEdgeTool(world, x === 17 ? 'pasture_gate' : 'fence_white', {
       orientation: 'h',
       x,
-      y: 14,
+      y: 12,
     });
   }
-  for (let y = 12; y <= 13; y++) {
-    applyEdgeTool(world, 'fence_white', { orientation: 'v', x: 15, y });
-    applyEdgeTool(world, 'fence_white', { orientation: 'v', x: 18, y });
+  for (let y = 9; y <= 11; y++) {
+    applyEdgeTool(world, 'fence_white', { orientation: 'v', x: 16, y });
+    applyEdgeTool(world, 'fence_white', { orientation: 'v', x: 19, y });
   }
+  expect(world.pastures.length).toBe(1);
 
   // 3x3 Dressage Arena with gate at x=12..14, y=15..17
   for (let y = 15; y <= 17; y++) {
@@ -148,7 +150,7 @@ describe('Phase 4: Boarding Contracts, Bank Loans, Trainers & Guest AI', () => {
     trainer.y = 18.5;
 
     world.clock.speed = 4;
-    for (let i = 0; i < 60; i++) {
+    for (let i = 0; i < 120; i++) {
       stepSimulation(world);
     }
 
@@ -245,5 +247,70 @@ describe('Phase 4: Boarding Contracts, Bank Loans, Trainers & Guest AI', () => {
     if (scaled!.archetype !== 'boarder_visitor') {
       expect(world.cash - cashBefore).toBe(18);
     }
+  });
+
+  it('Basic Field Board requires a pasture but not a barn stall, while Full Turnout requires both', () => {
+    expect(BOARDING_TIER_DEFS.basic.label).toBe('Basic Field Board');
+    expect(BOARDING_TIER_DEFS.basic.wantsPasture).toBe(true);
+    expect(BOARDING_TIER_DEFS.basic.wantsStall).toBe(false);
+
+    // 1. Barn stall only (no pasture) -> Basic Field Board should be rejected
+    const barnOnlyWorld = createInitialWorld(24);
+    applyTileTool(barnOnlyWorld, 'barn_floor', 10, 10);
+    applyTileTool(barnOnlyWorld, 'barn_floor', 11, 10);
+    applyEdgeTool(barnOnlyWorld, 'barn_wall', { orientation: 'h', x: 10, y: 10 });
+    applyEdgeTool(barnOnlyWorld, 'barn_wall', { orientation: 'h', x: 11, y: 10 });
+    applyEdgeTool(barnOnlyWorld, 'barn_door', { orientation: 'h', x: 10, y: 11 });
+    applyEdgeTool(barnOnlyWorld, 'barn_wall', { orientation: 'h', x: 11, y: 11 });
+    applyEdgeTool(barnOnlyWorld, 'barn_wall', { orientation: 'v', x: 10, y: 10 });
+    applyEdgeTool(barnOnlyWorld, 'barn_wall', { orientation: 'v', x: 12, y: 10 });
+    applyTileTool(barnOnlyWorld, 'obj_stall', 10, 10);
+    refreshBoardingInquiries(barnOnlyWorld);
+    const basicNoPasture = barnOnlyWorld.boardingInquiries.find((i) => i.tier === 'basic')!;
+    expect(acceptBoardingInquiry(barnOnlyWorld, basicNoPasture.id).ok).toBe(false);
+
+    // 2. Pasture only (0 barn stalls) -> Basic Field Board succeeds, Full Turnout rejected
+    const pastureOnlyWorld = createInitialWorld(24);
+    for (let x = 15; x <= 18; x++) {
+      applyEdgeTool(pastureOnlyWorld, 'fence_wood', { orientation: 'h', x, y: 13 });
+      applyEdgeTool(pastureOnlyWorld, x === 16 ? 'pasture_gate' : 'fence_wood', {
+        orientation: 'h',
+        x,
+        y: 17,
+      });
+    }
+    for (let y = 13; y <= 16; y++) {
+      applyEdgeTool(pastureOnlyWorld, 'fence_wood', { orientation: 'v', x: 15, y });
+      applyEdgeTool(pastureOnlyWorld, 'fence_wood', { orientation: 'v', x: 19, y });
+    }
+    expect(pastureOnlyWorld.pastures.length).toBe(1);
+    expect(getAvailableStalls(pastureOnlyWorld).length).toBe(0);
+    refreshBoardingInquiries(pastureOnlyWorld);
+
+    const basicInq = pastureOnlyWorld.boardingInquiries.find((i) => i.tier === 'basic')!;
+    const fullTurnoutInq = pastureOnlyWorld.boardingInquiries.find(
+      (i) => i.tier === 'full_turnout'
+    )!;
+    expect(acceptBoardingInquiry(pastureOnlyWorld, fullTurnoutInq.id).ok).toBe(false);
+    expect(acceptBoardingInquiry(pastureOnlyWorld, basicInq.id).ok).toBe(true);
+    const boarded = pastureOnlyWorld.horses[0];
+    expect(boarded.assignedStall).toBeNull();
+    expect(boarded.assignedPastureId).toBe(pastureOnlyWorld.pastures[0].id);
+    expect(
+      pastureOnlyWorld.pastures[0].tiles.some(
+        (t) => t.x === Math.floor(boarded.x) && t.y === Math.floor(boarded.y)
+      )
+    ).toBe(true);
+
+    // 3. Estate with both barn stalls and pastures -> Basic Field Board does not consume a stall
+    const fullWorld = createInitialWorld(28);
+    setupFullFacilityEstate(fullWorld);
+    const freeStallsBefore = getAvailableStalls(fullWorld).length;
+    refreshBoardingInquiries(fullWorld);
+    const basicFull = fullWorld.boardingInquiries.find((i) => i.tier === 'basic')!;
+    expect(acceptBoardingInquiry(fullWorld, basicFull.id).ok).toBe(true);
+    expect(getAvailableStalls(fullWorld).length).toBe(freeStallsBefore);
+    expect(fullWorld.horses[0].assignedStall).toBeNull();
+    expect(fullWorld.horses[0].assignedPastureId).not.toBeNull();
   });
 });

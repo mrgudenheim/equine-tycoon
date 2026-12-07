@@ -110,7 +110,7 @@ export function vetExamineListing(world: WorldState, listingId: string): ActionR
   return { ok: true, cost };
 }
 
-function findPastureSpawnTile(world: WorldState, pasture: PastureFacility): TileCoord {
+export function findPastureSpawnTile(world: WorldState, pasture: PastureFacility): TileCoord {
   const open = pasture.tiles.filter((t) => world.tiles[t.y][t.x].object === null);
   const pool = open.length > 0 ? open : pasture.tiles;
   return pool[Math.floor(Math.random() * pool.length)];
@@ -545,6 +545,13 @@ export function stepHorses(world: WorldState, stepFactor: number): void {
         if (hasUsableWater && horse.needs.thirst < 88) {
           horse.needs.thirst = clamp100(horse.needs.thirst + 0.14 * stepFactor);
         }
+        // Field-boarded / pasture-turned-out horses naturally recover energy while idling or grazing
+        if ((horse.gait === 'idle' || horse.gait === 'graze') && horse.needs.energy < 92) {
+          const shelterRestBonus = pasture.shelterCount > 0 ? 0.18 : 0.12;
+          horse.needs.energy = clamp100(
+            horse.needs.energy + shelterRestBonus * energyDietMult * stepFactor
+          );
+        }
       } else if (atStall && stall) {
         // Resting cleanly inside stall
         horse.x = stall.x + 0.5;
@@ -645,7 +652,7 @@ export function stepHorses(world: WorldState, stepFactor: number): void {
     );
 
     const turnoutBonus = pasture ? 10 : -8;
-    const stallBonus = stall ? 6 : -6;
+    const stallBonus = stall ? 6 : pasture && pasture.shelterCount > 0 ? 2 : -4;
     const bondBonus = (horse.bond ?? 0) * 0.08;
     // In winter snow, Run-In Shelters or Barn Stalls keep horses comfortable
     const snowComfortAdj =

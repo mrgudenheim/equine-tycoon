@@ -879,6 +879,7 @@ export const BOARDING_TIER_DEFS: Record<
     label: string;
     baseMonthlyFee: number;
     minHappiness: number;
+    wantsStall: boolean;
     wantsPasture: boolean;
     wantsAlfalfa: boolean;
     wantsTraining: boolean;
@@ -886,18 +887,20 @@ export const BOARDING_TIER_DEFS: Record<
   }
 > = {
   basic: {
-    label: 'Basic Stall Board',
+    label: 'Basic Field Board',
     baseMonthlyFee: 440,
     minHappiness: 55,
-    wantsPasture: false,
+    wantsStall: false,
+    wantsPasture: true,
     wantsAlfalfa: false,
     wantsTraining: false,
-    summary: 'Clean bedded stall + everyday Grass Hay.',
+    summary: 'Safe fenced Pasture + water & everyday Grass Hay (no barn stall required).',
   },
   full_turnout: {
     label: 'Full Turnout Board',
     baseMonthlyFee: 660,
     minHappiness: 65,
+    wantsStall: true,
     wantsPasture: true,
     wantsAlfalfa: false,
     wantsTraining: false,
@@ -907,10 +910,11 @@ export const BOARDING_TIER_DEFS: Record<
     label: 'Premium Sport & Training',
     baseMonthlyFee: 980,
     minHappiness: 72,
+    wantsStall: true,
     wantsPasture: true,
     wantsAlfalfa: true,
     wantsTraining: true,
-    summary: 'Full care + Alfalfa/supplements + Trainer schooling in Arenas!',
+    summary: 'Full care + stall & turnout + Alfalfa/supplements + Trainer schooling in Arenas!',
   },
 };
 

@@ -1,4 +1,5 @@
 import {
+  BOARDING_TIER_DEFS,
   DEFAULT_FEED_PLAN,
   DEFAULT_GROUNDSKEEPER_DUTIES,
   DEFAULT_PRICING,
@@ -46,6 +47,12 @@ export function deserializeWorld(json: string): WorldState {
   if (!Array.isArray(parsed.boardingInquiries)) {
     parsed.boardingInquiries = [];
     refreshBoardingInquiries(parsed);
+  } else {
+    for (const inq of parsed.boardingInquiries) {
+      if (inq.tier === 'basic' && typeof inq.notes === 'string' && inq.notes.includes('bedded stall')) {
+        inq.notes = BOARDING_TIER_DEFS.basic.summary;
+      }
+    }
   }
   if (!parsed.weather) parsed.weather = 'sunny';
   if (typeof parsed.estateOpen !== 'boolean') parsed.estateOpen = true;

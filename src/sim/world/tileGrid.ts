@@ -632,6 +632,8 @@ export function createInitialWorld(
   relaxHeightsAround(heights, protectedVerts, 'down', borderMaxStep);
 
   // Carve procedural waterfalls (water on steep cliff faces) & meandering downhill streams!
+  // Every generated stream & waterfall must start and end on flat (span === 0) calm water,
+  // never starting or terminating on a slope or cliff tile.
   const DIRS4: [number, number][] = [
     [0, 1],
     [1, 0],
@@ -639,18 +641,81 @@ export function createInitialWorld(
     [-1, 0],
   ];
 
-  const carveDownhillStream = (
+  const isFlatTile = (tx: number, ty: number): boolean =>
+    getTileHeightSpan(heights, tx, ty) === 0;
+
+  /**
+   * Trace uphill from a slope/cliff neighbor until reaching a flat (span === 0) highland springhead.
+   * Returns the list of tiles from `start` up to (and including) the flat calm springhead, or null.
+   */
+  const planUphillSpring = (
+    startX: number,
+    startY: number,
+    preVisited: number[] = []
+  ): [number, number][] | null => {
+    if (tiles[startY][startX].surface === 'water') {
+      return isFlatTile(startX, startY) ? [] : null;
+    }
+    let ux = startX;
+    let uy = startY;
+    const visited = new Set<number>(preVisited);
+    visited.add(uy * size + ux);
+    const upPath: [number, number][] = [[ux, uy]];
+
+    for (let step = 0; step < 6; step++) {
+      if (isFlatTile(ux, uy)) return upPath;
+      const curAvg = getTileAvgHeight(heights, ux, uy);
+      let best: { x: number; y: number; score: number } | null = null;
+      for (const [dx, dy] of DIRS4) {
+        const nx = ux + dx;
+        const ny = uy + dy;
+        if (nx < 1 || ny < 1 || nx >= size - 1 || ny >= size - 1) continue;
+        if (isProtectedCoreTile(nx, ny, 0)) continue;
+        if (tiles[ny][nx].surface === 'water') continue;
+        const key = ny * size + nx;
+        if (visited.has(key)) continue;
+        const nAvg = getTileAvgHeight(heights, nx, ny);
+        if (nAvg < curAvg + 0.05) continue;
+        const nFlat = isFlatTile(nx, ny);
+        // Strongly prefer landing immediately on a flat summit/terrace tile
+        const score = (nFlat ? 100 : 0) + nAvg * 2.0;
+        if (!best || score > best.score) {
+          best = { x: nx, y: ny, score };
+        }
+      }
+      if (!best) return null;
+      ux = best.x;
+      uy = best.y;
+      visited.add(uy * size + ux);
+      upPath.push([ux, uy]);
+    }
+    return isFlatTile(ux, uy) ? upPath : null;
+  };
+
+  const planDownhillStream = (
     startX: number,
     startY: number,
     maxLen: number,
-    targetWater: [number, number] | null
-  ) => {
+    targetWater: [number, number] | null,
+    preVisited: number[] = []
+  ): { path: [number, number][]; hitCalmWater: boolean } | null => {
+    if (tiles[startY][startX].surface === 'water') {
+      return isFlatTile(startX, startY) ? { path: [], hitCalmWater: true } : null;
+    }
+
     let cx = startX;
     let cy = startY;
-    const visited = new Set<number>([cy * size + cx]);
-    tiles[cy][cx].surface = 'water';
+    const visited = new Set<number>(preVisited);
+    visited.add(cy * size + cx);
+    const path: [number, number][] = [[cx, cy]];
+    let hitCalmWater = false;
 
-    for (let step = 0; step < maxLen; step++) {
+    const hardMaxSteps = maxLen + 16;
+    for (let step = 0; step < hardMaxSteps; step++) {
+      const curSpan = getTileHeightSpan(heights, cx, cy);
+      // Once we have met the target length and are on flat calm ground, stop cleanly!
+      if (step >= maxLen && curSpan === 0) break;
+
       const curAvg = getTileAvgHeight(heights, cx, cy);
       let best: { x: number; y: number; score: number; hitWater: boolean } | null = null;
       for (const [dx, dy] of DIRS4) {
@@ -663,42 +728,93 @@ export function createInitialWorld(
 
         const nTile = tiles[ny][nx];
         if (nTile.surface === 'water') {
-          // Connect seamlessly into existing pond/cove/creek!
-          best = { x: nx, y: ny, score: -9999, hitWater: true };
-          break;
+          if (isFlatTile(nx, ny)) {
+            // Connect seamlessly into existing calm pond/cove/creek!
+            best = { x: nx, y: ny, score: -9999, hitWater: true };
+            break;
+          }
+          continue;
         }
         const nAvg = getTileAvgHeight(heights, nx, ny);
-        if (nAvg > curAvg + 0.25) continue; // Water only flows downhill or level
+        // Strictly downhill or level — never climb uphill onto a rising slope
+        if (nAvg > curAvg + 0.01) continue;
+        const nFlat = isFlatTile(nx, ny);
         const distTarget = targetWater
           ? Math.hypot(nx - targetWater[0], ny - targetWater[1]) * 0.22
           : 0;
-        // Prefer gentle downhill flow and smooth meander over sharp zigzags
-        const score = nAvg * 1.8 + distTarget + rand() * 0.75;
+        // Past maxLen we are only extending off a slope to reach calm flat ground
+        const score =
+          step >= maxLen
+            ? (nFlat ? -50 : 0) + nAvg * 3.0 + distTarget * 0.3
+            : nAvg * 1.8 + distTarget + rand() * 0.75;
         if (!best || score < best.score) {
           best = { x: nx, y: ny, score, hitWater: false };
         }
       }
       if (!best) break;
-      if (best.hitWater) break;
+      if (best.hitWater) {
+        hitCalmWater = true;
+        break;
+      }
       cx = best.x;
       cy = best.y;
       visited.add(cy * size + cx);
-      tiles[cy][cx].surface = 'water';
+      path.push([cx, cy]);
     }
 
-    // Add a small natural plunge/collecting pool at the stream terminus if it didn't join a pond
-    const termAvg = getTileAvgHeight(heights, cx, cy);
-    if (termAvg <= 1.5) {
-      let poolAdded = 0;
+    // Guarantee the stream never ends on a sloped tile
+    if (!hitCalmWater && !isFlatTile(cx, cy)) {
+      const curAvg = getTileAvgHeight(heights, cx, cy);
+      let flatExit: [number, number] | null = null;
+      let flatExitAvg = Infinity;
       for (const [dx, dy] of DIRS4) {
-        if (poolAdded >= 1) break;
         const nx = cx + dx;
         const ny = cy + dy;
-        if (nx <= 1 || ny <= 1 || nx >= size - 2 || ny >= size - 2) continue;
-        if (isProtectedCoreTile(nx, ny, 0) || isTileCliff(heights, nx, ny)) continue;
-        if (tiles[ny][nx].surface !== 'water' && getTileAvgHeight(heights, nx, ny) <= termAvg + 0.1) {
-          tiles[ny][nx].surface = 'water';
-          poolAdded++;
+        if (!isInBounds(nx, ny, size) || nx < 1 || ny < 1 || nx >= size - 1 || ny >= size - 1) {
+          continue;
+        }
+        if (isProtectedCoreTile(nx, ny, 0)) continue;
+        const key = ny * size + nx;
+        if (visited.has(key)) continue;
+        if (!isFlatTile(nx, ny)) continue;
+        const nAvg = getTileAvgHeight(heights, nx, ny);
+        if (nAvg <= curAvg + 0.01 && nAvg < flatExitAvg) {
+          flatExitAvg = nAvg;
+          flatExit = [nx, ny];
+        }
+      }
+      if (flatExit) {
+        if (tiles[flatExit[1]][flatExit[0]].surface === 'water') {
+          hitCalmWater = true;
+        } else {
+          path.push(flatExit);
+        }
+      } else {
+        return null;
+      }
+    }
+
+    return { path, hitCalmWater };
+  };
+
+  const commitPlannedStream = (plan: { path: [number, number][]; hitCalmWater: boolean }) => {
+    for (const [px, py] of plan.path) {
+      tiles[py][px].surface = 'water';
+    }
+    if (!plan.hitCalmWater && plan.path.length > 0) {
+      const [cx, cy] = plan.path[plan.path.length - 1];
+      const termAvg = getTileAvgHeight(heights, cx, cy);
+      // Optional 1-tile calm collecting pool at a low flat terminus (must itself be strictly flat!)
+      if (termAvg <= 1.5 && isFlatTile(cx, cy)) {
+        for (const [dx, dy] of DIRS4) {
+          const nx = cx + dx;
+          const ny = cy + dy;
+          if (nx <= 1 || ny <= 1 || nx >= size - 2 || ny >= size - 2) continue;
+          if (isProtectedCoreTile(nx, ny, 0) || !isFlatTile(nx, ny)) continue;
+          if (tiles[ny][nx].surface !== 'water' && getTileAvgHeight(heights, nx, ny) <= termAvg + 0.01) {
+            tiles[ny][nx].surface = 'water';
+            break;
+          }
         }
       }
     }
@@ -736,7 +852,12 @@ export function createInitialWorld(
           const ny = y + dy;
           if (nx < 1 || ny < 1 || nx >= size - 1 || ny >= size - 1) continue;
           const nh = getTileAvgHeight(heights, nx, ny);
-          if (nh > avgH + 0.35 && (!bestUp || nh > bestUp.h)) {
+          // Uphill neighbor (will trace to a strictly flat highland springhead via planUphillSpring)
+          if (
+            !isProtectedCoreTile(nx, ny, 0) &&
+            nh > avgH + 0.35 &&
+            (!bestUp || (isFlatTile(nx, ny) && !isFlatTile(bestUp.x, bestUp.y)) || nh > bestUp.h)
+          ) {
             bestUp = { x: nx, y: ny, h: nh };
           }
           if (
@@ -748,10 +869,11 @@ export function createInitialWorld(
           }
         }
         if (!bestUp || !bestDown) continue;
-        // Prefer front-facing slopes (visible right on default camera!) with high drop
+        // Prefer front-facing slopes (visible right on default camera!) with high drop & flat lip
         const frontFacing =
           heights[y][x] > heights[y + 1][x + 1] || heights[y][x + 1] > heights[y + 1][x] ? 2.5 : 0;
         const spanBonus = getTileHeightSpan(heights, x, y) * 1.4;
+        const flatLipBonus = isFlatTile(bestUp.x, bestUp.y) ? 1.5 : 0;
         candidates.push({
           x,
           y,
@@ -759,70 +881,153 @@ export function createInitialWorld(
           upY: bestUp.y,
           downX: bestDown.x,
           downY: bestDown.y,
-          score: frontFacing + spanBonus + rand() * 2.2,
+          score: frontFacing + spanBonus + flatLipBonus + rand() * 2.2,
         });
       }
     }
 
     if (candidates.length > 0) {
       candidates.sort((a, b) => b.score - a.score);
-      const pick = candidates[Math.min(candidates.length - 1, Math.floor(rand() * Math.min(4, candidates.length)))];
-      // Highland spring pool above the cliff lip
-      tiles[pick.upY][pick.upX].surface = 'water';
-      for (const [dx, dy] of DIRS4) {
-        const sx = pick.upX + dx;
-        const sy = pick.upY + dy;
-        if (
-          sx >= 1 &&
-          sy >= 1 &&
-          sx < size - 1 &&
-          sy < size - 1 &&
-          !isProtectedCoreTile(sx, sy, 0) &&
-          !isTileCliff(heights, sx, sy) &&
-          getTileMinHeight(heights, sx, sy) >= getTileMinHeight(heights, pick.upX, pick.upY)
-        ) {
-          tiles[sy][sx].surface = 'water';
-          break;
+      // Slight randomized pick among top candidates while falling back if a route cannot start & end flat
+      const topOffset = Math.min(candidates.length - 1, Math.floor(rand() * Math.min(4, candidates.length)));
+      const ordered = [...candidates.slice(topOffset), ...candidates.slice(0, topOffset)];
+      for (const pick of ordered) {
+        const upPath = planUphillSpring(pick.upX, pick.upY, [pick.y * size + pick.x]);
+        if (!upPath) continue;
+        const upKeys = upPath.map(([ux, uy]) => uy * size + ux);
+        const plan = planDownhillStream(
+          pick.downX,
+          pick.downY,
+          biome === 'desert' ? 5 : 11,
+          mainWaterTarget,
+          [...upKeys, pick.y * size + pick.x]
+        );
+        if (!plan) continue;
+
+        // Highland calm spring pool above the cliff lip (terminates on a strictly flat tile)
+        for (const [ux, uy] of upPath) {
+          tiles[uy][ux].surface = 'water';
         }
-      }
-      // Steep waterfall drop tile (preserving cliff elevation!)
-      tiles[pick.y][pick.x].surface = 'water';
-      // Optional 2nd adjacent cliff tile for a fuller alpine/coastal waterfall
-      if (biome === 'alpine' || biome === 'coastal') {
-        for (const [dx, dy] of DIRS4) {
-          const wx = pick.x + dx;
-          const wy = pick.y + dy;
-          if (
-            wx >= 2 &&
-            wy >= 2 &&
-            wx < size - 2 &&
-            wy < size - 2 &&
-            !isProtectedCoreTile(wx, wy, 0) &&
-            isTileCliff(heights, wx, wy)
-          ) {
-            tiles[wy][wx].surface = 'water';
-            break;
+        if (upPath.length > 0) {
+          const [springX, springY] = upPath[upPath.length - 1];
+          for (const [dx, dy] of DIRS4) {
+            const sx = springX + dx;
+            const sy = springY + dy;
+            if (
+              sx >= 1 &&
+              sy >= 1 &&
+              sx < size - 1 &&
+              sy < size - 1 &&
+              !isProtectedCoreTile(sx, sy, 0) &&
+              tiles[sy][sx].surface !== 'water' &&
+              isFlatTile(sx, sy) &&
+              getTileMinHeight(heights, sx, sy) >= getTileMinHeight(heights, springX, springY)
+            ) {
+              tiles[sy][sx].surface = 'water';
+              break;
+            }
           }
         }
+        // Steep waterfall drop tile (preserving cliff elevation!)
+        tiles[pick.y][pick.x].surface = 'water';
+        // Optional 2nd adjacent cliff tile for a fuller alpine/coastal waterfall,
+        // only when it also has flat calm water directly above and below it
+        if (biome === 'alpine' || biome === 'coastal') {
+          const upDx = pick.upX - pick.x;
+          const upDy = pick.upY - pick.y;
+          const downDx = pick.downX - pick.x;
+          const downDy = pick.downY - pick.y;
+          for (const [dx, dy] of DIRS4) {
+            if ((dx === upDx && dy === upDy) || (dx === downDx && dy === downDy)) continue;
+            const wx = pick.x + dx;
+            const wy = pick.y + dy;
+            if (
+              wx < 2 ||
+              wy < 2 ||
+              wx >= size - 2 ||
+              wy >= size - 2 ||
+              isProtectedCoreTile(wx, wy, 0) ||
+              !isTileCliff(heights, wx, wy)
+            ) {
+              continue;
+            }
+            const wUpX = wx + upDx;
+            const wUpY = wy + upDy;
+            const wDownX = wx + downDx;
+            const wDownY = wy + downDy;
+            const wAvg = getTileAvgHeight(heights, wx, wy);
+            if (
+              wUpX >= 1 &&
+              wUpY >= 1 &&
+              wUpX < size - 1 &&
+              wUpY < size - 1 &&
+              wDownX >= 1 &&
+              wDownY >= 1 &&
+              wDownX < size - 1 &&
+              wDownY < size - 1 &&
+              !isProtectedCoreTile(wUpX, wUpY, 0) &&
+              !isProtectedCoreTile(wDownX, wDownY, 0) &&
+              isFlatTile(wUpX, wUpY) &&
+              isFlatTile(wDownX, wDownY) &&
+              getTileAvgHeight(heights, wUpX, wUpY) > wAvg + 0.35 &&
+              getTileAvgHeight(heights, wDownX, wDownY) < wAvg - 0.35
+            ) {
+              tiles[wUpY][wUpX].surface = 'water';
+              tiles[wy][wx].surface = 'water';
+              tiles[wDownY][wDownX].surface = 'water';
+              break;
+            }
+          }
+        }
+        // Flowing stream & calm plunge pool below the waterfall
+        commitPlannedStream(plan);
+        break;
       }
-      // Flowing stream & plunge pool below the waterfall
-      carveDownhillStream(pick.downX, pick.downY, biome === 'desert' ? 4 : 11, mainWaterTarget);
     }
   } else if (biome === 'meadow') {
-    // Carve a gentle meandering meadow stream flowing off the countryside hillside
-    const slopeCandidates: { x: number; y: number; score: number }[] = [];
+    // Carve a gentle meandering meadow stream flowing from a flat hilltop spring to flat calm water
+    interface MeadowSlopeCandidate {
+      x: number;
+      y: number;
+      upX: number;
+      upY: number;
+      score: number;
+    }
+    const slopeCandidates: MeadowSlopeCandidate[] = [];
     for (let y = 2; y < size - 2; y++) {
       for (let x = 2; x < size - 2; x++) {
         if (tiles[y][x].surface === 'water' || isProtectedCoreTile(x, y, 0)) continue;
-        if (getTileHeightSpan(heights, x, y) === 1 && getTileAvgHeight(heights, x, y) >= 1.5) {
-          slopeCandidates.push({ x, y, score: rand() });
+        if (getTileHeightSpan(heights, x, y) !== 1 || getTileAvgHeight(heights, x, y) < 1.5) continue;
+        const slopeAvg = getTileAvgHeight(heights, x, y);
+        let bestUp: { x: number; y: number; h: number } | null = null;
+        for (const [dx, dy] of DIRS4) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 1 || ny < 1 || nx >= size - 1 || ny >= size - 1) continue;
+          if (tiles[ny][nx].surface === 'water' || isProtectedCoreTile(nx, ny, 0)) continue;
+          if (!isFlatTile(nx, ny)) continue;
+          const nh = getTileAvgHeight(heights, nx, ny);
+          if (nh > slopeAvg + 0.1 && (!bestUp || nh > bestUp.h)) {
+            bestUp = { x: nx, y: ny, h: nh };
+          }
+        }
+        if (bestUp) {
+          slopeCandidates.push({ x, y, upX: bestUp.x, upY: bestUp.y, score: rand() });
         }
       }
     }
     if (slopeCandidates.length > 0) {
       slopeCandidates.sort((a, b) => b.score - a.score);
-      const start = slopeCandidates[0];
-      carveDownhillStream(start.x, start.y, 10, mainWaterTarget);
+      for (const start of slopeCandidates) {
+        const plan = planDownhillStream(start.x, start.y, 10, mainWaterTarget, [
+          start.upY * size + start.upX,
+        ]);
+        if (!plan) continue;
+        // Flat calm springhead above the hillside slope
+        tiles[start.upY][start.upX].surface = 'water';
+        commitPlannedStream(plan);
+        break;
+      }
     }
   }
 

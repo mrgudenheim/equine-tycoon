@@ -7,7 +7,7 @@ import { stepMaintenance } from '../systems/maintenance';
 import { getFeedUnitPrice } from '../systems/nutrition';
 import { findPath } from '../systems/pathfinding';
 import { applyEdgeTool, applyTileTool } from '../world/buildActions';
-import { isTileCliff, isTileStream, isTileWaterfall } from '../world/tileGrid';
+import { getTileHeightSpan, isTileCliff, isTileStream, isTileWaterfall } from '../world/tileGrid';
 import { getWaterFlowField, isFlowingStreamTile } from '../world/waterFlow';
 
 describe('6 Playable Biomes: Terrain, Gameplay Modifiers & Persistence', () => {
@@ -322,5 +322,72 @@ describe('6 Playable Biomes: Terrain, Gameplay Modifiers & Persistence', () => {
     expect(mergeField.kind[tMergeIdx]).toBe(1);
     expect(mergeField.inMask[tMergeIdx]).toBe((1 << 1) | (1 << 3)); // East + West
     expect(mergeField.outMask[tMergeIdx]).toBe(1 << 2); // South
+  });
+
+  it('procedural streams and waterfalls never start or end on a slope across all biomes and seeds', () => {
+    const dirs: [number, number][] = [
+      [0, -1],
+      [1, 0],
+      [0, 1],
+      [-1, 0],
+    ];
+    let totalStreamsChecked = 0;
+
+    for (const biome of BIOME_ORDER) {
+      for (let i = 0; i < 25; i++) {
+        const seed = 1000 + i * 37 + biome.length * 13;
+        const world = createScenarioWorld('sandbox', biome, seed);
+        const field = getWaterFlowField(world);
+
+        for (let y = 0; y < world.size; y++) {
+          for (let x = 0; x < world.size; x++) {
+            if (world.tiles[y][x].surface !== 'water') continue;
+            const span = getTileHeightSpan(world.heights, x, y);
+            let waterNeighbors = 0;
+            for (const [dx, dy] of dirs) {
+              const nx = x + dx;
+              const ny = y + dy;
+              if (
+                nx >= 0 &&
+                ny >= 0 &&
+                nx < world.size &&
+                ny < world.size &&
+                world.tiles[ny][nx].surface === 'water'
+              ) {
+                waterNeighbors++;
+              }
+            }
+
+            if (waterNeighbors <= 1) {
+              // Every stream start/end (or isolated pool) must be flat calm water!
+              expect(
+                span,
+                `biome=${biome} seed=${seed} tile=(${x},${y}) endpoint has slope span=${span}`
+              ).toBe(0);
+              expect(
+                field.kind[y * world.size + x],
+                `biome=${biome} seed=${seed} tile=(${x},${y}) endpoint should be calm`
+              ).toBe(0);
+            }
+            if (span >= 1) {
+              totalStreamsChecked++;
+              const idx = y * world.size + x;
+              // Every sloped/waterfall tile must connect to water both upstream and downstream
+              expect(
+                field.inMask[idx],
+                `biome=${biome} seed=${seed} tile=(${x},${y}) sloped water has no upstream water`
+              ).not.toBe(0);
+              expect(
+                field.outMask[idx],
+                `biome=${biome} seed=${seed} tile=(${x},${y}) sloped water has no downstream water`
+              ).not.toBe(0);
+            }
+          }
+        }
+      }
+    }
+
+    // Sanity check that procedural streams & waterfalls actually generated
+    expect(totalStreamsChecked).toBeGreaterThan(40);
   });
 });

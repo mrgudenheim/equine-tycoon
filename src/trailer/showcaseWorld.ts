@@ -6,7 +6,7 @@ import { hostCompetition } from '../sim/systems/competitions';
 import { acceptBoardingInquiry } from '../sim/systems/economy';
 import { stepSimulation } from '../sim/systems/simulation';
 import type { CompetitionRecord, Horse, WorldState } from '../sim/types';
-import { applyEdgeTool, applyTileTool } from '../sim/world/buildActions';
+import { applyEdgeTool, applyTileTool, pushNews } from '../sim/world/buildActions';
 import { addTrackPiece, createRaceTrack } from '../sim/world/raceTrackBuilder';
 import { setEdgeDurability } from '../sim/world/tileGrid';
 
@@ -46,16 +46,46 @@ export function createShowcaseEstate(): ShowcaseBundle {
   world.estateOpen = true;
   world.weather = 'sunny';
 
-  // Clear build zones cleanly
-  clearArea(world, 9, 6, 32, 23);
+  // Clear default starter gravel path so the showcase estate has a 100% connected custom path network
+  for (let y = 0; y < world.size; y++) {
+    for (let x = 0; x < world.size; x++) {
+      if (world.tiles[y][x].surface === 'path_gravel') {
+        world.tiles[y][x].surface = 'grass';
+      }
+    }
+  }
 
-  // Scenic cobblestone plaza & approach linking entrance path to barn, pastures & arenas
-  for (let x = 10; x <= 25; x++) {
+  // Clear build zones cleanly
+  clearArea(world, 8, 6, 32, 23);
+
+  // Scenic cobblestone plaza & 100% connected paths linking entrance, barn doors, pasture gates, arena gates, XC start & trailhead
+  for (let x = 9; x <= 24; x++) {
     applyTileTool(world, 'path_cobble', x, 15);
   }
-  for (let y = 15; y <= 23; y++) {
-    applyTileTool(world, 'path_gravel', 16, y);
+  // Courtyard link between Barn east door (15,12), Clover Meadow west gate (17,12) & Stonewall Paddock south gate (12,10)
+  for (let y = 10; y <= 14; y++) {
+    applyTileTool(world, 'path_cobble', 16, y);
   }
+  applyTileTool(world, 'path_cobble', 15, 12);
+  for (let x = 12; x <= 16; x++) {
+    applyTileTool(world, 'path_cobble', x, 10);
+  }
+  // Dressage Arena north gate link (12,17 -> 12,15)
+  applyTileTool(world, 'path_cobble', 12, 16);
+  // Continuous gravel entrance avenue from south map edge up to central promenade
+  for (let y = 16; y < world.size; y++) {
+    if (world.tiles[y][16].surface !== 'water') {
+      applyTileTool(world, 'path_gravel', 16, y);
+    }
+  }
+  // Gravel spur from entrance road straight to Pine Ridge Bridle Trailhead (22,22)
+  for (let x = 17; x <= 21; x++) {
+    applyTileTool(world, 'path_gravel', x, 22);
+  }
+  // Gravel spur from west end of plaza to Cross-Country Start Box (7,13)
+  applyTileTool(world, 'path_gravel', 8, 15);
+  applyTileTool(world, 'path_gravel', 8, 14);
+  applyTileTool(world, 'path_gravel', 8, 13);
 
   // 1. GRAND TIMBER BARN (x: 10..14, y: 11..14) — enclosed 5x4 with 6 stalls, Hay Bin, Tack Rack, Wash Bay
   for (let y = 11; y <= 14; y++) {
@@ -96,12 +126,12 @@ export function createShowcaseEstate(): ShowcaseBundle {
     world.barns[0].name = 'Grand Timber Barn';
   }
 
-  // 2. MAINTENANCE SHED + SCENERY near barn
-  applyTileTool(world, 'obj_maintenance_shed', 9, 13);
-  applyTileTool(world, 'obj_flowers', 9, 14);
+  // 2. MAINTENANCE SHED + SCENERY near barn (directly on cobblestone plaza!)
+  applyTileTool(world, 'obj_maintenance_shed', 9, 14);
+  applyTileTool(world, 'obj_flowers', 9, 13);
   applyTileTool(world, 'obj_flowers', 15, 14);
   applyTileTool(world, 'obj_bench', 15, 15);
-  applyTileTool(world, 'obj_trash_bin', 16, 15);
+  applyTileTool(world, 'obj_trash_bin', 14, 15);
 
   // 3. LUSH WHITE-FENCED PASTURE #1 (x: 17..22, y: 10..14) — 6x5 = 30 tiles
   for (let x = 17; x <= 22; x++) {
@@ -171,58 +201,47 @@ export function createShowcaseEstate(): ShowcaseBundle {
   applyTileTool(world, 'obj_dressage_letters', 10, 20);
   applyTileTool(world, 'obj_dressage_letters', 14, 20);
 
-  // 7. SCENIC BRIDLE TRAIL + WOOD BRIDGES across the SE pond
-  for (const [tx, ty] of [
-    [22, 22],
-    [23, 22],
-    [24, 22],
-    [25, 22],
-    [26, 22],
-    [26, 23],
-    [26, 28],
-    [25, 28],
-    [24, 28],
-    [23, 28],
-    [22, 28],
-    [22, 27],
-    [22, 26],
-    [22, 25],
-    [22, 24],
-    [22, 23],
-  ] as const) {
-    if (world.tiles[ty][tx].object) applyTileTool(world, 'bulldoze', tx, ty);
-  }
-  applyTileTool(world, 'obj_trailhead', 22, 22);
-  for (const [tx, ty] of [
-    [23, 22],
-    [24, 22],
-    [25, 22],
-    [26, 22],
-    [26, 23],
-  ] as const) {
-    applyTileTool(world, 'surface_bridle_trail', tx, ty);
-  }
-  // Span the pond with Wood Bridges!
-  for (let by = 24; by <= 27; by++) {
-    if (world.tiles[by][26].surface === 'water') {
-      applyTileTool(world, 'surface_wood_bridge', 26, by);
-    } else {
-      applyTileTool(world, 'surface_bridle_trail', 26, by);
+  // 7. SCENIC BRIDLE TRAIL + 3D ARCHED WOOD BRIDGE straight across the SE pond
+  let pondMinX = 25;
+  let pondMaxX = 27;
+  let pondMaxY = 27;
+  let foundSePond = false;
+  for (let py = 23; py < world.size - 2; py++) {
+    for (let px = 21; px < world.size - 2; px++) {
+      if (world.tiles[py][px].surface === 'water') {
+        if (!foundSePond) {
+          pondMinX = px;
+          pondMaxX = px;
+          pondMaxY = py;
+          foundSePond = true;
+        } else {
+          pondMinX = Math.min(pondMinX, px);
+          pondMaxX = Math.max(pondMaxX, px);
+          pondMaxY = Math.max(pondMaxY, py);
+        }
+      }
     }
   }
-  for (const [tx, ty] of [
-    [26, 28],
-    [25, 28],
-    [24, 28],
-    [23, 28],
-    [22, 28],
-    [22, 27],
-    [22, 26],
-    [22, 25],
-    [22, 24],
-    [22, 23],
-  ] as const) {
-    applyTileTool(world, 'surface_bridle_trail', tx, ty);
+  const bridgeX = Math.max(25, Math.min(world.size - 3, Math.round((pondMinX + pondMaxX) / 2)));
+  const loopBottomY = Math.max(28, Math.min(world.size - 2, pondMaxY + 1));
+
+  const trailCoords: [number, number][] = [];
+  for (let tx = 22; tx <= bridgeX; tx++) trailCoords.push([tx, 22]);
+  for (let ty = 23; ty <= loopBottomY; ty++) trailCoords.push([bridgeX, ty]);
+  for (let tx = bridgeX - 1; tx >= 22; tx--) trailCoords.push([tx, loopBottomY]);
+  for (let ty = loopBottomY - 1; ty >= 23; ty--) trailCoords.push([22, ty]);
+
+  for (const [tx, ty] of trailCoords) {
+    if (world.tiles[ty]?.[tx]?.object) applyTileTool(world, 'bulldoze', tx, ty);
+  }
+  applyTileTool(world, 'obj_trailhead', 22, 22);
+  for (let i = 1; i < trailCoords.length; i++) {
+    const [tx, ty] = trailCoords[i];
+    if (world.tiles[ty][tx].surface === 'water') {
+      applyTileTool(world, 'surface_wood_bridge', tx, ty);
+    } else {
+      applyTileTool(world, 'surface_bridle_trail', tx, ty);
+    }
   }
 
   // 8. CROSS-COUNTRY COURSE over the western meadow/hillside
@@ -281,8 +300,8 @@ export function createShowcaseEstate(): ShowcaseBundle {
   for (const t of world.trails) t.testRideActive = true;
   for (const c of world.xcCourses) c.testRideActive = true;
 
-  // 10. BUY 5 HORSES (diverse coats/breeds) + BREED A FOAL + ACCEPT 1 BOARDER
-  for (let i = 0; i < 5 && world.market.length > 0; i++) {
+  // 10. BUY 6 HORSES (diverse coats/breeds) + BREED A FOAL + ACCEPT 1 BOARDER
+  for (let i = 0; i < 6 && world.market.length > 0; i++) {
     buyMarketHorse(world, world.market[0].id);
   }
   // Spread horses across both pastures cleanly
@@ -333,8 +352,8 @@ export function createShowcaseEstate(): ShowcaseBundle {
       }
     }
   }
-  setEdgeDurability(world, { orientation: 'h', x: 11, y: 10 }, 28);
-  setEdgeDurability(world, { orientation: 'h', x: 13, y: 10 }, 0);
+  setEdgeDurability(world, { orientation: 'h', x: 11, y: 10 }, 52);
+  setEdgeDurability(world, { orientation: 'h', x: 13, y: 10 }, 42);
 
   // Host a Derby Race Day so we have an authentic podium record (with 4 distinct rival stables!)
   let derbyRecord: CompetitionRecord | null = null;
@@ -356,6 +375,11 @@ export function createShowcaseEstate(): ShowcaseBundle {
   }
   // Keep weather sunny for the opening scenes (trailerDirector toggles rain dynamically in Scene 5!)
   world.weather = 'sunny';
+  pushNews(
+    world,
+    'Sunny skies at Meadowbrook Grand Equestrian Estate — arenas, trails & derby track bustling!',
+    'good'
+  );
 
   return {
     world,

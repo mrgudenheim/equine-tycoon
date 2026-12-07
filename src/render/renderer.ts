@@ -12,6 +12,7 @@ import type {
   WorldState,
 } from '../sim/types';
 import { canTileGrowGrass, getGroundskeeperTractorSet } from '../sim/systems/maintenance';
+import { getFeedStorageCapacity } from '../sim/systems/nutrition';
 import {
   getEdge,
   getEdgeDurability,
@@ -21,6 +22,7 @@ import {
 import { getWaterFlowField } from '../sim/world/waterFlow';
 import type { CameraState } from './camera';
 import {
+  computeHayVisualState,
   drawBarnRoof,
   drawBatchedTallGrass,
   drawEdgeStructure,
@@ -786,6 +788,11 @@ export function renderWorld(
     Boolean(opts.showMaintenanceOverlay) ||
     INTERIOR_BARN_TOOLS.has(opts.activeTool);
   const tractorStaffIds = getGroundskeeperTractorSet(world);
+  const hayStock = computeHayVisualState(
+    world.feedInventory?.grass_hay ?? 0,
+    world.feedInventory?.alfalfa ?? 0,
+    getFeedStorageCapacity(world)
+  );
 
   const showMaint = Boolean(opts.showMaintenanceOverlay);
   for (let depth = 0; depth <= maxIdx * 2; depth++) {
@@ -829,6 +836,7 @@ export function renderWorld(
             troughLevel: tile.object.troughLevel,
             tackCondition: tile.object.tackCondition,
             flowerWater: tile.flowerWater,
+            hayStock,
             biome,
             tileSeed: wx * 13 + wy * 7,
             facing: (((tile.object.facing ?? 0) - rot + 4) & 3) as Rotation,
@@ -1043,6 +1051,7 @@ export function renderWorld(
           def.object
         );
         drawTileObject(ctx, cx, cy, def.object, 0.7, {
+          hayStock,
           biome,
           tileSeed: opts.hoverTile.x * 13 + opts.hoverTile.y * 7,
           facing: (((opts.placementFacing ?? 0) - rot + 4) & 3) as Rotation,

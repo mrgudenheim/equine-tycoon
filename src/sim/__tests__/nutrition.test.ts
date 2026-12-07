@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { computeHayVisualState } from '../../render/drawPrimitives';
 import { buyMarketHorse, refreshHorseMarket, stepHorses } from '../entities/horseSim';
 import {
   buyBulkFeed,
@@ -135,5 +136,38 @@ describe('Nutrition, Feed Plans, Seasonal Pricing & Treats', () => {
     world.clock.tickInDay += 30;
     const second = giveTreatToHorse(world, horse.id, 'peppermint');
     expect(second.ok).toBe(true);
+  });
+
+  it('maps Grass Hay and Alfalfa inventory stock to dynamic Hay Bin bales and Hay Feeder fill visuals', () => {
+    // Empty stock -> 0 bales, empty pallet/crib
+    const empty = computeHayVisualState(0, 0, 220);
+    expect(empty.totalBales).toBe(0);
+    expect(empty.fillRatio).toBe(0);
+
+    // Pure Grass Hay (abundant) -> 4 golden bales, 0 alfalfa
+    const pureGrass = computeHayVisualState(100, 0, 220);
+    expect(pureGrass.totalBales).toBe(4);
+    expect(pureGrass.grassBales).toBe(4);
+    expect(pureGrass.alfalfaBales).toBe(0);
+    expect(pureGrass.alfalfaRatio).toBe(0);
+
+    // Pure Alfalfa (abundant) -> 4 leafy green alfalfa bales, 0 grass hay
+    const pureAlfalfa = computeHayVisualState(0, 100, 220);
+    expect(pureAlfalfa.totalBales).toBe(4);
+    expect(pureAlfalfa.grassBales).toBe(0);
+    expect(pureAlfalfa.alfalfaBales).toBe(4);
+    expect(pureAlfalfa.alfalfaRatio).toBe(1);
+
+    // Mixed starter stock (40 Grass Hay + 15 Alfalfa) -> 3 bales with both golden & green represented!
+    const mixed = computeHayVisualState(40, 15, 220);
+    expect(mixed.totalBales).toBe(3);
+    expect(mixed.grassBales).toBe(2);
+    expect(mixed.alfalfaBales).toBe(1);
+    expect(mixed.alfalfaRatio).toBeCloseTo(15 / 55, 4);
+
+    // Low stock (8 bales) -> 1 bale displayed
+    const low = computeHayVisualState(8, 0, 220);
+    expect(low.totalBales).toBe(1);
+    expect(low.grassBales).toBe(1);
   });
 });

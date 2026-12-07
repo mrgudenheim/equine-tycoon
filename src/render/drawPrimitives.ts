@@ -2528,6 +2528,54 @@ export function drawBarnRoof(
   }
 }
 
+export interface HayStockVisual {
+  /** 0..1 fill ratio relative to estate hay storage */
+  fillRatio: number;
+  /** 0..4 bales displayed in a Hay Bin */
+  totalBales: number;
+  /** Number of golden Grass Hay bales (0..4) */
+  grassBales: number;
+  /** Number of leafy green Alfalfa bales (0..4) */
+  alfalfaBales: number;
+  /** Share of Alfalfa in current hay stock (0..1) */
+  alfalfaRatio: number;
+}
+
+/**
+ * Compute deterministic hay bin bale counts and hay feeder fill/forage mix from live feed inventory.
+ */
+export function computeHayVisualState(
+  grassHay: number,
+  alfalfa: number,
+  storageCapacity = 220
+): HayStockVisual {
+  const g = Math.max(0, grassHay);
+  const a = Math.max(0, alfalfa);
+  const total = g + a;
+  if (total <= 0) {
+    return { fillRatio: 0, totalBales: 0, grassBales: 0, alfalfaBales: 0, alfalfaRatio: 0 };
+  }
+  const refCap = Math.max(60, storageCapacity * 0.5);
+  const fillRatio = Math.min(1, total / refCap);
+  const totalBales =
+    fillRatio >= 0.78 ? 4 : fillRatio >= 0.45 ? 3 : fillRatio >= 0.2 ? 2 : 1;
+  const alfalfaRatio = a / total;
+
+  let alfalfaBales = 0;
+  if (a > 0 && g === 0) {
+    alfalfaBales = totalBales;
+  } else if (a > 0 && g > 0) {
+    alfalfaBales =
+      totalBales === 1
+        ? a > g
+          ? 1
+          : 0
+        : Math.max(1, Math.min(totalBales - 1, Math.round(totalBales * alfalfaRatio)));
+  }
+  const grassBales = totalBales - alfalfaBales;
+  return { fillRatio, totalBales, grassBales, alfalfaBales, alfalfaRatio };
+}
+
 /**
  * Draw interior and outdoor tile objects centered at (cx, cy).
  */
@@ -2541,6 +2589,7 @@ export function drawTileObject(
     troughLevel?: number;
     tackCondition?: number;
     flowerWater?: number;
+    hayStock?: HayStockVisual;
     biome?: BiomeId;
     tileSeed?: number;
     /** Screen-space 4-way orientation (0..3) derived from (object.facing - cameraRotation + 4) & 3 */
@@ -2876,10 +2925,47 @@ export function drawTileObject(
     }
 
     case 'hay_bin': {
-      // Stacked 3D isometric golden hay bales with twine ties, depth-sorted across all 4 rotations
-      const drawBale = (bx: number, by: number, bz: number) => {
-        isoBox(bx - 5, by - 3.5, bz, bx + 5, by + 3.5, bz + 6, '#f0d378', '#dfb44b', '#c29732', '#7a5a18');
-        ctx.strokeStyle = '#85601a';
+      // Wooden barn hay pallet + dynamic 0-4 stacked bales reflecting live Grass Hay (golden) & Alfalfa (leafy green) stock!
+      const stock = meta?.hayStock ?? {
+        fillRatio: 1,
+        totalBales: 4,
+        grassBales: 4,
+        alfalfaBales: 0,
+        alfalfaRatio: 0,
+      };
+
+      // Low slatted timber pallet on the barn floor (always visible when empty or partially stocked!)
+      isoBox(-8.5, -7.5, 0, 8.5, 7.5, 1.4, '#9c6e3e', '#7a522b', '#613f1e', '#3d2610');
+      ctx.strokeStyle = 'rgba(48, 28, 12, 0.45)';
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      for (const sy of [-4, 0, 4]) {
+        ctx.moveTo(ix(-8.2, sy), iy(-8.2, sy, 1.45));
+        ctx.lineTo(ix(8.2, sy), iy(8.2, sy, 1.45));
+      }
+      ctx.stroke();
+
+      if (stock.totalBales === 0) {
+        // A few stray wisps of hay on the empty wooden pallet
+        ctx.strokeStyle = '#d4b255';
+        ctx.lineWidth = 1.0;
+        ctx.beginPath();
+        ctx.moveTo(ix(-4, -2), iy(-4, -2, 1.6));
+        ctx.lineTo(ix(-1, -1), iy(-1, -1, 1.6));
+        ctx.moveTo(ix(2, 2.5), iy(2, 2.5, 1.6));
+        ctx.lineTo(ix(5, 1.5), iy(5, 1.5, 1.6));
+        ctx.stroke();
+        break;
+      }
+
+      const drawBale = (bx: number, by: number, bz: number, isAlfalfa: boolean) => {
+        if (isAlfalfa) {
+          isoBox(bx - 5, by - 3.5, bz, bx + 5, by + 3.5, bz + 6, '#8cb863', '#6b9647', '#517534', '#2d471a');
+          ctx.strokeStyle = '#7a5926';
+        } else {
+          isoBox(bx - 5, by - 3.5, bz, bx + 5, by + 3.5, bz + 6, '#f2d579', '#dfb44b', '#c29732', '#7a5a18');
+          ctx.strokeStyle = '#85601a';
+        }
         ctx.lineWidth = 0.85;
         ctx.beginPath();
         for (const ox of [-2, 2]) {
@@ -2893,15 +2979,33 @@ export function drawTileObject(
           }
         }
         ctx.stroke();
+        // Subtle clover/blossom flecks on top of lush leafy Alfalfa bales
+        if (isAlfalfa) {
+          ctx.fillStyle = 'rgba(182, 138, 214, 0.72)';
+          ctx.fillRect(ix(bx - 2.2, by - 0.8), iy(bx - 2.2, by - 0.8, bz + 6.2), 1.4, 1.0);
+          ctx.fillRect(ix(bx + 1.4, by + 0.9), iy(bx + 1.4, by + 0.9, bz + 6.2), 1.2, 0.9);
+        }
       };
-      const baseBales: [number, number][] = [
-        [-3, -3],
-        [3.5, 2],
-        [-3, 4.5],
+
+      // Assign forage types to the visible bale slots (Alfalfa bales placed prominently on front/top slots!)
+      const slotSpecs: { x: number; y: number; z: number }[] = [
+        { x: -3, y: -3, z: 1.4 },
+        { x: 3.5, y: 2, z: 1.4 },
+        { x: -3, y: 4.5, z: 1.4 },
+        { x: 0, y: 0.5, z: 7.4 },
       ];
-      baseBales.sort((a, b) => isoDepth(a[0], a[1]) - isoDepth(b[0], b[1]));
-      for (const [bx, by] of baseBales) drawBale(bx, by, 0);
-      drawBale(0, 0.5, 6);
+      const activeSlots = slotSpecs.slice(0, stock.totalBales).map((slot, idx) => ({
+        ...slot,
+        isAlfalfa: idx >= stock.grassBales,
+      }));
+      // Sort ground-tier bales back-to-front by screen depth, then draw top-tier bale on top
+      const groundBales = activeSlots
+        .filter((s) => s.z < 5)
+        .sort((a, b) => isoDepth(a.x, a.y) - isoDepth(b.x, b.y));
+      for (const s of groundBales) drawBale(s.x, s.y, s.z, s.isAlfalfa);
+      for (const s of activeSlots) {
+        if (s.z >= 5) drawBale(s.x, s.y, s.z, s.isAlfalfa);
+      }
       break;
     }
 
@@ -3129,9 +3233,55 @@ export function drawTileObject(
       }
       ctx.stroke();
 
-      // Isometric wooden hay crib base & golden hay mound
-      isoBox(-8, -5.5, 0, 8, 5.5, 5.5, '#c7973c', '#8c5c30', '#6e4722', '#422911');
-      isoBox(-6.5, -4, 5, 6.5, 4, 9.5, '#f2d372', '#dfb449', '#c2952e', '#8c691c');
+      // Isometric wooden hay crib base + dynamic hay mound reflecting Grass Hay (golden), Alfalfa (leafy green), or empty!
+      const stock = meta?.hayStock ?? {
+        fillRatio: 1,
+        totalBales: 4,
+        grassBales: 4,
+        alfalfaBales: 0,
+        alfalfaRatio: 0,
+      };
+      const cribTopCol = stock.totalBales === 0 ? '#5c3b1e' : stock.alfalfaRatio >= 0.65 ? '#75994d' : '#c7973c';
+      isoBox(-8, -5.5, 0, 8, 5.5, 5.5, cribTopCol, '#8c5c30', '#6e4722', '#422911');
+
+      if (stock.fillRatio > 0) {
+        const moundTopZ = 5.9 + stock.fillRatio * 4.2;
+        if (stock.alfalfaRatio <= 0.02) {
+          // Pure golden Grass Hay mound
+          isoBox(-6.5, -4, 5, 6.5, 4, moundTopZ, '#f2d372', '#dfb449', '#c2952e', '#8c691c');
+        } else if (stock.alfalfaRatio >= 0.98) {
+          // Pure leafy green Alfalfa mound + subtle lavender blossom flecks
+          isoBox(-6.5, -4, 5, 6.5, 4, moundTopZ, '#8cb863', '#6b9647', '#517534', '#2d471a');
+          ctx.fillStyle = 'rgba(182, 138, 214, 0.75)';
+          ctx.fillRect(ix(-3, -1), iy(-3, -1, moundTopZ + 0.2), 1.5, 1.1);
+          ctx.fillRect(ix(2.5, 1), iy(2.5, 1, moundTopZ + 0.2), 1.4, 1.0);
+        } else {
+          // Mixed Grass Hay & Alfalfa split proportionally across the crib (depth-sorted!)
+          const splitX = -6.5 + 13 * (1 - stock.alfalfaRatio);
+          const halves = [
+            {
+              x0: -6.5,
+              x1: splitX,
+              isAlfalfa: false,
+              depth: isoDepth((-6.5 + splitX) * 0.5, 0),
+            },
+            {
+              x0: splitX,
+              x1: 6.5,
+              isAlfalfa: true,
+              depth: isoDepth((splitX + 6.5) * 0.5, 0),
+            },
+          ].sort((a, b) => a.depth - b.depth);
+          for (const h of halves) {
+            if (h.x1 - h.x0 < 0.8) continue;
+            if (h.isAlfalfa) {
+              isoBox(h.x0, -4, 5, h.x1, 4, moundTopZ, '#8cb863', '#6b9647', '#517534', '#2d471a');
+            } else {
+              isoBox(h.x0, -4, 5, h.x1, 4, moundTopZ, '#f2d372', '#dfb449', '#c2952e', '#8c691c');
+            }
+          }
+        }
+      }
 
       // Front corner posts & rack bars on the visible long side
       ctx.strokeStyle = '#5c391c';

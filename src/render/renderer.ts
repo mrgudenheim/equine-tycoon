@@ -413,7 +413,8 @@ function drawEdgeCoord(
     }
   }
 
-  drawEdgeStructure(ctx, p1, p2, edgeType, alpha, dur, portalParam);
+  const edgeSeed = (edge.orientation === 'h' ? 0 : 10000) + edge.y * 131 + edge.x * 17;
+  drawEdgeStructure(ctx, p1, p2, edgeType, alpha, dur, portalParam, edgeSeed);
 
   if (portalCtx && deferredEdgeOverlays.size > 0) {
     const eKey = portalEdgeKey(edge.orientation, edge.x, edge.y, world.size);
@@ -920,9 +921,12 @@ export function renderWorld(
         drawEdgeForRotatedSide(ctx, world, wx, wy, 3, rot, showMaint, portalCtx);
       }
 
-      // Tile interior object (front-curb pathside props are deferred until after entities on this tile!)
+      // Tile interior object (front-curb pathside props & front stall partitions are drawn after entities on this tile!)
       const tile = tiles[wy][wx];
       let frontPathObjSide: (0 | 1 | 2 | 3) | undefined = undefined;
+      let stallCenterX = 0;
+      let stallCenterY = 0;
+      let hasStallFront = false;
       if (tile.object) {
         const edgeSide = computePathEdgeSide(world, wx, wy, rot, tile.object.type);
         if (edgeSide === 1 || edgeSide === 2) {
@@ -931,24 +935,24 @@ export function renderWorld(
           fillTilePolygon(wx, wy, heights, rot, size, scratchQuad);
           const cx = (scratchQuad[0].sx + scratchQuad[2].sx) * 0.5;
           const cy = (scratchQuad[0].sy + scratchQuad[2].sy) * 0.5;
+          const isStall = tile.object.type === 'stall';
+          if (isStall) {
+            stallCenterX = cx;
+            stallCenterY = cy;
+            hasStallFront = true;
+          }
           drawTileObject(ctx, cx, cy, tile.object.type, 1, {
             troughLevel: tile.object.troughLevel,
             tackCondition: tile.object.tackCondition,
+            cleanliness: tile.object.cleanliness,
             flowerWater: tile.flowerWater,
             hayStock,
             biome,
             tileSeed: wx * 13 + wy * 7,
             facing: (((tile.object.facing ?? 0) - rot + 4) & 3) as Rotation,
             pathEdgeSide: edgeSide,
+            stallLayer: isStall ? 'back' : undefined,
           });
-          // Dirty stall bedding tint when cleanliness drops
-          if (tile.object.type === 'stall' && (tile.object.cleanliness ?? 100) < 65) {
-            const dirtAlpha = Math.min(0.45, ((65 - (tile.object.cleanliness ?? 65)) / 65) * 0.45);
-            ctx.fillStyle = `rgba(72, 48, 22, ${dirtAlpha.toFixed(2)})`;
-            ctx.beginPath();
-            ctx.ellipse(cx, cy + 1, 14, 7, 0, 0, Math.PI * 2);
-            ctx.fill();
-          }
         }
       }
 
@@ -984,6 +988,16 @@ export function renderWorld(
           const isSel = opts.selection?.kind === 'guest' && opts.selection.id === g.id;
           drawGuestSprite(ctx, pt.sx, pt.sy, g, isSel, rot);
         }
+      }
+
+      // Front stall partitions / Dutch V-yoke aisle front (drawn cleanly in front of horses standing in stalls!)
+      if (hasStallFront && tile.object) {
+        drawTileObject(ctx, stallCenterX, stallCenterY, 'stall', 1, {
+          cleanliness: tile.object.cleanliness,
+          tileSeed: wx * 13 + wy * 7,
+          facing: (((tile.object.facing ?? 0) - rot + 4) & 3) as Rotation,
+          stallLayer: 'front',
+        });
       }
 
       // Front-curb pathside props (benches, trash bins, hitching posts) drawn cleanly in front of passing entities!

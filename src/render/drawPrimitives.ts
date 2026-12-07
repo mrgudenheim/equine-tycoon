@@ -1772,7 +1772,8 @@ export function drawEdgeStructure(
   type: EdgeType,
   alpha = 1,
   durability = 100,
-  portal?: PortalRenderParams
+  portal?: PortalRenderParams,
+  edgeSeed = 0
 ): void {
   if (type === 'none') return;
   ctx.save();
@@ -1981,25 +1982,298 @@ export function drawEdgeStructure(
     parts.sort((a, b) => a.sy - b.sy);
     for (const part of parts) part.draw();
   } else if (type === 'fence_stone') {
-    const h = 12;
-    ctx.beginPath();
-    ctx.moveTo(p1.sx, p1.sy);
-    ctx.lineTo(p2.sx, p2.sy);
-    ctx.lineTo(p2.sx, p2.sy - h);
-    ctx.lineTo(p1.sx, p1.sy - h);
-    ctx.closePath();
-    ctx.fillStyle = isRightFacing ? '#7d7b74' : '#94928a';
-    ctx.fill();
-    ctx.strokeStyle = '#4e4d47';
-    ctx.lineWidth = 1.2;
-    ctx.stroke();
-    // Stone course line
-    ctx.beginPath();
-    ctx.moveTo(p1.sx, p1.sy - h * 0.5);
-    ctx.lineTo(p2.sx, p2.sy - h * 0.5);
-    ctx.strokeStyle = 'rgba(55, 52, 46, 0.55)';
-    ctx.lineWidth = 1;
-    ctx.stroke();
+    const h = 13.5;
+    const capBot = 11.2;
+    // Exact orthogonal isometric thickness vector pointing toward the back (negative screen Y)
+    let tx = ux;
+    let ty = -uy;
+    if (ty > 0) {
+      tx = -tx;
+      ty = -ty;
+    }
+    const thickScale = 0.095; // ~3.0px X, -1.5px Y chunky 3D dry-stack wall thickness
+    const halfThick = thickScale * 0.5;
+    const offX = tx * thickScale;
+    const offY = ty * thickScale;
+    // Center the wall cleanly on the tile edge: front face at -0.5*off, back face at +0.5*off
+    const fx = (t: number) => p1.sx + ux * t - offX * 0.5;
+    const fy = (t: number, z = 0) => p1.sy + uy * t - offY * 0.5 - z;
+    const bx = (t: number) => p1.sx + ux * t + offX * 0.5;
+    const by = (t: number, z = 0) => p1.sy + uy * t + offY * 0.5 - z;
+
+    const stoneHash = (n: number): number => {
+      const s = Math.sin(edgeSeed * 19.37 + n * 73.13 + 4.19) * 43758.5453;
+      return s - Math.floor(s);
+    };
+    const faceShift = isRightFacing ? -13 : 5;
+    const endFaceShift = isRightFacing ? 5 : -13;
+    const frontEndIsMax = p2.sy >= p1.sy;
+    const stonePalette = ['#8f8a7f', '#9a9488', '#837f76', '#9d988d', '#7c7870', '#a39d90'];
+    const capPalette = ['#c2bdb0', '#b7b2a5', '#cbc6b8', '#aea99c'];
+    const mortarCol = '#47433c';
+    const outlineCol = '#34312b';
+
+    const drawWallSection = (
+      tStart: number,
+      tEnd: number,
+      secH: number,
+      withCoping: boolean,
+      courseCount: number
+    ) => {
+      const span = tEnd - tStart;
+      if (span <= 0.02) return;
+      const bodyTop = withCoping ? secH - 2.3 : secH;
+      const visEndT = frontEndIsMax ? tEnd : tStart;
+
+      // Ground-contact ambient occlusion strip along the front base & visible end-cap base
+      ctx.save();
+      ctx.strokeStyle = 'rgba(24, 21, 16, 0.30)';
+      ctx.lineWidth = 3.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(fx(tStart), fy(tStart, -0.8));
+      ctx.lineTo(fx(tEnd), fy(tEnd, -0.8));
+      ctx.lineTo(bx(visEndT), by(visEndT, -0.8));
+      ctx.stroke();
+      ctx.restore();
+
+      // Solid mortar backing quad for the front masonry face
+      ctx.beginPath();
+      ctx.moveTo(fx(tStart), fy(tStart, 0));
+      ctx.lineTo(fx(tEnd), fy(tEnd, 0));
+      ctx.lineTo(fx(tEnd), fy(tEnd, bodyTop));
+      ctx.lineTo(fx(tStart), fy(tStart, bodyTop));
+      ctx.closePath();
+      ctx.fillStyle = mortarCol;
+      ctx.fill();
+
+      // Staggered running-bond dry-stack fieldstone courses
+      const courseH = bodyTop / courseCount;
+      for (let c = 0; c < courseCount; c++) {
+        const z0 = c * courseH + 0.35;
+        const z1 = (c + 1) * courseH - 0.3;
+        const baseBlocks = Math.max(1, Math.round((c === 0 ? 3 : c === 1 ? 4 : 3.5) * span));
+        const stagger = c % 2 === 1 ? 0.45 / baseBlocks : 0;
+
+        // Build stone joint splits along [tStart, tEnd]
+        const joints: number[] = [tStart];
+        for (let i = 1; i < baseBlocks; i++) {
+          const jitter = (stoneHash(c * 17 + i * 5) - 0.5) * (0.28 / baseBlocks);
+          const raw = tStart + span * (i / baseBlocks + stagger * 0.35 + jitter);
+          if (raw > joints[joints.length - 1] + 0.07 && raw < tEnd - 0.07) {
+            joints.push(raw);
+          }
+        }
+        joints.push(tEnd);
+
+        for (let b = 0; b < joints.length - 1; b++) {
+          const a0 = joints[b] + (b === 0 ? 0.008 : 0.014);
+          const a1 = joints[b + 1] - (b === joints.length - 2 ? 0.008 : 0.014);
+          if (a1 <= a0 + 0.01) continue;
+          const pick = Math.floor(stoneHash(c * 31 + b * 11 + 3) * stonePalette.length);
+          const courseDarken = c === 0 ? -8 : c === 1 ? 0 : 5;
+          const wornShift = isWorn ? -9 : 0;
+          const stoneCol = shadeHex(stonePalette[pick], faceShift + courseDarken + wornShift);
+
+          ctx.beginPath();
+          ctx.moveTo(fx(a0), fy(a0, z0));
+          ctx.lineTo(fx(a1), fy(a1, z0));
+          ctx.lineTo(fx(a1), fy(a1, z1));
+          ctx.lineTo(fx(a0), fy(a0, z1));
+          ctx.closePath();
+          ctx.fillStyle = stoneCol;
+          ctx.fill();
+
+          // Crisp sunlit bevel highlight along top edge of each fieldstone
+          ctx.strokeStyle = isRightFacing
+            ? 'rgba(230, 226, 214, 0.22)'
+            : 'rgba(248, 244, 232, 0.36)';
+          ctx.lineWidth = 0.75;
+          ctx.beginPath();
+          ctx.moveTo(fx(a0), fy(a0, z1 - 0.25));
+          ctx.lineTo(fx(a1), fy(a1, z1 - 0.25));
+          ctx.stroke();
+        }
+      }
+
+      // Outer ink frame for the front masonry wall body
+      ctx.strokeStyle = outlineCol;
+      ctx.lineWidth = 1.05;
+      ctx.beginPath();
+      ctx.moveTo(fx(tStart), fy(tStart, 0));
+      ctx.lineTo(fx(tEnd), fy(tEnd, 0));
+      ctx.lineTo(fx(tEnd), fy(tEnd, bodyTop));
+      ctx.lineTo(fx(tStart), fy(tStart, bodyTop));
+      ctx.closePath();
+      ctx.stroke();
+
+      // 3D Vertical End-Cap Masonry Face on the camera-facing end of the stone wall!
+      ctx.beginPath();
+      ctx.moveTo(fx(visEndT), fy(visEndT, 0));
+      ctx.lineTo(bx(visEndT), by(visEndT, 0));
+      ctx.lineTo(bx(visEndT), by(visEndT, bodyTop));
+      ctx.lineTo(fx(visEndT), fy(visEndT, bodyTop));
+      ctx.closePath();
+      ctx.fillStyle = mortarCol;
+      ctx.fill();
+
+      for (let c = 0; c < courseCount; c++) {
+        const z0 = c * courseH + 0.35;
+        const z1 = (c + 1) * courseH - 0.3;
+        const pick = Math.floor(stoneHash(c * 23 + 7) * stonePalette.length);
+        const courseDarken = c === 0 ? -8 : c === 1 ? 0 : 5;
+        const wornShift = isWorn ? -9 : 0;
+        ctx.beginPath();
+        ctx.moveTo(fx(visEndT), fy(visEndT, z0));
+        ctx.lineTo(bx(visEndT), by(visEndT, z0));
+        ctx.lineTo(bx(visEndT), by(visEndT, z1));
+        ctx.lineTo(fx(visEndT), fy(visEndT, z1));
+        ctx.closePath();
+        ctx.fillStyle = shadeHex(stonePalette[pick], endFaceShift + courseDarken + wornShift);
+        ctx.fill();
+      }
+      ctx.strokeStyle = outlineCol;
+      ctx.lineWidth = 1.05;
+      ctx.beginPath();
+      ctx.moveTo(fx(visEndT), fy(visEndT, 0));
+      ctx.lineTo(bx(visEndT), by(visEndT, 0));
+      ctx.lineTo(bx(visEndT), by(visEndT, bodyTop));
+      ctx.lineTo(fx(visEndT), fy(visEndT, bodyTop));
+      ctx.closePath();
+      ctx.stroke();
+
+      // Subtle olive-moss tuft tucked into a mortar crevice on intact walls
+      if (!isBroken && stoneHash(91) > 0.42 && span > 0.35) {
+        const mt = tStart + span * (0.28 + stoneHash(97) * 0.44);
+        const mz = courseH * (stoneHash(101) > 0.5 ? 1 : 2);
+        ctx.fillStyle = 'rgba(98, 126, 62, 0.68)';
+        ctx.beginPath();
+        ctx.ellipse(fx(mt), fy(mt, mz), 2.3, 1.1, 0, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      if (withCoping) {
+        // Chunky overhanging 3D weathered limestone coping stones along the wall crest!
+        const capCount = Math.max(1, Math.round(3.4 * span));
+        const ov = 0.14; // slight overhang beyond front & back wall face
+        const ovT = halfThick * ov;
+        const capStart = tStart - ovT;
+        const capEnd = tEnd + ovT;
+        const capSpan = capEnd - capStart;
+        const cfx = (t: number) => p1.sx + ux * t - offX * (0.5 + ov);
+        const cfy = (t: number, z: number) => p1.sy + uy * t - offY * (0.5 + ov) - z;
+        const cbx = (t: number) => p1.sx + ux * t + offX * (0.5 + ov);
+        const cby = (t: number, z: number) => p1.sy + uy * t + offY * (0.5 + ov) - z;
+
+        // Soft cast lip shadow directly beneath overhanging coping slabs
+        ctx.strokeStyle = 'rgba(28, 25, 20, 0.36)';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.moveTo(fx(tStart), fy(tStart, bodyTop - 0.5));
+        ctx.lineTo(fx(tEnd), fy(tEnd, bodyTop - 0.5));
+        ctx.stroke();
+
+        for (let i = 0; i < capCount; i++) {
+          const a0 = capStart + (capSpan * i) / capCount;
+          const a1 = capStart + (capSpan * (i + 1)) / capCount;
+          const wornDip = isWorn && i === Math.floor(capCount / 2) ? 1.0 : 0;
+          const zTop = secH - wornDip;
+          const zBot = bodyTop - 0.1 - wornDip * 0.5;
+          const capBase = capPalette[Math.floor(stoneHash(53 + i * 13) * capPalette.length)];
+          const topFill = shadeHex(capBase, isWorn ? -6 : 4);
+          const lipFill = shadeHex(capBase, faceShift - 18);
+          const endLipFill = shadeHex(capBase, endFaceShift - 18);
+
+          // Coping stone front bevel lip
+          ctx.beginPath();
+          ctx.moveTo(cfx(a0), cfy(a0, zBot));
+          ctx.lineTo(cfx(a1), cfy(a1, zBot));
+          ctx.lineTo(cfx(a1), cfy(a1, zTop));
+          ctx.lineTo(cfx(a0), cfy(a0, zTop));
+          ctx.closePath();
+          ctx.fillStyle = lipFill;
+          ctx.fill();
+          ctx.strokeStyle = outlineCol;
+          ctx.lineWidth = 0.85;
+          ctx.stroke();
+
+          // Coping stone 3D end-cap bevel lip on the camera-facing end slab
+          if ((frontEndIsMax && i === capCount - 1) || (!frontEndIsMax && i === 0)) {
+            const endCapT = frontEndIsMax ? a1 : a0;
+            ctx.beginPath();
+            ctx.moveTo(cfx(endCapT), cfy(endCapT, zBot));
+            ctx.lineTo(cbx(endCapT), cby(endCapT, zBot));
+            ctx.lineTo(cbx(endCapT), cby(endCapT, zTop));
+            ctx.lineTo(cfx(endCapT), cfy(endCapT, zTop));
+            ctx.closePath();
+            ctx.fillStyle = endLipFill;
+            ctx.fill();
+            ctx.strokeStyle = outlineCol;
+            ctx.lineWidth = 0.85;
+            ctx.stroke();
+          }
+
+          // Coping stone sunlit 3D top face
+          ctx.beginPath();
+          ctx.moveTo(cfx(a0), cfy(a0, zTop));
+          ctx.lineTo(cfx(a1), cfy(a1, zTop));
+          ctx.lineTo(cbx(a1), cby(a1, zTop));
+          ctx.lineTo(cbx(a0), cby(a0, zTop));
+          ctx.closePath();
+          ctx.fillStyle = topFill;
+          ctx.fill();
+          ctx.strokeStyle = outlineCol;
+          ctx.lineWidth = 0.85;
+          ctx.stroke();
+        }
+      } else {
+        // Broken top rough edge cap
+        ctx.beginPath();
+        ctx.moveTo(fx(tStart), fy(tStart, bodyTop));
+        ctx.lineTo(fx(tEnd), fy(tEnd, bodyTop));
+        ctx.lineTo(bx(tEnd), by(tEnd, bodyTop));
+        ctx.lineTo(bx(tStart), by(tStart, bodyTop));
+        ctx.closePath();
+        ctx.fillStyle = shadeHex('#9a9589', -4);
+        ctx.fill();
+        ctx.strokeStyle = outlineCol;
+        ctx.lineWidth = 0.85;
+        ctx.stroke();
+      }
+    };
+
+    if (isBroken) {
+      // Crumbled breach in middle of stone wall with intact stepped ends & tumbled rubble
+      drawWallSection(-halfThick, 0.3, h, true, 3);
+      drawWallSection(0.3, 0.72, 4.4, false, 1);
+      drawWallSection(0.72, 1 + halfThick, h, true, 3);
+      // Scattered tumbled rubble stones at the breach base
+      for (let r = 0; r < 4; r++) {
+        const rt = 0.34 + r * 0.11;
+        const rx = fx(rt) + (stoneHash(200 + r) - 0.5) * 4;
+        const ry = fy(rt, 0.5) + (stoneHash(210 + r) - 0.3) * 3.5;
+        ctx.fillStyle = shadeHex('#8f8a7f', faceShift + (r % 2 === 0 ? 6 : -6));
+        ctx.strokeStyle = outlineCol;
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.ellipse(rx, ry, 2.3, 1.4, (r - 1.5) * 0.3, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+      // Red maintenance warning badge
+      const mx = (p1.sx + p2.sx) * 0.5;
+      const my = (p1.sy + p2.sy) * 0.5 - capBot - 6;
+      ctx.fillStyle = '#d93838';
+      ctx.beginPath();
+      ctx.arc(mx, my, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.font = 'bold 9px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('!', mx, my + 3);
+    } else {
+      drawWallSection(-halfThick, 1 + halfThick, h, true, 3);
+    }
   } else if (type === 'pasture_gate') {
     const h = 15;
     const hinge = ptOnEdge(0.05);
@@ -3054,6 +3328,7 @@ export function drawTileObject(
   meta?: {
     troughLevel?: number;
     tackCondition?: number;
+    cleanliness?: number;
     flowerWater?: number;
     hayStock?: HayStockVisual;
     biome?: BiomeId;
@@ -3062,6 +3337,8 @@ export function drawTileObject(
     facing?: Rotation;
     /** Rotated screen side (0=back-right, 1=front-right, 2=front-left, 3=back-left) when tucked onto a path curb */
     pathEdgeSide?: 0 | 1 | 2 | 3;
+    /** Split rendering for stalls so front Dutch stall doors/rails draw in front of horses standing inside */
+    stallLayer?: 'all' | 'back' | 'front';
   }
 ): void {
   if (type === 'none') return;
@@ -3316,77 +3593,425 @@ export function drawTileObject(
 
   switch (type) {
     case 'stall': {
-      // Straw bedding diamond
-      ctx.beginPath();
-      ctx.moveTo(ix(-11, -11), iy(-11, -11));
-      ctx.lineTo(ix(11, -11), iy(11, -11));
-      ctx.lineTo(ix(11, 11), iy(11, 11));
-      ctx.lineTo(ix(-11, 11), iy(-11, 11));
-      ctx.closePath();
-      ctx.fillStyle = '#e0be67';
-      ctx.fill();
-      ctx.strokeStyle = '#a88435';
-      ctx.lineWidth = 1;
-      ctx.stroke();
+      const layer = meta?.stallLayer ?? 'all';
+      const drawBack = layer === 'all' || layer === 'back';
+      const drawFront = layer === 'all' || layer === 'front';
+      const clean = Math.max(0, Math.min(100, meta?.cleanliness ?? 100));
+      const dirtFactor = Math.max(0, Math.min(1, (78 - clean) / 78));
+      const seed = meta?.tileSeed ?? 0;
+      const sh = (n: number): number => {
+        const v = Math.sin(seed * 17.3 + n * 61.7 + 2.9) * 43758.5453;
+        return v - Math.floor(v);
+      };
 
-      // Two L-shaped wooden stall partition walls (oy = -11 & ox = -11), sorted back-to-front!
-      const walls = [
-        {
-          ax: -11, ay: -11, bx: 11, by: -11,
-          depth: isoDepth(0, -11),
-          hasBars: false,
-          col: '#754b27',
-        },
-        {
-          ax: -11, ay: -11, bx: -11, by: 11,
-          depth: isoDepth(-11, 0),
-          hasBars: true,
-          col: '#8c5d33',
-        },
-      ].sort((a, b) => a.depth - b.depth);
-
-      const drawWall = (w: (typeof walls)[number]) => {
-        const isFront = w.depth > 0;
-        const wallH = isFront ? 10 : 15;
-        ctx.beginPath();
-        ctx.moveTo(ix(w.ax, w.ay), iy(w.ax, w.ay, 0));
-        ctx.lineTo(ix(w.bx, w.by), iy(w.bx, w.by, 0));
-        ctx.lineTo(ix(w.bx, w.by), iy(w.bx, w.by, wallH));
-        ctx.lineTo(ix(w.ax, w.ay), iy(w.ax, w.ay, wallH));
-        ctx.closePath();
-        ctx.fillStyle = w.col;
-        ctx.fill();
-        ctx.strokeStyle = '#4a2e16';
-        ctx.lineWidth = 1;
-        ctx.stroke();
-
-        if (w.hasBars) {
-          ctx.strokeStyle = '#33363b';
-          ctx.lineWidth = 1.2;
-          for (let i = 1; i <= 3; i++) {
-            const t = i / 4;
-            const px = w.ax + (w.bx - w.ax) * t;
-            const py = w.ay + (w.by - w.ay) * t;
-            ctx.beginPath();
-            ctx.moveTo(ix(px, py), iy(px, py, wallH - 6));
-            ctx.lineTo(ix(px, py), iy(px, py, wallH));
-            ctx.stroke();
-          }
+      const drawBrassPost = (px: number, py: number, postH: number, withFinial: boolean) => {
+        isoBox(
+          px - 1.15,
+          py - 1.15,
+          0,
+          px + 1.15,
+          py + 1.15,
+          postH,
+          '#8f5f34',
+          '#6e4422',
+          '#573418',
+          '#331e0d'
+        );
+        if (withFinial) {
+          const fx = ix(px, py);
+          const fy = iy(px, py, postH + 1.4);
+          ctx.fillStyle = '#dba93b';
+          ctx.strokeStyle = '#5c4110';
+          ctx.lineWidth = 0.7;
+          ctx.beginPath();
+          ctx.arc(fx, fy, 1.85, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#fff0b3';
+          ctx.beginPath();
+          ctx.arc(fx - 0.55, fy - 0.55, 0.6, 0, Math.PI * 2);
+          ctx.fill();
         }
       };
 
-      // Draw back walls before interior hay crib/water bucket, front walls after!
-      for (const w of walls) if (w.depth <= 0) drawWall(w);
+      const drawPlankSeams = (
+        ax: number,
+        ay: number,
+        bx: number,
+        by: number,
+        zBot: number,
+        zTop: number,
+        count: number
+      ) => {
+        ctx.strokeStyle = 'rgba(46, 26, 12, 0.42)';
+        ctx.lineWidth = 0.75;
+        ctx.beginPath();
+        for (let i = 1; i < count; i++) {
+          const t = i / count;
+          const px = ax + (bx - ax) * t;
+          const py = ay + (by - ay) * t;
+          ctx.moveTo(ix(px, py), iy(px, py, zBot));
+          ctx.lineTo(ix(px, py), iy(px, py, zTop));
+        }
+        ctx.stroke();
+      };
 
-      // Corner hay crib + feed bucket rotated cleanly with the stall
-      ctx.fillStyle = '#d9ae43';
-      ctx.beginPath();
-      ctx.arc(ix(-5, -5), iy(-5, -5, 3), 4.6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#4479a6';
-      ctx.fillRect(ix(4, -5) - 3, iy(4, -5, 4), 6, 5);
+      const drawWallPart = (kind: 'back' | 'left' | 'right' | 'aisle', isFrontSide: boolean) => {
+        if (kind === 'back') {
+          const wallH = isFrontSide ? 8.6 : 16.2;
+          // Thick 3D tongue-and-groove oak back wall (oy = -14..-12.6)
+          isoBox(
+            -13.8,
+            -14.0,
+            0,
+            13.8,
+            -12.5,
+            wallH,
+            '#9c6b3d',
+            '#7e5029',
+            '#663f1e',
+            '#3b2310'
+          );
+          // Darker lower kickboard band along the visible face
+          const faceY = isFrontSide ? -14.0 : -12.5;
+          ctx.beginPath();
+          ctx.moveTo(ix(-13.4, faceY), iy(-13.4, faceY, 0.2));
+          ctx.lineTo(ix(13.4, faceY), iy(13.4, faceY, 0.2));
+          ctx.lineTo(ix(13.4, faceY), iy(13.4, faceY, 3.8));
+          ctx.lineTo(ix(-13.4, faceY), iy(-13.4, faceY, 3.8));
+          ctx.closePath();
+          ctx.fillStyle = 'rgba(54, 30, 12, 0.28)';
+          ctx.fill();
+          drawPlankSeams(-13.2, faceY, 13.2, faceY, 0.5, wallH - 0.8, 7);
+          // Heavy top cap rail
+          isoBox(
+            -14.1,
+            -14.2,
+            wallH - 1.1,
+            14.1,
+            -12.3,
+            wallH + 0.4,
+            '#a87646',
+            '#6b4220',
+            '#543217',
+            '#331e0d'
+          );
+          // Back corner posts
+          drawBrassPost(-13.4, -13.4, wallH + 0.8, false);
+          drawBrassPost(13.4, -13.4, wallH + 0.8, false);
+        } else if (kind === 'left' || kind === 'right') {
+          const isRight = kind === 'right';
+          const x0 = isRight ? 12.5 : -14.0;
+          const x1 = isRight ? 14.0 : -12.5;
+          const midX = isRight ? 13.25 : -13.25;
+          const lowerH = isFrontSide ? 7.8 : 10.2;
+          const topH = isFrontSide ? 11.4 : 16.4;
+          // Solid oak lower partition wall (tucks cleanly into front & back corner posts)
+          isoBox(
+            x0,
+            -12.8,
+            0,
+            x1,
+            12.8,
+            lowerH,
+            '#9c6b3d',
+            '#8b5b31',
+            '#734925',
+            '#3b2310'
+          );
+          const faceX = isRight ? (isFrontSide ? 14.0 : 12.5) : isFrontSide ? -14.0 : -12.5;
+          drawPlankSeams(faceX, -12.2, faceX, 12.2, 0.4, lowerH - 0.6, 6);
+          // Middle dark steel channel rail
+          isoBox(
+            x0,
+            -12.8,
+            lowerH,
+            x1,
+            12.8,
+            lowerH + 0.9,
+            '#474c54',
+            '#30343a',
+            '#25282d',
+            '#181a1e'
+          );
+          // Upper wrought-iron horse grille bars so horses in adjacent stalls can socialize
+          ctx.strokeStyle = '#252930';
+          ctx.lineWidth = isFrontSide ? 1.05 : 1.25;
+          ctx.beginPath();
+          for (let i = 1; i <= 5; i++) {
+            const gy = -12.4 + (24.8 * i) / 6;
+            ctx.moveTo(ix(midX, gy), iy(midX, gy, lowerH + 0.7));
+            ctx.lineTo(ix(midX, gy), iy(midX, gy, topH - 0.6));
+          }
+          ctx.stroke();
+          // Top oak-and-iron partition header rail
+          isoBox(
+            x0 - 0.1,
+            -12.9,
+            topH - 1.0,
+            x1 + 0.1,
+            12.9,
+            topH + 0.3,
+            '#a06e40',
+            '#6c4321',
+            '#543217',
+            '#331e0d'
+          );
+        } else {
+          // Classic Equestrian Dutch Stall Front (oy = +12.6..+14.0) with V-yoke cutout, brass finials & nameplate!
+          const sideH = isFrontSide ? 8.6 : 10.6;
+          const yokeH = isFrontSide ? 6.0 : 7.6;
 
-      for (const w of walls) if (w.depth > 0) drawWall(w);
+          // Left & right solid stall front shoulder panels flanking the V-yoke cutout
+          isoBox(-12.8, 12.6, 0, -5.2, 14.0, sideH, '#a37142', '#86572e', '#6d4421', '#3b2310');
+          isoBox(5.2, 12.6, 0, 12.8, 14.0, sideH, '#a37142', '#86572e', '#6d4421', '#3b2310');
+          // Center Dutch door lower section beneath the V-yoke dip
+          isoBox(-5.3, 12.6, 0, 5.3, 14.0, yokeH, '#9b6a3c', '#82542b', '#69411f', '#3b2310');
+
+          // Vertical tongue-and-groove oak door seams + horizontal mid rail
+          const faceY = isFrontSide ? 14.0 : 12.6;
+          drawPlankSeams(-12.4, faceY, -5.5, faceY, 0.4, sideH - 0.4, 3);
+          drawPlankSeams(-4.8, faceY, 4.8, faceY, 0.4, yokeH - 0.4, 4);
+          drawPlankSeams(5.5, faceY, 12.4, faceY, 0.4, sideH - 0.4, 3);
+
+          // Crisp dark steel yoke rim & stall door latch hardware
+          ctx.strokeStyle = '#2b2e33';
+          ctx.lineWidth = 1.4;
+          ctx.beginPath();
+          ctx.moveTo(ix(-12.6, 13.3), iy(-12.6, 13.3, sideH + 0.1));
+          ctx.lineTo(ix(-5.3, 13.3), iy(-5.3, 13.3, sideH + 0.1));
+          ctx.lineTo(ix(-4.3, 13.3), iy(-4.3, 13.3, yokeH + 0.1));
+          ctx.lineTo(ix(4.3, 13.3), iy(4.3, 13.3, yokeH + 0.1));
+          ctx.lineTo(ix(5.3, 13.3), iy(5.3, 13.3, sideH + 0.1));
+          ctx.lineTo(ix(12.6, 13.3), iy(12.6, 13.3, sideH + 0.1));
+          ctx.stroke();
+
+          // Forged iron stall door slide latch on right shoulder + gleaming brass horse nameplate on left shoulder
+          ctx.strokeStyle = '#24262a';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.moveTo(ix(5.4, faceY), iy(5.4, faceY, 5.4));
+          ctx.lineTo(ix(8.6, faceY), iy(8.6, faceY, 5.4));
+          ctx.stroke();
+
+          ctx.beginPath();
+          ctx.moveTo(ix(-11.4, faceY), iy(-11.4, faceY, 4.8));
+          ctx.lineTo(ix(-6.8, faceY), iy(-6.8, faceY, 4.8));
+          ctx.lineTo(ix(-6.8, faceY), iy(-6.8, faceY, 6.9));
+          ctx.lineTo(ix(-11.4, faceY), iy(-11.4, faceY, 6.9));
+          ctx.closePath();
+          ctx.fillStyle = '#e5ba4b';
+          ctx.fill();
+          ctx.strokeStyle = '#5c3f12';
+          ctx.lineWidth = 0.75;
+          ctx.stroke();
+        }
+      };
+
+      const aislePosts = [
+        { x: -13.4, y: 13.4, d: isoDepth(-13.4, 13.4) },
+        { x: 13.4, y: 13.4, d: isoDepth(13.4, 13.4) },
+      ].sort((a, b) => a.d - b.d);
+
+      const walls: { kind: 'back' | 'left' | 'right' | 'aisle'; depth: number }[] = [
+        { kind: 'back' as const, depth: isoDepth(0, -13.3) },
+        { kind: 'left' as const, depth: isoDepth(-13.3, 0) },
+        { kind: 'right' as const, depth: isoDepth(13.3, 0) },
+        { kind: 'aisle' as const, depth: isoDepth(0, 13.3) },
+      ].sort((a, b) => a.depth - b.depth);
+
+      if (drawBack) {
+        // 1. Dark rubber stall mat perimeter curb
+        ctx.beginPath();
+        ctx.moveTo(ix(-14.2, -14.2), iy(-14.2, -14.2));
+        ctx.lineTo(ix(14.2, -14.2), iy(14.2, -14.2));
+        ctx.lineTo(ix(14.2, 14.2), iy(14.2, 14.2));
+        ctx.lineTo(ix(-14.2, 14.2), iy(-14.2, 14.2));
+        ctx.closePath();
+        ctx.fillStyle = '#47413a';
+        ctx.fill();
+        ctx.strokeStyle = '#2d2822';
+        ctx.lineWidth = 0.9;
+        ctx.stroke();
+
+        // 2. Plump layered golden straw bedding (tints smoothly when cleanliness drops!)
+        const strawBase = shadeHex('#e6c468', -Math.round(dirtFactor * 42));
+        const strawHi = shadeHex('#f3da8a', -Math.round(dirtFactor * 36));
+        const strawBank = shadeHex('#cfa446', -Math.round(dirtFactor * 40));
+
+        ctx.beginPath();
+        ctx.moveTo(ix(-13.2, -13.2), iy(-13.2, -13.2));
+        ctx.lineTo(ix(13.2, -13.2), iy(13.2, -13.2));
+        ctx.lineTo(ix(13.2, 13.2), iy(13.2, 13.2));
+        ctx.lineTo(ix(-13.2, 13.2), iy(-13.2, 13.2));
+        ctx.closePath();
+        ctx.fillStyle = strawBase;
+        ctx.fill();
+        ctx.strokeStyle = strawBank;
+        ctx.lineWidth = 1.0;
+        ctx.stroke();
+
+        // Raised sunlit center straw cushion
+        ctx.beginPath();
+        ctx.moveTo(ix(-9.5, -9.5), iy(-9.5, -9.5, 0.5));
+        ctx.lineTo(ix(9.5, -9.5), iy(9.5, -9.5, 0.5));
+        ctx.lineTo(ix(9.5, 9.5), iy(9.5, 9.5, 0.5));
+        ctx.lineTo(ix(-9.5, 9.5), iy(-9.5, 9.5, 0.5));
+        ctx.closePath();
+        ctx.fillStyle = strawHi;
+        ctx.fill();
+
+        // Deterministic fine straw wisps scattered across the bedding
+        ctx.lineCap = 'round';
+        ctx.lineWidth = 0.95;
+        for (let i = 0; i < 14; i++) {
+          const sx = (sh(i * 3 + 1) - 0.5) * 21;
+          const sy = (sh(i * 3 + 2) - 0.5) * 21;
+          const ang = sh(i * 3 + 3) * Math.PI;
+          const dx = Math.cos(ang) * 2.4;
+          const dy = Math.sin(ang) * 2.4;
+          ctx.strokeStyle = i % 2 === 0 ? strawBank : '#faebae';
+          ctx.beginPath();
+          ctx.moveTo(ix(sx - dx, sy - dy), iy(sx - dx, sy - dy, 0.4));
+          ctx.lineTo(ix(sx + dx, sy + dy), iy(sx + dx, sy + dy, 0.4));
+          ctx.stroke();
+        }
+
+        // Soiled damp bedding patches & realistic manure spots when stall needs mucking
+        if (dirtFactor > 0.05) {
+          const spotCount = Math.max(1, Math.round(dirtFactor * 5));
+          for (let s = 0; s < spotCount; s++) {
+            const mx = (sh(70 + s * 2) - 0.5) * 14;
+            const my = (sh(71 + s * 2) - 0.5) * 14;
+            const px = ix(mx, my);
+            const py = iy(mx, my, 0.5);
+            ctx.fillStyle = `rgba(82, 54, 24, ${(0.28 + dirtFactor * 0.34).toFixed(2)})`;
+            ctx.beginPath();
+            ctx.ellipse(px, py, 3.2 + dirtFactor * 1.4, 1.7 + dirtFactor * 0.7, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.fillStyle = '#4c3217';
+            ctx.beginPath();
+            ctx.arc(px - 0.8, py - 0.3, 1.1, 0, Math.PI * 2);
+            ctx.arc(px + 1.0, py + 0.2, 0.95, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+
+        // 3. Draw back stall walls (depth <= 0) + back-facing aisle corner posts before interior furnishings & horses
+        for (const w of walls) {
+          if (w.depth <= 0) drawWallPart(w.kind, false);
+        }
+        for (const p of aislePosts) {
+          if (p.d <= 0) drawBrassPost(p.x, p.y, 14.0, true);
+        }
+
+        // 4. 3D Corner Wrought-Iron Hay Manger (reflects live Grass Hay vs Alfalfa stock!)
+        const stock = meta?.hayStock;
+        const fillRatio = stock ? stock.fillRatio : 1;
+        const alfRatio = stock ? stock.alfalfaRatio : 0;
+        const hayMain =
+          alfRatio > 0.55 ? '#86b35e' : alfRatio > 0.18 ? '#b8ba54' : '#ecc962';
+        const hayDark =
+          alfRatio > 0.55 ? '#5c843c' : alfRatio > 0.18 ? '#8a913a' : '#c99c35';
+
+        const hx = ix(-8.6, -8.6);
+        const hy = iy(-8.6, -8.6, 5.2);
+        // Dark wrought-iron manger backplate & basket
+        if (fillRatio > 0.02) {
+          ctx.fillStyle = hayDark;
+          ctx.beginPath();
+          ctx.ellipse(hx, hy - 1.2, 5.2, 3.2, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = hayMain;
+          ctx.beginPath();
+          ctx.ellipse(hx - 0.3, hy - 2.3, 4.6, 2.7, 0, 0, Math.PI * 2);
+          ctx.fill();
+          // Subtle alfalfa blossom specks or golden hay strands
+          ctx.fillStyle = alfRatio > 0.45 ? '#b99be0' : '#faea9e';
+          ctx.fillRect(hx - 2.2, hy - 3.2, 1.3, 1.1);
+          ctx.fillRect(hx + 1.1, hy - 2.4, 1.2, 1.0);
+        }
+        // Curved wrought-iron manger grate bars in front of the hay
+        ctx.strokeStyle = '#25282e';
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(hx - 5.0, hy - 2.4);
+        ctx.quadraticCurveTo(hx, hy + 2.8, hx + 5.0, hy - 2.4);
+        for (let b = -3.2; b <= 3.2; b += 1.6) {
+          ctx.moveTo(hx + b, hy - 3.4);
+          ctx.lineTo(hx + b * 0.72, hy + 0.9);
+        }
+        ctx.stroke();
+
+        // 5. 3D Hanging Barn Water Bucket on the back wall
+        const bx = ix(7.4, -9.2);
+        const by = iy(7.4, -9.2, 5.4);
+        // Bucket body (tapered cylinder)
+        ctx.beginPath();
+        ctx.moveTo(bx - 3.2, by - 4.2);
+        ctx.lineTo(bx + 3.2, by - 4.2);
+        ctx.lineTo(bx + 2.5, by + 0.8);
+        ctx.quadraticCurveTo(bx, by + 2.0, bx - 2.5, by + 0.8);
+        ctx.closePath();
+        ctx.fillStyle = '#396f9c';
+        ctx.fill();
+        // Right shaded half for crisp 3D cylindrical volume
+        ctx.beginPath();
+        ctx.moveTo(bx, by - 4.2);
+        ctx.lineTo(bx + 3.2, by - 4.2);
+        ctx.lineTo(bx + 2.5, by + 0.8);
+        ctx.quadraticCurveTo(bx + 1.2, by + 1.5, bx, by + 1.4);
+        ctx.closePath();
+        ctx.fillStyle = 'rgba(20, 42, 64, 0.34)';
+        ctx.fill();
+        ctx.strokeStyle = '#1f3b54';
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        ctx.moveTo(bx - 3.2, by - 4.2);
+        ctx.lineTo(bx - 2.5, by + 0.8);
+        ctx.quadraticCurveTo(bx, by + 2.0, bx + 2.5, by + 0.8);
+        ctx.lineTo(bx + 3.2, by - 4.2);
+        ctx.stroke();
+        // Bucket rim & shimmering water surface
+        ctx.fillStyle = '#7ac6e8';
+        ctx.strokeStyle = '#c4d8e8';
+        ctx.lineWidth = 1.0;
+        ctx.beginPath();
+        ctx.ellipse(bx, by - 4.2, 3.3, 1.55, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        // Curved wire handle hooked up to the wall
+        ctx.strokeStyle = '#5a636e';
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        ctx.moveTo(bx - 2.8, by - 4.3);
+        ctx.quadraticCurveTo(bx, by - 7.8, bx + 2.8, by - 4.3);
+        ctx.stroke();
+
+        // 6. Mineral Salt Lick Block mounted on the back timber wall
+        isoBox(
+          -1.4,
+          -12.2,
+          6.8,
+          1.4,
+          -10.0,
+          9.2,
+          '#f8e5e0',
+          '#eac7be',
+          '#d8aca2',
+          '#7a564f'
+        );
+      }
+
+      if (drawFront) {
+        // 7. Draw front stall partitions / Dutch V-yoke aisle stall front + front brass-finial corner posts (AFTER horses!)
+        for (const w of walls) {
+          if (w.depth > 0) drawWallPart(w.kind, true);
+        }
+        for (const p of aislePosts) {
+          if (p.d > 0) drawBrassPost(p.x, p.y, 11.8, true);
+        }
+      }
       break;
     }
 

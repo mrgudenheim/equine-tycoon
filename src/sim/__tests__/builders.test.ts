@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { deserializeWorld, serializeWorld } from '../persistence/serializer';
-import { applyEdgeTool, applyRectBuild, applyTileTool, planRectBuild } from '../world/buildActions';
+import { findPath } from '../systems/pathfinding';
+import { isStallAccessible } from '../world/barnBuilder';
+import {
+  applyEdgeTool,
+  applyRectBuild,
+  applyTileTool,
+  planRectBuild,
+  rotateTileObject,
+} from '../world/buildActions';
 import { createInitialWorld, getEdge, isTileCliff } from '../world/tileGrid';
 
 describe('terrain, barn & pasture tile-by-tile builders', () => {
@@ -194,5 +202,67 @@ describe('terrain, barn & pasture tile-by-tile builders', () => {
 
     // 3. Quick Pasture rejects < 4 tiles
     expect(planRectBuild(world, 'pasture_rect', { x: 4, y: 4 }, { x: 5, y: 4 }).ok).toBe(false);
+  });
+
+  it('enforces barn aisleway rules for directional stall access and interior fixtures', () => {
+    const world = createInitialWorld(24);
+    world.cash = 50000;
+    for (let vy = 7; vy <= 12; vy++) {
+      for (let vx = 8; vx <= 14; vx++) {
+        world.heights[vy][vx] = 0;
+      }
+    }
+    for (let y = 7; y <= 11; y++) {
+      for (let x = 8; x <= 13; x++) {
+        world.tiles[y][x].surface = 'grass';
+        world.tiles[y][x].object = null;
+      }
+    }
+
+    // Build a 4x3 Quick Barn at x=9..12, y=8..10 (door on south edge h(10, 11))
+    expect(applyRectBuild(world, 'barn_rect', { x: 9, y: 8 }, { x: 12, y: 10 }, 'fence_wood', 0).ok).toBe(
+      true
+    );
+    const outsideDoor = { x: 10, y: 11 };
+
+    // 1. Place a stall at (9, 8) facing NORTH (2 -> into the north barn wall): must be blocked!
+    expect(applyTileTool(world, 'obj_stall', 9, 8, 2).ok).toBe(true);
+    expect(world.barns[0].accessibleStallCount).toBe(0);
+    expect(world.barns[0].blockedStallCount).toBe(1);
+    expect(isStallAccessible(world, 9, 8)).toBe(false);
+    expect(findPath(world, outsideDoor, { x: 9, y: 8 })).toBeNull();
+
+    // 2. Rotate stall twice (2 -> 3 East into open aisle (10,8)): now accessible!
+    expect(rotateTileObject(world, 9, 8, 1).ok).toBe(true);
+    expect(world.tiles[8][9].object?.facing).toBe(3);
+    expect(world.barns[0].accessibleStallCount).toBe(1);
+    expect(world.barns[0].blockedStallCount).toBe(0);
+    expect(isStallAccessible(world, 9, 8)).toBe(true);
+    const pathToEastStall = findPath(world, outsideDoor, { x: 9, y: 8 });
+    expect(pathToEastStall).not.toBeNull();
+    // Second-to-last step MUST be the open aisle tile (10, 8) directly in front of the East-facing stall!
+    expect(pathToEastStall![pathToEastStall!.length - 2]).toEqual({ x: 10, y: 8 });
+
+    // 3. Place a Hay Bin directly in front of the stall at (10, 8) -> blocks the stall!
+    expect(applyTileTool(world, 'obj_hay_bin', 10, 8).ok).toBe(true);
+    expect(world.barns[0].blockedStallCount).toBe(1);
+    expect(isStallAccessible(world, 9, 8)).toBe(false);
+    expect(findPath(world, outsideDoor, { x: 9, y: 8 })).toBeNull();
+
+    // 4. Rotate stall at (9, 8) to face SOUTH (0 -> into open aisle tile (9, 9)): accessible again!
+    expect(rotateTileObject(world, 9, 8, 1).ok).toBe(true);
+    expect(world.tiles[8][9].object?.facing).toBe(0);
+    expect(world.barns[0].accessibleStallCount).toBe(1);
+    expect(world.barns[0].blockedStallCount).toBe(0);
+    const pathToSouthStall = findPath(world, outsideDoor, { x: 9, y: 8 });
+    expect(pathToSouthStall).not.toBeNull();
+    expect(pathToSouthStall![pathToSouthStall!.length - 2]).toEqual({ x: 9, y: 9 });
+
+    // 5. Wall off a Tack Rack at (12, 8) with a Wash Bay at (11, 8) and a Hay Bin at (12, 9) -> fixture blocked!
+    expect(applyTileTool(world, 'obj_tack_rack', 12, 8).ok).toBe(true);
+    expect(applyTileTool(world, 'obj_wash_bay', 11, 8).ok).toBe(true);
+    expect(applyTileTool(world, 'obj_hay_bin', 12, 9).ok).toBe(true);
+    expect(world.barns[0].blockedFixtureCount).toBe(1);
+    expect(findPath(world, outsideDoor, { x: 12, y: 8 })).toBeNull();
   });
 });

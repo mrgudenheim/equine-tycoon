@@ -1,4 +1,5 @@
 import type { EdgeType, TileCoord, WorldState } from '../types';
+import { getStallAisleOffset, isBarnInteriorObstacle } from '../world/barnBuilder';
 import { isInBounds, isTileCliff } from '../world/tileGrid';
 
 function isEdgePassable(edge: EdgeType): boolean {
@@ -150,6 +151,8 @@ export function findPath(
 
   const tryNeighbor = (
     current: number,
+    curX: number,
+    curY: number,
     curG: number,
     nx: number,
     ny: number,
@@ -161,6 +164,23 @@ export function findPath(
 
     const nKey = ny * size + nx;
     if (closedStamp[nKey] === stamp) return;
+
+    // Enforce barn aisleway rules:
+    // - Stalls can only be entered/exited via their open Dutch front door (facing) and never walked through
+    // - Barn fixtures (hay bins, tack racks, wash bays) cannot be walked through as corridors (only as final goal)
+    const curObj = tiles[curY][curX].object;
+    if (curObj?.type === 'stall') {
+      const [adx, ady] = getStallAisleOffset(curObj.facing ?? 0);
+      if (nx !== curX + adx || ny !== curY + ady) return;
+    }
+    const nObj = nTile.object;
+    if (nObj && isBarnInteriorObstacle(nObj.type)) {
+      if (nKey !== goalKey) return;
+      if (nObj.type === 'stall') {
+        const [adx, ady] = getStallAisleOffset(nObj.facing ?? 0);
+        if (curX !== nx + adx || curY !== ny + ady) return;
+      }
+    }
 
     const tentativeG = curG + tileMoveCost(nTile.surface);
     if (seenStamp[nKey] !== stamp) {
@@ -204,10 +224,10 @@ export function findPath(
     const curG = gScore[current];
 
     // Direct 4-neighbor expansion (North, East, South, West) without temporary edge objects
-    if (cy > 0) tryNeighbor(current, curG, cx, cy - 1, hEdges[cy][cx]);
-    if (cx + 1 < size) tryNeighbor(current, curG, cx + 1, cy, vEdges[cy][cx + 1]);
-    if (cy + 1 < size) tryNeighbor(current, curG, cx, cy + 1, hEdges[cy + 1][cx]);
-    if (cx > 0) tryNeighbor(current, curG, cx - 1, cy, vEdges[cy][cx]);
+    if (cy > 0) tryNeighbor(current, cx, cy, curG, cx, cy - 1, hEdges[cy][cx]);
+    if (cx + 1 < size) tryNeighbor(current, cx, cy, curG, cx + 1, cy, vEdges[cy][cx + 1]);
+    if (cy + 1 < size) tryNeighbor(current, cx, cy, curG, cx, cy + 1, hEdges[cy + 1][cx]);
+    if (cx > 0) tryNeighbor(current, cx, cy, curG, cx - 1, cy, vEdges[cy][cx]);
   }
 
   return null;

@@ -109,15 +109,15 @@ export function createShowcaseEstate(): ShowcaseBundle {
     applyEdgeTool(world, y === 12 ? 'barn_window' : 'barn_wall', { orientation: 'v', x: 10, y });
     applyEdgeTool(world, y === 12 ? 'barn_door' : 'barn_wall', { orientation: 'v', x: 15, y });
   }
-  for (const [sx, sy] of [
-    [10, 11],
-    [11, 11],
-    [12, 11],
-    [13, 11],
-    [14, 11],
-    [10, 13],
+  for (const [sx, sy, facing] of [
+    [10, 11, 0],
+    [11, 11, 0],
+    [12, 11, 0],
+    [13, 11, 0],
+    [14, 11, 0],
+    [10, 13, 3], // Facing East into the open center aisle!
   ] as const) {
-    applyTileTool(world, 'obj_stall', sx, sy);
+    applyTileTool(world, 'obj_stall', sx, sy, facing);
   }
   applyTileTool(world, 'obj_hay_bin', 14, 13);
   applyTileTool(world, 'obj_tack_rack', 10, 14);

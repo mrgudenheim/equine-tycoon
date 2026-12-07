@@ -15,6 +15,7 @@ import type {
   TileCoord,
   WorldState,
 } from '../types';
+import { isStallAccessible } from '../world/barnBuilder';
 import { pushNews, recomputeEstateRating } from '../world/buildActions';
 import { computeHorseMarketValue, createGeneratedHorse } from './genetics';
 
@@ -44,7 +45,10 @@ export function isStallOccupied(world: WorldState, tile: TileCoord, excludeHorse
 }
 
 export function getAvailableStalls(world: WorldState, excludeHorseId?: string): TileCoord[] {
-  return getAllStallTiles(world).filter((s) => !isStallOccupied(world, s, excludeHorseId));
+  const free = getAllStallTiles(world).filter((s) => !isStallOccupied(world, s, excludeHorseId));
+  // Prefer aisle-accessible stalls before any blocked stalls
+  free.sort((a, b) => Number(isStallAccessible(world, b.x, b.y)) - Number(isStallAccessible(world, a.x, a.y)));
+  return free;
 }
 
 export function getPastureHorseCount(world: WorldState, pastureId: string, excludeHorseId?: string): number {

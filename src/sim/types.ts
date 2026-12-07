@@ -105,6 +105,14 @@ export interface BarnFacility {
   tiles: TileCoord[];
   enclosed: boolean;
   stallCount: number;
+  /** Number of stalls whose Dutch front door opens onto a clear aisleway reachable from a barn door. */
+  accessibleStallCount?: number;
+  /** Number of stalls blocked from the aisleway (facing a wall/object or cut off from barn doors). */
+  blockedStallCount?: number;
+  /** Number of barn fixtures (hay bin, tack rack, wash bay) with no adjacent reachable aisle tile. */
+  blockedFixtureCount?: number;
+  /** Coordinates of stalls/fixtures currently blocked from barn door aisleways. */
+  blockedTiles?: TileCoord[];
   doorCount: number;
   windowCount: number;
   hasHayBin: boolean;

@@ -13,6 +13,7 @@ import type {
 } from '../sim/types';
 import { canTileGrowGrass, getGroundskeeperTractorSet } from '../sim/systems/maintenance';
 import { getFeedStorageCapacity } from '../sim/systems/nutrition';
+import { getStallAisleOffset, isStallFrontClear } from '../sim/world/barnBuilder';
 import {
   getEdge,
   getEdgeDurability,
@@ -1178,11 +1179,91 @@ export function renderWorld(
           facing: (((opts.placementFacing ?? 0) - rot + 4) & 3) as Rotation,
           pathEdgeSide: previewEdgeSide,
         });
+
+        // Directional aisle-access arrow when placing a barn stall (green = clear aisle, amber = blocked -> press T!)
+        if (def.object === 'stall') {
+          const worldFacing = (opts.placementFacing ?? 0) as Rotation;
+          const [adx, ady] = getStallAisleOffset(worldFacing);
+          const ax = opts.hoverTile.x + adx;
+          const ay = opts.hoverTile.y + ady;
+          const frontClear = isStallFrontClear(world, opts.hoverTile.x, opts.hoverTile.y, worldFacing);
+          const arrowCol = frontClear ? '#45f57a' : '#ffae33';
+          // Project aisle direction from tile center toward the open aisle tile center
+          const dirIso = vertexToIso(
+            opts.hoverTile.x + 0.5 + adx * 0.68,
+            opts.hoverTile.y + 0.5 + ady * 0.68,
+            heights[opts.hoverTile.y][opts.hoverTile.x],
+            rot,
+            size
+          );
+          if (isInBounds(ax, ay, size)) {
+            const frontQuad = getTilePolygon(ax, ay, heights, rot, size);
+            fillQuadOverlay(
+              ctx,
+              frontQuad,
+              frontClear ? 'rgba(72, 245, 124, 0.22)' : 'rgba(255, 174, 51, 0.28)',
+              arrowCol,
+              1.6
+            );
+          }
+          const startX = cx + (dirIso.sx - cx) * 0.42;
+          const startY = cy + (dirIso.sy - cy) * 0.42;
+          const ang = Math.atan2(dirIso.sy - cy, dirIso.sx - cx);
+          ctx.save();
+          ctx.strokeStyle = '#1d1a14';
+          ctx.lineWidth = 4.2;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(startX, startY);
+          ctx.lineTo(dirIso.sx, dirIso.sy);
+          ctx.stroke();
+          ctx.strokeStyle = arrowCol;
+          ctx.lineWidth = 2.4;
+          ctx.stroke();
+          ctx.fillStyle = arrowCol;
+          ctx.strokeStyle = '#1d1a14';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(dirIso.sx + Math.cos(ang) * 4, dirIso.sy + Math.sin(ang) * 4);
+          ctx.lineTo(dirIso.sx + Math.cos(ang + 2.4) * 7, dirIso.sy + Math.sin(ang + 2.4) * 7);
+          ctx.lineTo(dirIso.sx + Math.cos(ang - 2.4) * 7, dirIso.sy + Math.sin(ang - 2.4) * 7);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        }
       }
     }
   } else if (opts.hoverTile && isInBounds(opts.hoverTile.x, opts.hoverTile.y, size)) {
     const quad = getTilePolygon(opts.hoverTile.x, opts.hoverTile.y, heights, rot, size);
     fillQuadOverlay(ctx, quad, 'rgba(255, 255, 255, 0.14)', 'rgba(255,255,255,0.65)', 1.5);
+  }
+
+  // Highlight blocked barn stalls/fixtures with an amber '!' badge when Barn Cutaway or Facility Overlay is active
+  if (autoCutaway || opts.showFacilityOverlay) {
+    for (const b of world.barns) {
+      const blocked = b.blockedTiles;
+      if (!blocked || blocked.length === 0) continue;
+      for (const bt of blocked) {
+        if (!isInBounds(bt.x, bt.y, size)) continue;
+        const q = getTilePolygon(bt.x, bt.y, heights, rot, size);
+        const bx = (q[0].sx + q[2].sx) * 0.5;
+        const by = (q[0].sy + q[2].sy) * 0.5 - 20;
+        ctx.save();
+        ctx.fillStyle = '#e08b1b';
+        ctx.strokeStyle = '#382208';
+        ctx.lineWidth = 1.4;
+        ctx.beginPath();
+        ctx.arc(bx, by, 6.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#ffffff';
+        ctx.font = 'bold 9px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('!', bx, by + 3.2);
+        ctx.restore();
+      }
+    }
   }
 
   // PASS 5: Floating Facility Labels when Facility Overlay is active

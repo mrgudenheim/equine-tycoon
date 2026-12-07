@@ -733,5 +733,8 @@ export function rotateTileObject(
     return { ok: false, cost: 0, reason: 'This object cannot be rotated' };
   }
   obj.facing = (((obj.facing ?? 0) + delta + 4) & 3) as Rotation;
+  if (obj.type === 'stall') {
+    recomputeBarns(world);
+  }
   return { ok: true, cost: 0 };
 }

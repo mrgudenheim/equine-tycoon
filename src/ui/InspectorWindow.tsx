@@ -34,6 +34,7 @@ import type {
   WorldState,
 } from '../sim/types';
 import { getTileAvgHeight, isTileCliff, isTileFlat } from '../sim/world/tileGrid';
+import { getStallFacingLabel, isStallAccessible } from '../sim/world/barnBuilder';
 import { isRotatableObject } from '../sim/world/buildActions';
 import { isFlowingStreamTile } from '../sim/world/waterFlow';
 import { FeedPlanEditor } from './FeedPlanEditor';
@@ -366,7 +367,9 @@ function BarnInspector({
   onChangeFeedPlan: (plan: FeedPlan) => void;
   onQuickRepair: () => void;
 }) {
-  const ready = barn.enclosed && barn.doorCount > 0 && barn.stallCount > 0;
+  const blockedStalls = barn.blockedStallCount ?? 0;
+  const accessibleStalls = barn.accessibleStallCount ?? barn.stallCount;
+  const ready = barn.enclosed && barn.doorCount > 0 && barn.stallCount > 0 && accessibleStalls > 0;
   return (
     <>
       <input
@@ -377,13 +380,33 @@ function BarnInspector({
       />
       <div className="kv-grid">
         <span className="kv-label">Status</span>
-        <span className="kv-value" style={{ color: ready ? '#246b34' : '#a6382d' }}>
-          {ready ? '✓ Operational' : barn.enclosed ? 'Needs Door/Stalls' : 'Unenclosed'}
+        <span
+          className="kv-value"
+          style={{
+            color: ready ? (blockedStalls > 0 ? '#b06512' : '#246b34') : '#a6382d',
+          }}
+        >
+          {ready
+            ? blockedStalls > 0
+              ? '⚠ Partially Blocked'
+              : '✓ Operational'
+            : barn.enclosed
+              ? barn.stallCount > 0 && barn.doorCount > 0
+                ? 'Blocked Aisle'
+                : 'Needs Door/Stalls'
+              : 'Unenclosed'}
         </span>
         <span className="kv-label">Floor Area</span>
         <span className="kv-value">{barn.tiles.length} tiles</span>
         <span className="kv-label">Horse Stalls</span>
-        <span className="kv-value">{barn.stallCount}</span>
+        <span
+          className="kv-value"
+          style={{ color: blockedStalls > 0 ? '#b06512' : undefined }}
+        >
+          {blockedStalls > 0
+            ? `${accessibleStalls} / ${barn.stallCount} aisle-accessible`
+            : barn.stallCount}
+        </span>
         <span className="kv-label">Doors / Windows</span>
         <span className="kv-value">
           {barn.doorCount} / {barn.windowCount}
@@ -1246,12 +1269,26 @@ export function InspectorWindow({
               <span className="kv-value">{Math.round(tile.footingQuality ?? 100)}%</span>
             </>
           )}
-          {tile.object?.type === 'stall' && (
-            <>
-              <span className="kv-label">Stall Cleanliness</span>
-              <span className="kv-value">{Math.round(tile.object.cleanliness ?? 100)}%</span>
-            </>
-          )}
+          {tile.object?.type === 'stall' && (() => {
+            const stallOk = isStallAccessible(world, tile.x, tile.y);
+            return (
+              <>
+                <span className="kv-label">Stall Cleanliness</span>
+                <span className="kv-value">{Math.round(tile.object.cleanliness ?? 100)}%</span>
+                <span className="kv-label">Door Faces</span>
+                <span className="kv-value">
+                  {getStallFacingLabel(tile.object.facing ?? 0)}
+                </span>
+                <span className="kv-label">Aisle Access</span>
+                <span
+                  className="kv-value"
+                  style={{ color: stallOk ? '#246b34' : '#b06512', fontWeight: 700 }}
+                >
+                  {stallOk ? '✓ Open Aisle' : '⚠ Blocked (press T)'}
+                </span>
+              </>
+            );
+          })()}
           {tile.object?.type === 'water_trough' && (
             <>
               <span className="kv-label">Water Level</span>

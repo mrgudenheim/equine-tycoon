@@ -207,8 +207,8 @@ const SHOTS: ShotKeyframe[] = [
     rotation: 0,
     showGrid: true,
     title: 'LIVE GAMEPLAY · BUILD CUSTOM BARNS',
-    subtitle: 'Lay barn floors, snap walls, windows & sliding doors — roofs build automatically!',
-    pills: ['Tile-by-Tile Walls', 'Auto Shingled Roofs', 'Stalls & Hay Bins'],
+    subtitle: 'Snap walls, windows & sliding barn doors — line aisles with 4-walled Dutch stalls & hay bins!',
+    pills: ['Sliding Barn Doors', 'Aisleway Stalls (T)', 'Auto Shingled Roofs'],
   },
   {
     startSec: 8.4,
@@ -250,8 +250,8 @@ const SHOTS: ShotKeyframe[] = [
     rotation: 0,
     cutaway: true,
     title: 'EXPAND INTO A THRIVING ESTATE',
-    subtitle: 'Manage stalls, wash bays, bedding cleanliness & daily turnout routines',
-    pills: ['Roof Cutaway View', 'Day/Night Turnout', 'Boarded & Owned Horses'],
+    subtitle: 'Animated sliding doors & swinging gates, dynamic Grass/Alfalfa hay stock & daily turnout',
+    pills: ['Roof Cutaway View', 'Sliding Doors & Gates', 'Live Hay Stock Visuals'],
   },
   {
     startSec: 19.8,
@@ -291,8 +291,8 @@ const SHOTS: ShotKeyframe[] = [
     toZoom: 1.18,
     rotation: 0,
     title: 'SHOW JUMPING, DRESSAGE & TRAILS',
-    subtitle: 'Design custom arenas with numbered jump courses & scenic woodland bridle trails',
-    pills: ['Fiber-Sand Footing', 'Wood Bridges', 'Live Course Ratings'],
+    subtitle: 'Rotate jumps & obstacles 90° with aligned jump arcs, swinging arena gates & scenic bridle trails',
+    pills: ['Rotatable Jumps (T)', 'Wood Bridges', 'Live Course Ratings'],
   },
   {
     startSec: 32.4,
@@ -304,8 +304,8 @@ const SHOTS: ShotKeyframe[] = [
     toZoom: 1.1,
     rotation: 1,
     title: '360° ROTATABLE ISOMETRIC VIEW',
-    subtitle: 'Rotate your estate in 4 directions to sculpt hills, bridges & competition grounds',
-    pills: ['4-Way Camera', 'Smooth Terraced Slopes', 'Undo & Bulldoze'],
+    subtitle: 'Rotate your estate & directional objects in 4 directions across dry-stack stone walls & cliffs',
+    pills: ['4-Way Camera (Q/E)', 'Rotatable Objects (T)', '3D Stone Walls & Cliffs'],
   },
   {
     startSec: 34.8,

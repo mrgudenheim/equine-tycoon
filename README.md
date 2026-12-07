@@ -10,9 +10,9 @@
 
 ### Custom Isometric Construction & 6 Playable Biomes
 - **6 Playable Biomes & Randomized Terrain**: Start any scenario or sandbox in **Countryside Meadow**, **Kentucky Bluegrass** (+40% pasture regrowth), **Red Rock Ranch** (sunny skies, higher thirst), **Alpine Highlands** (scenic mountain peaks, rockier hooves), **Coastal Cliffs** (mild winters, salty wood fence wear), or **Autumn Maple Hollow** (+0.9 scenic trails & harvest discounts)—each generating fresh seeded terrain, biome-styled rock cliffs, natural streams, and gameplay modifiers.
-- **4-Way Rotatable Terrain, Sheer Cliffs, Waterfalls & 3D Bridges**: Sculpt hills up to 12 elevation tiers with **Smooth** or **Sheer Cliff** raise/lower slope modes, paint custom **Waterfalls & Flowing Streams** (complete with curved bends, T-splits/merges, and scenic bonuses for nearby Bridle Trails & Cross-Country courses), span ponds and gentle streams with auto-orienting **3D Timber Bridges** featuring grounded shoreline ramps, and decorate with biome-styled **Oak & Pine Trees**, **Boulder Clusters**, **Rock Outcrops**, and **Flower Beds**.
-- **Piece-by-Piece Timber Barns**: Lay barn foundations, walls, windows, and sliding barn doors—enclosed rooms automatically generate shingled roofs with a **Roof Cutaway (`R`)** toggle to place stalls, hay bins, tack racks, and wash bays inside.
-- **Dynamic Fenced Pastures**: Enclose any 4+ tile meadow with Wood, White Estate, or Stone fencing plus Pasture Gates, Water Troughs, Heated Auto-Waterers, Hay Feeders, Run-In Shelters, and Carrot Treat Stands.
+- **4-Way Rotatable Terrain, Rotatable Objects (`T`), Sheer Cliffs, Waterfalls & 3D Bridges**: Sculpt hills up to 12 elevation tiers with **Smooth** or **Sheer Cliff** raise/lower slope modes, paint custom **Waterfalls & Flowing Streams** (complete with curved bends, T-splits/merges, and scenic bonuses for nearby Bridle Trails & Cross-Country courses), span ponds and gentle streams with auto-orienting **3D Timber Bridges**, rotate stalls, jumps, obstacles, grandstands, shelters, boulders, and props 90° (`T`), and tuck benches, trash bins, and hitching posts neatly along curbed gravel, cobblestone, and twin-track bridle paths.
+- **Piece-by-Piece Timber Barns & Aisleway Rules**: Lay barn foundations, walls, windows, and **animated bi-parting sliding barn doors**—enclosed rooms automatically generate shingled roofs with a **Roof Cutaway (`R`)** toggle to place 4-walled Dutch V-yoke stalls (with wrought-iron grilles, hay mangers, water buckets & salt licks), hay bins, tack racks, and wash bays inside. Horses and staff route along clear barn aisleways and enter stalls through their rotated front door (with directional placement arrows and Inspector warnings).
+- **Dynamic Fenced Pastures & Animated Gates**: Enclose any 4+ tile meadow with Wood, White Estate, or **3D Dry-Stack Stone Walls** plus **animated swinging Pasture Gates**, Water Troughs, Heated Auto-Waterers, Hay Feeders, Run-In Shelters, and Carrot Treat Stands.
 - **Bulldoze (`X`) & 40-Step Undo (`Ctrl+Z`)**: Full-height wall/fence removal and snapshot undo.
 
 ### Horses, Coat Genetics & Breeding Barn
@@ -23,7 +23,7 @@
 
 ### Nutrition, Feed Room & Hand-Fed Treats
 - **Forage, Grain & Supplements**: Balance **Grass Hay** vs. **Alfalfa**, choose `None`, `Light`, or `Performance` grain (managing the authentic energetic/"hot horse" tradeoff), and equip up to 2 of 5 supplements (`Biotin Hoof Support`, `Joint Glucosamine`, `Magnesium Calming`, `Gut Probiotic`, `Omega Coat Shine`).
-- **Seasonal Commodity Market**: Summer/Autumn harvest discounts, Winter hay spikes, bulk 25-unit savings, Barn Hay Bin storage expansion, Auto-Restock toggle, and per-barn or per-horse diet plans with Vet Diet Tips.
+- **Seasonal Commodity Market & Live Hay Visuals**: Summer/Autumn harvest discounts, Winter hay spikes, bulk 25-unit savings, Barn Hay Bin storage expansion, Auto-Restock toggle, per-barn or per-horse diet plans with Vet Diet Tips, and **live stock-driven graphics**—Barn Hay Bins, Pasture Hay Feeders, and Stall Hay Mangers dynamically show golden Grass Hay vs. leafy sage-green Alfalfa fill levels and mixes.
 - **Treats & Bond**: Hand-feed **Carrots**, **Apples**, and **Peppermints** to raise Bond and happiness with floating heart animations, or place **Carrot Treat Stands** beside pastures with per-pasture guest-feeding signs.
 
 ### Groundskeeping & Staff AI
@@ -33,9 +33,9 @@
 - **Estate Maintenance, Natural Hydration & Tractor Shed**: Map-wide organic patch grass growth, grazing wear and pasture rotation, **waterside & rainfall hydration** (flowers beside water stay irrigated, and rain hydrates flowers, refills outdoor troughs & boosts resting turf recovery), manure harrowing, material-based fence durability and breakage, Quick Repair actions, **Maintenance Sheds** ($80/mo upkeep, equipping 2 Groundskeepers per shed with a 3×-speed ride-on utility tractor), and a **Maintenance Heatmap Overlay (`M`)**.
 
 ### Arenas, Trails, Cross-Country & Race Tracks
-- **Dressage & Show Jumping Arenas**: Enclose Sand or Fiber-Sand with Arena Rails and Gates, then add Dressage Letters or Cross-Rail, Vertical, Oxer, and Water Jumps with auto-numbered course ordering and live `0.0–10.0` ratings.
-- **Bridle Trails & Cross-Country Courses**: Build scenic woodland trails with Wood Bridges over water, and hillside Cross-Country courses (`Start Box`, `Logs`, `Brush`, `Water Splash`, `Drop Banks`).
-- **Directional Race Track Builder**: Snap Dirt or Turf track pieces (`Straight`, `Wide/Sharp Curves`, `Finish Arch`) into closed circuits linked to **Spectator Grandstands**, and toggle **Live Test Rides / Gallops** on any venue.
+- **Dressage & Show Jumping Arenas**: Enclose Sand or Fiber-Sand with Arena Rails and **animated double-leaf Arena Gates**, then add Dressage Letters or 4-way rotatable Cross-Rail, Vertical, Oxer, and Water Jumps with orientation-aware jump approaches, takeoff-to-landing arcs, auto-numbered course ordering, and live `0.0–10.0` ratings.
+- **Bridle Trails & Cross-Country Courses**: Build scenic woodland twin-track bridle trails with Wood Bridges over water, and hillside Cross-Country courses (`Start Box`, `Logs`, `Brush`, `Water Splash`, `Drop Banks`).
+- **Directional Race Track Builder**: Snap harrowed Dirt or Ascot-striped Turf track pieces (`Straight`, `Wide/Sharp Curves`, `Finish Arch`) with raised running rails and overhead `START`/`FINISH` arches into closed circuits linked to **Spectator Grandstands**, and toggle **Live Test Rides / Gallops** on any venue.
 
 ### Guests, Boarding, Economy, Competitions & Scenarios
 - **Visitors, Boarding & Finances**: 4 visitor archetypes (`Trail Rider`, `Lesson Student`, `Horse Boarder`, `Spectator`) with live Visitor Thoughts, tiered monthly boarding contracts, dynamic weather (`Sunny`, `Partly Cloudy`, `Rainy`, `Snowy` in Winter), pricing sliders, bank loans, a **Projected Recurring Monthly Budget**, and browseable **Past Monthly Statements**.
@@ -51,6 +51,7 @@
 | `Right-drag` or `W A S D` | Pan camera |
 | `Mouse Wheel` | Zoom in / out |
 | `Q` / `E` | Rotate camera 90° |
+| `T` | Rotate placement preview or selected object 90° (stalls, jumps, grandstands, props) |
 | `R` | Toggle Barn Roof Cutaway |
 | `M` | Toggle Maintenance Heatmap Overlay |
 | `X` | Toggle Bulldoze tool |
@@ -73,7 +74,7 @@ npm run dev
 # Run TypeScript typechecking
 npm run typecheck
 
-# Run the Vitest unit & integration test suite (57 tests across 11 suites)
+# Run the Vitest unit & integration test suite (67 tests across 11 suites)
 npm run test
 
 # Build the static production bundle into dist/

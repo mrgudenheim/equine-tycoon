@@ -9,7 +9,9 @@ export type MicroParticleKind =
   | 'straw'
   | 'sparkle'
   | 'exhaust'
-  | 'rain_ring';
+  | 'rain_ring'
+  | 'petal'
+  | 'steam';
 
 interface MicroParticle {
   active: boolean;
@@ -147,6 +149,15 @@ export function stepWorldParticles(
       p.vx *= Math.exp(-3 * stepDt);
       p.vy *= Math.exp(-3 * stepDt);
       p.vz *= Math.exp(-2 * stepDt);
+    } else if (p.kind === 'petal') {
+      // Gentle sinusoidal flutter as sakura petals drift down on the breeze
+      p.x += Math.sin(p.age * 4.5 + i) * 0.14 * stepDt;
+      p.y += Math.cos(p.age * 3.8 + i) * 0.1 * stepDt;
+      if (p.z < 0.5) p.z = 0.5;
+    } else if (p.kind === 'steam') {
+      // Soft rising geothermal mist expanding upward
+      p.vx *= Math.exp(-1.2 * stepDt);
+      p.vy *= Math.exp(-1.2 * stepDt);
     }
   }
 
@@ -334,6 +345,55 @@ export function stepWorldParticles(
       const ry = 2 + nextPoolRand(pool) * (world.size - 4);
       emitMicroParticle(pool, 'rain_ring', rx, ry, 0.2, 0, 0, 0, 0.55, 5.5, '#d6eeff', '#7eb4db');
     }
+
+    // Biome-specific ambient micro-FX (drifting sakura petals & Icelandic geothermal hot-spring steam!)
+    if (world.biome === 'sakura' && nextPoolRand(pool) < 0.55) {
+      // Probe a few random tiles for a cherry blossom tree canopy
+      for (let attempt = 0; attempt < 5; attempt++) {
+        const tx = Math.floor(nextPoolRand(pool) * world.size);
+        const ty = Math.floor(nextPoolRand(pool) * world.size);
+        if (world.tiles[ty]?.[tx]?.object?.type === 'tree_oak') {
+          emitMicroParticle(
+            pool,
+            'petal',
+            tx + 0.5 + (nextPoolRand(pool) - 0.5) * 0.6,
+            ty + 0.5 + (nextPoolRand(pool) - 0.5) * 0.6,
+            24 + nextPoolRand(pool) * 8,
+            0.22 + nextPoolRand(pool) * 0.24,
+            0.08 + (nextPoolRand(pool) - 0.5) * 0.16,
+            -(5.5 + nextPoolRand(pool) * 3.5),
+            2.2 + nextPoolRand(pool) * 1.1,
+            2.2,
+            nextPoolRand(pool) < 0.5 ? '#ffb8d2' : '#ffe3ee',
+            '#d46e94'
+          );
+          break;
+        }
+      }
+    } else if (world.biome === 'iceland' && nextPoolRand(pool) < 0.55) {
+      // Probe a few random tiles for a turquoise geothermal water tile
+      for (let attempt = 0; attempt < 6; attempt++) {
+        const tx = Math.floor(nextPoolRand(pool) * world.size);
+        const ty = Math.floor(nextPoolRand(pool) * world.size);
+        if (world.tiles[ty]?.[tx]?.surface === 'water') {
+          emitMicroParticle(
+            pool,
+            'steam',
+            tx + 0.5 + (nextPoolRand(pool) - 0.5) * 0.6,
+            ty + 0.5 + (nextPoolRand(pool) - 0.5) * 0.6,
+            2 + nextPoolRand(pool) * 3,
+            0.06 + (nextPoolRand(pool) - 0.5) * 0.1,
+            (nextPoolRand(pool) - 0.5) * 0.1,
+            5.0 + nextPoolRand(pool) * 3.5,
+            1.7 + nextPoolRand(pool) * 0.9,
+            3.6 + nextPoolRand(pool) * 2.2,
+            'rgba(235, 250, 255, 0.72)',
+            'rgba(180, 224, 235, 0.4)'
+          );
+          break;
+        }
+      }
+    }
   }
 
   return pool;
@@ -409,6 +469,25 @@ export function renderWorldParticles(
       ctx.beginPath();
       ctx.ellipse(sx, sy, r, r * 0.5, 0, 0, Math.PI * 2);
       ctx.stroke();
+    } else if (p.kind === 'petal') {
+      ctx.save();
+      ctx.translate(sx, sy);
+      ctx.rotate(p.age * 3.2 + i);
+      ctx.fillStyle = p.color;
+      ctx.strokeStyle = p.shadeColor;
+      ctx.lineWidth = 0.5;
+      ctx.beginPath();
+      ctx.ellipse(0, 0, p.size, p.size * 0.55, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    } else if (p.kind === 'steam') {
+      const r = p.size * (0.7 + t * 1.15);
+      ctx.globalAlpha = alpha * 0.42;
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(sx, sy, r, 0, Math.PI * 2);
+      ctx.fill();
     }
   }
   ctx.restore();

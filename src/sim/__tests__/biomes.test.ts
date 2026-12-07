@@ -10,8 +10,9 @@ import { applyEdgeTool, applyTileTool } from '../world/buildActions';
 import { getTileHeightSpan, isTileCliff, isTileStream, isTileWaterfall } from '../world/tileGrid';
 import { getWaterFlowField, isFlowingStreamTile } from '../world/waterFlow';
 
-describe('6 Playable Biomes: Terrain, Gameplay Modifiers & Persistence', () => {
-  it('generates valid terrain, entrance lane, water & save/load preservation for all 6 biomes', () => {
+describe('10 Playable Biomes: Terrain, Gameplay Modifiers & Persistence', () => {
+  it('generates valid terrain, entrance lane, water & save/load preservation for all 10 biomes', () => {
+    expect(BIOME_ORDER.length).toBe(10);
     for (const biome of BIOME_ORDER) {
       const world = createScenarioWorld('sandbox', biome);
       expect(world.biome).toBe(biome);
@@ -389,5 +390,52 @@ describe('6 Playable Biomes: Terrain, Gameplay Modifiers & Persistence', () => {
 
     // Sanity check that procedural streams & waterfalls actually generated
     expect(totalStreamsChecked).toBeGreaterThan(40);
+  });
+
+  it('applies unique mechanics for Tuscany, Scottish Highlands, Cherry Blossom Valley & Icelandic Volcanic Fjords', () => {
+    // 1. Tuscany has snow-free Winters & low Winter hay spikes; Iceland has heavy Winter snow & steep hay spikes
+    const tuscany = createScenarioWorld('sandbox', 'tuscany', 42);
+    const iceland = createScenarioWorld('sandbox', 'iceland', 42);
+    tuscany.clock.month = 1;
+    iceland.clock.month = 1;
+    expect(rollDailyWeather(tuscany, () => 0.01)).not.toBe('snowy');
+    expect(rollDailyWeather(iceland, () => 0.8)).toBe('snowy');
+    expect(getFeedUnitPrice('alfalfa', 1, 'iceland')).toBeGreaterThan(
+      getFeedUnitPrice('alfalfa', 1, 'tuscany')
+    );
+
+    // 2. Scottish Highlands wears Wood fences faster than Tuscany in damp moorland air
+    const highlands = createScenarioWorld('sandbox', 'highlands', 42);
+    applyEdgeTool(highlands, 'fence_wood', { orientation: 'h', x: 14, y: 14 });
+    applyEdgeTool(tuscany, 'fence_wood', { orientation: 'h', x: 14, y: 14 });
+    stepMaintenance(highlands, 100);
+    stepMaintenance(tuscany, 100);
+    expect(highlands.hEdgeDurability[14][14]).toBeLessThan(tuscany.hEdgeDurability[14][14]);
+
+    // 3. Icelandic geothermal springs keep adjacent water troughs frost-free in Winter snow!
+    const icelandSnow = createScenarioWorld('sandbox', 'iceland', 42);
+    icelandSnow.weather = 'snowy';
+    icelandSnow.tiles[14][14].surface = 'water';
+    icelandSnow.tiles[14][15].surface = 'grass';
+    icelandSnow.tiles[14][15].object = { type: 'water_trough', facing: 0, troughLevel: 100 };
+    icelandSnow.tiles[14][20].surface = 'grass';
+    icelandSnow.tiles[14][20].object = { type: 'water_trough', facing: 0, troughLevel: 100 };
+    stepMaintenance(icelandSnow, 60);
+    expect(icelandSnow.tiles[14][15].object!.troughLevel!).toBeGreaterThan(
+      icelandSnow.tiles[14][20].object!.troughLevel!
+    );
+
+    // 4. Cherry Blossom Valley generates pink sakura trees (tree_oak) & generous river/water tiles
+    const sakura = createScenarioWorld('sandbox', 'sakura', 42);
+    let sakuraTrees = 0;
+    let sakuraWater = 0;
+    for (let y = 0; y < sakura.size; y++) {
+      for (let x = 0; x < sakura.size; x++) {
+        if (sakura.tiles[y][x].object?.type === 'tree_oak') sakuraTrees++;
+        if (sakura.tiles[y][x].surface === 'water') sakuraWater++;
+      }
+    }
+    expect(sakuraTrees).toBeGreaterThan(5);
+    expect(sakuraWater).toBeGreaterThan(10);
   });
 });

@@ -210,7 +210,13 @@ export function stepMaintenance(world: WorldState, stepFactor: number): void {
           // Resting pastures (no horses assigned) naturally regrow lush grazing turf!
           if (pi < 0 || !pastureIsActive[pi]) {
             if ((tile.grazingHealth ?? 100) < 100) {
-              const watersideMult = isTileAdjacentToWater(world, x, y) ? 1.25 : 1.0;
+              const nearWater = isTileAdjacentToWater(world, x, y);
+              // Icelandic geothermal springs keep nearby pastures warm and lush even in Winter!
+              const watersideMult = nearWater
+                ? world.biome === 'iceland'
+                  ? 1.5
+                  : 1.25
+                : 1.0;
               tile.grazingHealth = clamp100(
                 (tile.grazingHealth ?? 100) +
                   0.06 *
@@ -227,8 +233,9 @@ export function stepMaintenance(world: WorldState, stepFactor: number): void {
 
       if (tile.object?.type === 'water_trough') {
         const drinkingMult = pi >= 0 && pastureIsActive[pi] ? 1.8 : 0.6;
-        // Cold snowfall chills/freezes standard troughs faster (Heated Auto-Waterers stay frost-free!)
-        const snowChillMult = world.weather === 'snowy' ? 1.6 : 1.0;
+        // Cold snowfall chills/freezes standard troughs faster (Heated Auto-Waterers & Icelandic geothermal springs stay frost-free!)
+        const nearGeothermal = world.biome === 'iceland' && isTileAdjacentToWater(world, x, y);
+        const snowChillMult = world.weather === 'snowy' && !nearGeothermal ? 1.6 : 1.0;
         const rainRefill = isRainy && tile.surface !== 'barn_floor' ? 0.12 : 0;
         tile.object.troughLevel = clamp100(
           (tile.object.troughLevel ?? 100) +

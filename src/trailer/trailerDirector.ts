@@ -221,8 +221,8 @@ const SHOTS: ShotKeyframe[] = [
     rotation: 0,
     showGrid: true,
     title: 'LIVE GAMEPLAY · FENCE CUSTOM PASTURES',
-    subtitle: 'Draw any fence shape to enclose pastures & drop in auto-waterers and treat stands',
-    pills: ['Dynamic Fence Detection', 'Heated Auto-Waterers', 'Carrot Treat Stands'],
+    subtitle: 'Draw any fence shape, add auto-waterers & treat stands, and scale shelters & hay feeders with herd size',
+    pills: ['Dynamic Fence Detection', 'Herd-Scaled Shelters & Feeders', 'Carrot Treat Stands'],
   },
   {
     startSec: 11.8,
@@ -505,7 +505,7 @@ function drawTitleOverlay(
   );
 
   const pills = isOutro
-    ? ['4 Playable Scenarios', 'Freeform Sandbox', 'Coat Genetics & Foals', 'Custom Race Tracks']
+    ? ['10 Playable Biomes', '4 Scenarios & Sandbox', 'Coat Genetics & Foals', 'Custom Race Tracks']
     : ['Barns & Pastures', 'Cross-Country & Arenas', 'Horses & Staff', 'Derby Race Days'];
 
   ctx.font = '700 13px "Segoe UI", system-ui, sans-serif';
@@ -525,7 +525,7 @@ function drawTitleOverlay(
     ctx.fillStyle = '#7a3328';
     ctx.font = '700 15px "Segoe UI", system-ui, sans-serif';
     ctx.fillText(
-      'Start Building Today — Meadowbrook Riding School · Emerald Eventing · Grand Derby Downs',
+      'Start Building Across 10 Biomes — Tuscany · Scottish Highlands · Cherry Blossom · Iceland & More!',
       TRAILER_WIDTH / 2,
       cy + 238
     );

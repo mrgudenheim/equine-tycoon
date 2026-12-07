@@ -487,7 +487,17 @@ export interface CompetitionRecord {
 }
 
 export type ScenarioId = 'sandbox' | 'riding_school' | 'eventing_estate' | 'derby_downs';
-export type BiomeId = 'meadow' | 'bluegrass' | 'desert' | 'alpine' | 'coastal' | 'autumn';
+export type BiomeId =
+  | 'meadow'
+  | 'bluegrass'
+  | 'desert'
+  | 'alpine'
+  | 'coastal'
+  | 'autumn'
+  | 'tuscany'
+  | 'highlands'
+  | 'sakura'
+  | 'iceland';
 
 export interface ScenarioGoalStatus {
   label: string;

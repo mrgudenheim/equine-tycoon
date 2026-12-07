@@ -49,6 +49,10 @@ const BIOME_TALL_GRASS_PALETTE: Record<
   coastal: { medium: '#457a3c', tall: '#2a5926', oliveTip: '#929e62' },
   autumn: { medium: '#647328', tall: '#4a5219', oliveTip: '#a38948' },
   desert: { medium: '#8a8244', tall: '#695e28', oliveTip: '#bfb06e' },
+  tuscany: { medium: '#6e8238', tall: '#4f6124', oliveTip: '#c7b161' },
+  highlands: { medium: '#446134', tall: '#2d4521', oliveTip: '#8d5ea8' },
+  sakura: { medium: '#438a3b', tall: '#2a6326', oliveTip: '#e8a2bc' },
+  iceland: { medium: '#4e7a2b', tall: '#34571a', oliveTip: '#95b557' },
 };
 
 /**
@@ -188,6 +192,10 @@ const BIOME_CLIFF_PALETTE: Record<
   autumn: { base: '#7d6b59', darkStrata: '#4f4134', lightStrata: '#a8947d' },
   meadow: { base: '#7c7868', darkStrata: '#524e42', lightStrata: '#a6a18f' },
   bluegrass: { base: '#7d8078', darkStrata: '#51544d', lightStrata: '#a9aea3' },
+  tuscany: { base: '#baab8c', darkStrata: '#87785c', lightStrata: '#e3d8be' },
+  highlands: { base: '#575a63', darkStrata: '#34363d', lightStrata: '#818591' },
+  sakura: { base: '#87837a', darkStrata: '#59564f', lightStrata: '#b5b1a8' },
+  iceland: { base: '#42464f', darkStrata: '#23262c', lightStrata: '#6e7582' },
 };
 
 /**
@@ -4871,6 +4879,24 @@ export function drawTileObject(
         baseCanopy = '#85a14d'; midSide = '#6b853c'; hiCrown = '#a9c469';
       } else if (b === 'bluegrass') {
         baseCanopy = '#3a8c4c'; midSide = '#2b703a'; hiCrown = '#5cb36d';
+      } else if (b === 'tuscany') {
+        // Silvery Mediterranean Olive tree canopy
+        baseCanopy = '#779458'; midSide = '#5d7845'; hiCrown = '#a8c28a';
+      } else if (b === 'highlands') {
+        // Deep mossy Scottish highland oak
+        baseCanopy = '#427038'; midSide = '#2f5427'; hiCrown = '#619152';
+      } else if (b === 'sakura') {
+        // Blossoming pink Cherry Blossom (Sakura) canopy!
+        if (variant === 0) {
+          baseCanopy = '#f5a6c2'; midSide = '#de7c9f'; hiCrown = '#ffd6e6';
+        } else if (variant === 1) {
+          baseCanopy = '#f28aad'; midSide = '#d4668c'; hiCrown = '#ffc2d9';
+        } else {
+          baseCanopy = '#fae1eb'; midSide = '#e6b1c6'; hiCrown = '#fff5f9';
+        }
+      } else if (b === 'iceland') {
+        // Subarctic mossy birch canopy
+        baseCanopy = '#6d9142'; midSide = '#527030'; hiCrown = '#93b860';
       }
 
       const cxT = cx + lean + sway;
@@ -4939,6 +4965,59 @@ export function drawTileObject(
         break;
       }
 
+      if (b === 'tuscany') {
+        // Style A Tall Slender Italian Cypress (sculpted flame column with wind sway & sunlit olive edge!)
+        ctx.fillStyle = '#5c3c22';
+        ctx.strokeStyle = STYLE_A_INK_OUTER;
+        ctx.lineWidth = 1.1;
+        ctx.beginPath();
+        ctx.moveTo(cx - 2.6, cy + 1.0);
+        ctx.lineTo(cx - 1.8, cy - 8.5);
+        ctx.lineTo(cx + 1.8, cy - 8.5);
+        ctx.lineTo(cx + 2.6, cy + 1.0);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        const tipX = cx + sway * 1.45;
+        const tipY = cy - 45.5;
+        const midX = cx + sway * 0.65;
+        const traceCypress = () => {
+          ctx.beginPath();
+          ctx.moveTo(tipX, tipY);
+          ctx.bezierCurveTo(midX + 6.4, cy - 33, midX + 7.2, cy - 16, cx + 4.8, cy - 7.5);
+          ctx.quadraticCurveTo(cx, cy - 5.2, cx - 4.8, cy - 7.5);
+          ctx.bezierCurveTo(midX - 7.2, cy - 16, midX - 6.4, cy - 33, tipX, tipY);
+          ctx.closePath();
+        };
+        traceCypress();
+        ctx.fillStyle = '#2d5432';
+        ctx.fill();
+        // Sunlit warm-olive left half
+        ctx.save();
+        traceCypress();
+        ctx.clip();
+        ctx.fillStyle = '#4c7c46';
+        ctx.beginPath();
+        ctx.moveTo(tipX, tipY);
+        ctx.lineTo(midX + 0.5, cy - 5);
+        ctx.lineTo(cx - 10, cy - 5);
+        ctx.lineTo(cx - 10, tipY);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = '#6da15b';
+        ctx.beginPath();
+        ctx.ellipse(midX - 2.6, cy - 26, 2.0, 9.5, 0.08, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        traceCypress();
+        ctx.strokeStyle = STYLE_A_INK_OUTER;
+        ctx.lineWidth = 1.3;
+        ctx.lineJoin = 'round';
+        ctx.stroke();
+        break;
+      }
+
       // Tapered 2-tone trunk with espresso outer ink
       ctx.fillStyle = '#57371d';
       ctx.strokeStyle = STYLE_A_INK_OUTER;
@@ -4956,17 +5035,21 @@ export function drawTileObject(
 
       // 4 Layered 3D Style A Sculpted Bough Tiers with progressive wind sway & crisp espresso ink!
       const leftCols =
-        b === 'alpine'
+        b === 'alpine' || b === 'iceland'
           ? ['#326873', '#3e7b87', '#4c919e', '#5ea6b3']
-          : b === 'coastal'
-            ? ['#38755c', '#458c6e', '#53a382', '#66ba97']
-            : ['#316e41', '#3d824f', '#4a995f', '#5db374'];
+          : b === 'coastal' || b === 'highlands'
+            ? ['#2f6953', '#3b7d64', '#499477', '#5bad8d']
+            : b === 'sakura'
+              ? ['#2d754c', '#398c5c', '#47a36e', '#5cbd84']
+              : ['#316e41', '#3d824f', '#4a995f', '#5db374'];
       const rightCols =
-        b === 'alpine'
+        b === 'alpine' || b === 'iceland'
           ? ['#1e434a', '#26525c', '#2f626e', '#3c7682']
-          : b === 'coastal'
-            ? ['#234f3d', '#2d614c', '#37755c', '#458c6e']
-            : ['#1e4729', '#255733', '#2e693e', '#3a7f4d'];
+          : b === 'coastal' || b === 'highlands'
+            ? ['#1d4536', '#255443', '#2f6652', '#3a7a63']
+            : b === 'sakura'
+              ? ['#1c4d32', '#245e3d', '#2d734b', '#388a5b']
+              : ['#1e4729', '#255733', '#2e693e', '#3a7f4d'];
 
       const tiers: [number, number, number][] = [
         [cy - 7, 15.5, 13.5],
@@ -5015,8 +5098,8 @@ export function drawTileObject(
         ctx.closePath();
         ctx.stroke();
 
-        // Alpine snow-dusted evergreen tips on upper two tiers
-        if (b === 'alpine' && idx >= 2) {
+        // Alpine & Icelandic snow-dusted evergreen tips on upper two tiers
+        if ((b === 'alpine' || b === 'iceland') && idx >= 2) {
           const sw = halfW * 0.58;
           const sy = tipY + h * 0.56;
           ctx.fillStyle = 'rgba(244, 250, 255, 0.9)';
@@ -5034,15 +5117,45 @@ export function drawTileObject(
     case 'rock_boulder': {
       const b = meta?.biome ?? 'meadow';
       const strokeCol =
-        b === 'desert' ? '#522210' : b === 'alpine' ? '#2c353d' : b === 'coastal' || b === 'bluegrass' ? '#4f4a3f' : '#33302b';
+        b === 'desert' ? '#522210'
+          : b === 'iceland' ? '#17181c'
+            : b === 'highlands' ? '#25272e'
+              : b === 'alpine' ? '#2c353d'
+                : b === 'tuscany' ? '#615642'
+                  : b === 'coastal' || b === 'bluegrass' ? '#4f4a3f'
+                    : '#33302b';
       const dark =
-        b === 'desert' ? '#8c4223' : b === 'alpine' ? '#525c66' : b === 'coastal' || b === 'bluegrass' ? '#8c8472' : '#615d56';
+        b === 'desert' ? '#8c4223'
+          : b === 'iceland' ? '#2e3138'
+            : b === 'highlands' ? '#464952'
+              : b === 'alpine' ? '#525c66'
+                : b === 'tuscany' ? '#a39579'
+                  : b === 'coastal' || b === 'bluegrass' ? '#8c8472'
+                    : '#615d56';
       const mid =
-        b === 'desert' ? '#ba5e36' : b === 'alpine' ? '#727e8a' : b === 'coastal' || b === 'bluegrass' ? '#b0a794' : '#858077';
+        b === 'desert' ? '#ba5e36'
+          : b === 'iceland' ? '#464b54'
+            : b === 'highlands' ? '#626670'
+              : b === 'alpine' ? '#727e8a'
+                : b === 'tuscany' ? '#c7baa0'
+                  : b === 'coastal' || b === 'bluegrass' ? '#b0a794'
+                    : '#858077';
       const light =
-        b === 'desert' ? '#d98355' : b === 'alpine' ? '#9ba7b3' : b === 'coastal' || b === 'bluegrass' ? '#d1c9b8' : '#aba59a';
+        b === 'desert' ? '#d98355'
+          : b === 'iceland' ? '#666d78'
+            : b === 'highlands' ? '#828794'
+              : b === 'alpine' ? '#9ba7b3'
+                : b === 'tuscany' ? '#e3d9c3'
+                  : b === 'coastal' || b === 'bluegrass' ? '#d1c9b8'
+                    : '#aba59a';
       const strataCol = b === 'desert' ? 'rgba(244, 188, 130, 0.52)' : undefined;
-      const hasMoss = b === 'meadow' || b === 'autumn' || b === 'bluegrass';
+      const hasMoss =
+        b === 'meadow' ||
+        b === 'autumn' ||
+        b === 'bluegrass' ||
+        b === 'highlands' ||
+        b === 'sakura' ||
+        b === 'iceland';
 
       const drawBoulderShadow = (
         x0: number,
@@ -5185,7 +5298,12 @@ export function drawTileObject(
           ctx.closePath();
           ctx.fill();
         } else if (hasMoss && zTop >= 9) {
-          ctx.fillStyle = b === 'autumn' ? 'rgba(138, 140, 56, 0.72)' : 'rgba(72, 134, 54, 0.72)';
+          ctx.fillStyle =
+            b === 'autumn'
+              ? 'rgba(138, 140, 56, 0.72)'
+              : b === 'iceland'
+                ? 'rgba(116, 178, 66, 0.78)'
+                : 'rgba(72, 134, 54, 0.72)';
           ctx.beginPath();
           ctx.moveTo(rawIx(tx0, ty0), rawIy(tx0, ty0, z00 + 0.2));
           ctx.lineTo(rawIx((tx0 + tx1) * 0.55, ty0), rawIy((tx0 + tx1) * 0.55, ty0, (z00 + z10) * 0.5 + 0.2));
@@ -5218,15 +5336,45 @@ export function drawTileObject(
     case 'rock_outcrop': {
       const b = meta?.biome ?? 'meadow';
       const strokeCol =
-        b === 'desert' ? '#4a1d0d' : b === 'alpine' ? '#252d36' : b === 'coastal' || b === 'bluegrass' ? '#474238' : '#2e2b26';
+        b === 'desert' ? '#4a1d0d'
+          : b === 'iceland' ? '#14151a'
+            : b === 'highlands' ? '#202229'
+              : b === 'alpine' ? '#252d36'
+                : b === 'tuscany' ? '#594f3d'
+                  : b === 'coastal' || b === 'bluegrass' ? '#474238'
+                    : '#2e2b26';
       const dark =
-        b === 'desert' ? '#7a3519' : b === 'alpine' ? '#47515c' : b === 'coastal' || b === 'bluegrass' ? '#807867' : '#56524b';
+        b === 'desert' ? '#7a3519'
+          : b === 'iceland' ? '#262930'
+            : b === 'highlands' ? '#3d404a'
+              : b === 'alpine' ? '#47515c'
+                : b === 'tuscany' ? '#998b70'
+                  : b === 'coastal' || b === 'bluegrass' ? '#807867'
+                    : '#56524b';
       const mid =
-        b === 'desert' ? '#b0532c' : b === 'alpine' ? '#66727d' : b === 'coastal' || b === 'bluegrass' ? '#a69e8a' : '#78736a';
+        b === 'desert' ? '#b0532c'
+          : b === 'iceland' ? '#3f444d'
+            : b === 'highlands' ? '#585c66'
+              : b === 'alpine' ? '#66727d'
+                : b === 'tuscany' ? '#bfb297'
+                  : b === 'coastal' || b === 'bluegrass' ? '#a69e8a'
+                    : '#78736a';
       const light =
-        b === 'desert' ? '#d47949' : b === 'alpine' ? '#8e9ba6' : b === 'coastal' || b === 'bluegrass' ? '#c9c1ab' : '#9e988d';
+        b === 'desert' ? '#d47949'
+          : b === 'iceland' ? '#5c636e'
+            : b === 'highlands' ? '#787d8a'
+              : b === 'alpine' ? '#8e9ba6'
+                : b === 'tuscany' ? '#ddd3bc'
+                  : b === 'coastal' || b === 'bluegrass' ? '#c9c1ab'
+                    : '#9e988d';
       const strataCol = b === 'desert' ? 'rgba(246, 190, 130, 0.58)' : 'rgba(255, 250, 240, 0.16)';
-      const hasMoss = b === 'meadow' || b === 'autumn' || b === 'bluegrass';
+      const hasMoss =
+        b === 'meadow' ||
+        b === 'autumn' ||
+        b === 'bluegrass' ||
+        b === 'highlands' ||
+        b === 'sakura' ||
+        b === 'iceland';
 
       const drawCragShadow = (
         x0: number,
@@ -5378,7 +5526,12 @@ export function drawTileObject(
           ctx.stroke();
         } else if (hasMoss && zTop < 16 && zTop >= 8) {
           // Lush mossy terrace patch resting on the mid/low rock ledge
-          ctx.fillStyle = b === 'autumn' ? 'rgba(142, 144, 58, 0.76)' : 'rgba(72, 136, 54, 0.76)';
+          ctx.fillStyle =
+            b === 'autumn'
+              ? 'rgba(142, 144, 58, 0.76)'
+              : b === 'iceland'
+                ? 'rgba(116, 180, 68, 0.8)'
+                : 'rgba(72, 136, 54, 0.76)';
           ctx.beginPath();
           ctx.moveTo(rawIx(tx0, ty0), rawIy(tx0, ty0, z00 + 0.2));
           ctx.lineTo(rawIx(tx1, ty0), rawIy(tx1, ty0, z10 + 0.2));
@@ -5426,17 +5579,29 @@ export function drawTileObject(
     }
 
     case 'flowers': {
-      // Style A sculpted leafy flower bed with wind-swayed cel-shaded blossoms
+      // Style A sculpted leafy flower bed with biome-themed wind-swayed cel-shaded blossoms
+      const b = meta?.biome ?? 'meadow';
       const wilted = (meta?.flowerWater ?? 100) < 40;
       const sway = (meta?.windSway ?? 0) * (wilted ? 0.35 : 1.15);
       const droopY = wilted ? 1.4 : 0;
+      const palette: [string, string, string, string, string, string] =
+        b === 'highlands'
+          ? ['#8b52b8', '#a96fd6', '#c891f2', '#7a42a6', '#b87ee6', '#9d60cc']
+          : b === 'tuscany'
+            ? ['#9c72d1', '#f2c14e', '#b78ee8', '#e6a835', '#a57cd9', '#f5d26b']
+            : b === 'sakura'
+              ? ['#f7a8c4', '#ffd6e6', '#ffffff', '#f285ad', '#ffc7db', '#fff5f9']
+              : b === 'iceland'
+                ? ['#a488db', '#9ee6f2', '#f5e27a', '#f2f7fa', '#b79be8', '#ffffff']
+                : ['#f5d742', '#ee6b96', '#ffffff', '#ae79eb', '#f5d742', '#ffffff'];
+      const wiltedPalette = ['#a89a5b', '#9c7872', '#bfb9a8', '#85778f', '#a89a5b', '#bfb9a8'];
       const dots: [number, number, string][] = [
-        [-8.5, -2.2, wilted ? '#a89a5b' : '#f5d742'],
-        [-3.2, 3.0, wilted ? '#9c7872' : '#ee6b96'],
-        [4.2, -3.2, wilted ? '#bfb9a8' : '#ffffff'],
-        [9.0, 1.2, wilted ? '#85778f' : '#ae79eb'],
-        [0.2, 0.8, wilted ? '#a89a5b' : '#f5d742'],
-        [-5.2, -4.2, wilted ? '#bfb9a8' : '#ffffff'],
+        [-8.5, -2.2, wilted ? wiltedPalette[0] : palette[0]],
+        [-3.2, 3.0, wilted ? wiltedPalette[1] : palette[1]],
+        [4.2, -3.2, wilted ? wiltedPalette[2] : palette[2]],
+        [9.0, 1.2, wilted ? wiltedPalette[3] : palette[3]],
+        [0.2, 0.8, wilted ? wiltedPalette[4] : palette[4]],
+        [-5.2, -4.2, wilted ? wiltedPalette[5] : palette[5]],
       ];
       for (let i = 0; i < dots.length; i++) {
         const [dx, dy, col] = dots[i];

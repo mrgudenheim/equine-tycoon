@@ -288,12 +288,12 @@ export function createInitialWorld(
         surface: 'grass' as const,
         object: null,
         grassHeight:
-          biome === 'desert'
+          biome === 'desert' || biome === 'iceland'
             ? Math.round(8 + patch * 10)
-            : biome === 'bluegrass'
+            : biome === 'bluegrass' || biome === 'sakura'
               ? Math.round(22 + patch * 18)
               : Math.round(14 + patch * 18),
-        grazingHealth: biome === 'desert' ? 78 : 100,
+        grazingHealth: biome === 'desert' ? 78 : biome === 'iceland' ? 86 : 100,
         manure: 0,
         footingQuality: 100,
         flowerWater: 100,
@@ -563,6 +563,162 @@ export function createInitialWorld(
     const pondX = pickOuterX(false, 4.5, 9);
     const pondY = randRange(Math.max(centerMaxY + 1, size - 12), size - 5);
     carveOrganicPond(pondX, pondY, randRange(2.6, 3.6), randRange(2.2, 3.1));
+  } else if (biome === 'tuscany') {
+    // Sunlit terraced Tuscan limestone hills (stepped 2-step travertine ledges) + villa spring pond
+    const hill1X = pickOuterX(true, 4, 9);
+    const hill1Y = randRange(2.5, Math.max(3.5, centerMinY - 3));
+    const hill2X = pickOuterX(false, 4, 9);
+    const hill2Y = randRange(2.5, Math.max(3.5, centerMinY - 3));
+    const terraceSeeds: [number, number][] = [];
+    for (let vy = 0; vy <= Math.min(size, centerMinY + 2); vy++) {
+      for (let vx = 0; vx <= size; vx++) {
+        if (isProtectedVertex(vx, vy)) continue;
+        const warp = (smoothNoise2D(vx, vy, 4.5, noiseSeed + 73) - 0.5) * 0.35;
+        const d1 = Math.hypot((vx - hill1X) / 5.4, (vy - hill1Y) / 3.8) + warp;
+        const d2 = Math.hypot((vx - hill2X) / 4.6, (vy - hill2Y) / 3.4) + warp;
+        if (d1 < 0.72) {
+          heights[vy][vx] = 4;
+          terraceSeeds.push([vx, vy]);
+        } else if (d1 < 1.18 || d2 < 0.85) {
+          heights[vy][vx] = Math.max(heights[vy][vx], 3);
+          terraceSeeds.push([vx, vy]);
+        } else if (d1 < 1.55 || d2 < 1.3) {
+          heights[vy][vx] = Math.max(heights[vy][vx], 2);
+          terraceSeeds.push([vx, vy]);
+        }
+      }
+    }
+    relaxHeightsAround(heights, terraceSeeds, 'both', 2);
+
+    const springX = pickOuterX(false, 4.5, 9);
+    const springY = randRange(Math.max(centerMaxY + 2, size - 11), size - 5);
+    carveOrganicPond(springX, springY, randRange(2.3, 3.2), randRange(1.9, 2.7));
+
+    // Warm sun-baked terracotta dirt sun-patches on outer slopes
+    for (let y = 1; y < size - 1; y++) {
+      for (let x = 1; x < size - 1; x++) {
+        if (isProtectedCoreTile(x, y, 0)) continue;
+        const n = smoothNoise2D(x, y, 4.6, noiseSeed + 109);
+        if (n < 0.22) tiles[y][x].surface = 'dirt';
+      }
+    }
+  } else if (biome === 'highlands') {
+    // Sweeping Scottish moorland crags & dark slate bluffs + highland loch
+    const crag1X = pickOuterX(true, 3.5, 8.5);
+    const crag1Y = randRange(2.2, Math.max(3.2, centerMinY - 3));
+    const crag2X = pickOuterX(false, 3.5, 8.5);
+    const crag2Y = randRange(2.2, Math.max(3.2, centerMinY - 3));
+    const cragSeeds: [number, number][] = [];
+    for (let vy = 0; vy <= Math.min(size, centerMinY + 2); vy++) {
+      for (let vx = 0; vx <= size; vx++) {
+        if (isProtectedVertex(vx, vy)) continue;
+        const warp = (smoothNoise2D(vx, vy, 4.2, noiseSeed + 83) - 0.5) * 0.5;
+        const d1 = Math.hypot((vx - crag1X) / 5.4, (vy - crag1Y) / 4.2) + warp;
+        const d2 = Math.hypot((vx - crag2X) / 4.6, (vy - crag2Y) / 3.8) + warp;
+        if (d1 < 0.65) {
+          heights[vy][vx] = 5;
+          cragSeeds.push([vx, vy]);
+        } else if (d1 < 1.05 || d2 < 0.8) {
+          heights[vy][vx] = Math.max(heights[vy][vx], 3);
+          cragSeeds.push([vx, vy]);
+        } else if (d1 < 1.48 || d2 < 1.25) {
+          heights[vy][vx] = Math.max(heights[vy][vx], 2);
+          cragSeeds.push([vx, vy]);
+        }
+      }
+    }
+    relaxHeightsAround(heights, cragSeeds, 'both', 2);
+
+    const lochX = pickOuterX(false, 4.5, 9);
+    const lochY = randRange(Math.max(centerMaxY + 1, size - 11), size - 5);
+    carveOrganicPond(lochX, lochY, randRange(2.9, 3.9), randRange(2.2, 3.2));
+  } else if (biome === 'sakura') {
+    // Gentle spring blossom hills + winding jade river perfect for 3D Wood Bridges!
+    const knollX = pickOuterX(true, 4, 9);
+    const knollY = randRange(2.5, Math.max(3.5, centerMinY - 3));
+    const knollSeeds: [number, number][] = [];
+    for (let vy = 0; vy <= Math.min(size, centerMinY + 1); vy++) {
+      for (let vx = 0; vx <= size; vx++) {
+        if (isProtectedVertex(vx, vy)) continue;
+        const warp = (smoothNoise2D(vx, vy, 5.0, noiseSeed + 89) - 0.5) * 0.4;
+        const d = Math.hypot((vx - knollX) / 5.5, (vy - knollY) / 4.2) + warp;
+        if (d < 0.72) {
+          heights[vy][vx] = 3;
+          knollSeeds.push([vx, vy]);
+        } else if (d < 1.25) {
+          heights[vy][vx] = Math.max(heights[vy][vx], 2);
+          knollSeeds.push([vx, vy]);
+        }
+      }
+    }
+    relaxHeightsAround(heights, knollSeeds, 'both', 1);
+
+    // Winding cherry blossom stream along East or West flank + lotus pond
+    const riverOnEast = !flipX;
+    const baseRx = riverOnEast ? size - Math.round(randRange(4, 6)) : Math.round(randRange(3, 5));
+    const startY = Math.max(4, Math.round(randRange(5, 9)));
+    const endY = Math.min(size - 4, startY + Math.round(randRange(14, 19)));
+    for (let py = startY; py <= endY; py++) {
+      const meander = Math.round(Math.sin(py * 0.42 + terrainSeed) * 1.6);
+      const cx = Math.max(2, Math.min(size - 3, baseRx + meander));
+      addWaterTile(cx, py);
+      addWaterTile(cx + 1, py);
+    }
+    const pondX = pickOuterX(false, 4.5, 9);
+    const pondY = randRange(Math.max(centerMaxY + 2, size - 10), size - 5);
+    carveOrganicPond(pondX, pondY, randRange(2.3, 3.1), randRange(1.9, 2.7));
+  } else if (biome === 'iceland') {
+    // Dramatic 3-step volcanic basalt fjord cliffs + steaming turquoise geothermal lagoons + black sand!
+    const peakCount = 2 + (rand() < 0.5 ? 1 : 0);
+    const peaks: { vx: number; vy: number; h: number; r: number }[] = [];
+    for (let i = 0; i < peakCount; i++) {
+      const bandStart = (i / peakCount) * (size - 6) + 3;
+      const bandEnd = ((i + 1) / peakCount) * (size - 6) + 2;
+      peaks.push({
+        vx: randRange(bandStart, Math.max(bandStart + 1, bandEnd)),
+        vy: randRange(1.5, Math.max(2.5, Math.min(5.5, centerMinY - 3))),
+        h: i === 0 ? 5 : 4 + (rand() < 0.45 ? 1 : 0),
+        r: randRange(3.4, 5.0),
+      });
+    }
+    const basaltSeeds: [number, number][] = [];
+    for (let vy = 0; vy <= Math.min(size, centerMinY + 1); vy++) {
+      for (let vx = 0; vx <= size; vx++) {
+        if (isProtectedVertex(vx, vy)) continue;
+        const ridgeNoise = smoothNoise2D(vx, vy, 4.2, noiseSeed + 101) * 1.3;
+        let bestH = 1;
+        for (const pk of peaks) {
+          const d = Math.hypot(vx - pk.vx, (vy - pk.vy) * 1.15) - ridgeNoise;
+          if (d < pk.r * 0.55) bestH = Math.max(bestH, pk.h);
+          else if (d < pk.r * 0.92) bestH = Math.max(bestH, Math.max(3, pk.h - 2));
+          else if (d < pk.r * 1.3 && vy < centerMinY) bestH = Math.max(bestH, 2);
+        }
+        if (bestH > 1) {
+          heights[vy][vx] = Math.min(MAX_ELEVATION, bestH);
+          basaltSeeds.push([vx, vy]);
+        }
+      }
+    }
+    relaxHeightsAround(heights, basaltSeeds, 'both', 3);
+
+    // Steaming turquoise geothermal spring lagoon in a southern outer quadrant
+    const lagoonX = pickOuterX(false, 4.5, 9);
+    const lagoonY = randRange(Math.max(centerMaxY + 2, size - 11), size - 5);
+    carveOrganicPond(lagoonX, lagoonY, randRange(2.7, 3.6), randRange(2.2, 3.0));
+
+    // Secondary small geothermal hot spring on opposite flank
+    const spring2X = pickOuterX(true, 4, 8);
+    const spring2Y = randRange(Math.max(centerMaxY + 2, size - 10), size - 5);
+    carveOrganicPond(spring2X, spring2Y, randRange(1.6, 2.2), randRange(1.5, 2.0));
+
+    // Black volcanic ash / basalt sand patches outside central flat meadow
+    for (let y = 1; y < size - 1; y++) {
+      for (let x = 1; x < size - 1; x++) {
+        if (isProtectedCoreTile(x, y, 0)) continue;
+        const n = smoothNoise2D(x, y, 4.0, noiseSeed + 117);
+        if (n < 0.28) tiles[y][x].surface = 'dirt';
+      }
+    }
   } else {
     // Meadow: randomized rolling countryside hills + occasional rocky crest + meadow pond
     const hillX = pickOuterX(true, 3.5, 9);
@@ -827,6 +983,8 @@ export function createInitialWorld(
     biome === 'alpine' ||
     biome === 'autumn' ||
     biome === 'coastal' ||
+    biome === 'highlands' ||
+    biome === 'iceland' ||
     (biome === 'desert' && rand() < 0.45);
 
   if (wantsWaterfall) {
@@ -932,7 +1090,7 @@ export function createInitialWorld(
         tiles[pick.y][pick.x].surface = 'water';
         // Optional 2nd adjacent cliff tile for a fuller alpine/coastal waterfall,
         // only when it also has flat calm water directly above and below it
-        if (biome === 'alpine' || biome === 'coastal') {
+        if (biome === 'alpine' || biome === 'coastal' || biome === 'iceland') {
           const upDx = pick.upX - pick.x;
           const upDy = pick.upY - pick.y;
           const downDx = pick.downX - pick.x;
@@ -984,7 +1142,7 @@ export function createInitialWorld(
         break;
       }
     }
-  } else if (biome === 'meadow') {
+  } else if (biome === 'meadow' || biome === 'sakura' || biome === 'tuscany') {
     // Carve a gentle meandering meadow stream flowing from a flat hilltop spring to flat calm water
     interface MeadowSlopeCandidate {
       x: number;
@@ -1045,7 +1203,7 @@ export function createInitialWorld(
   for (let y = 1; y < size - 1; y++) {
     for (let x = 1; x < size - 1; x++) {
       const t = tiles[y][x];
-      if (t.surface !== 'grass' && !(biome === 'desert' && t.surface === 'dirt')) continue;
+      if (t.surface !== 'grass' && !((biome === 'desert' || biome === 'iceland') && t.surface === 'dirt')) continue;
       if (isProtectedCoreTile(x, y, 0)) continue;
       if (isTileCliff(heights, x, y)) continue;
 
@@ -1082,6 +1240,34 @@ export function createInitialWorld(
         else if (!onHill && r < 0.07) t.object = { type: r < 0.05 ? 'tree_pine' : 'tree_oak', facing: 0 };
         else if (!onHill && r < 0.115) t.object = { type: 'rock_boulder', facing: 0 };
         else if (r > 0.965) t.object = { type: 'flowers', facing: 0 };
+      } else if (biome === 'tuscany') {
+        // Silvery olive groves (tree_oak), tall Italian cypress accents (tree_pine), warm travertine rocks & lavender
+        if (onHill && r < 0.22) t.object = { type: r < 0.12 ? 'tree_pine' : 'tree_oak', facing: 0 };
+        else if (onHill && r < 0.29) t.object = { type: r < 0.25 ? 'rock_outcrop' : 'rock_boulder', facing: 0 };
+        else if (!onHill && r < 0.095) t.object = { type: r < 0.055 ? 'tree_oak' : 'tree_pine', facing: 0 };
+        else if (!onHill && r < 0.12) t.object = { type: 'rock_boulder', facing: 0 };
+        else if (r > 0.935) t.object = { type: 'flowers', facing: 0 };
+      } else if (biome === 'highlands') {
+        // Purple heather clumps (flowers), wind-swept Scots pines & dark basalt crags
+        if (onHill && r < 0.16) t.object = { type: 'tree_pine', facing: 0 };
+        else if (onHill && r < 0.3) t.object = { type: r < 0.23 ? 'rock_outcrop' : 'rock_boulder', facing: 0 };
+        else if (!onHill && r < 0.065) t.object = { type: r < 0.05 ? 'tree_pine' : 'tree_oak', facing: 0 };
+        else if (!onHill && r < 0.12) t.object = { type: 'rock_boulder', facing: 0 };
+        else if (r > 0.895) t.object = { type: 'flowers', facing: 0 };
+      } else if (biome === 'sakura') {
+        // Lush cherry blossom groves (tree_oak), jade cedars, mossy garden stones & spring flowers
+        if (onHill && r < 0.28) t.object = { type: r < 0.2 ? 'tree_oak' : 'tree_pine', facing: 0 };
+        else if (onHill && r < 0.33) t.object = { type: 'rock_boulder', facing: 0 };
+        else if (!onHill && r < 0.15) t.object = { type: r < 0.12 ? 'tree_oak' : 'tree_pine', facing: 0 };
+        else if (!onHill && r < 0.175) t.object = { type: 'rock_boulder', facing: 0 };
+        else if (r > 0.945) t.object = { type: 'flowers', facing: 0 };
+      } else if (biome === 'iceland') {
+        // Dramatic volcanic basalt outcrops & boulders, sparse subarctic spruce & arctic moss blooms
+        if (onHill && r < 0.24) t.object = { type: r < 0.15 ? 'rock_outcrop' : 'rock_boulder', facing: 0 };
+        else if (onHill && r < 0.31) t.object = { type: 'tree_pine', facing: 0 };
+        else if (!onHill && r < 0.11) t.object = { type: r < 0.06 ? 'rock_boulder' : 'rock_outcrop', facing: 0 };
+        else if (!onHill && r < 0.155) t.object = { type: r < 0.14 ? 'tree_pine' : 'tree_oak', facing: 0 };
+        else if (r > 0.955) t.object = { type: 'flowers', facing: 0 };
       } else {
         if (onHill && r < 0.22) t.object = { type: 'tree_pine', facing: 0 };
         else if (onHill && r < 0.27) t.object = { type: 'rock_boulder', facing: 0 };

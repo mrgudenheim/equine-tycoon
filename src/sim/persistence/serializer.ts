@@ -120,6 +120,9 @@ export function deserializeWorld(json: string): WorldState {
   }
   if (typeof parsed.totalDaysElapsed !== 'number') parsed.totalDaysElapsed = 0;
   if (typeof parsed.lastMarketRefreshDay !== 'number') parsed.lastMarketRefreshDay = 0;
+  if (typeof parsed.lastBoardingRefreshDay !== 'number') {
+    parsed.lastBoardingRefreshDay = parsed.lastMarketRefreshDay;
+  }
   if (parsed.market.length === 0) refreshHorseMarket(parsed);
 
   // Re-verify derived facility caches on load

@@ -216,40 +216,115 @@ export function repayLoan(world: WorldState): ActionResult {
 
 /* ---------------- Horse Boarding Contracts ---------------- */
 
+export const BOARDING_REFRESH_COST = 100;
+export const BOARDING_INQUIRY_SIZE = 4;
+export const BOARDING_PASSIVE_INTERVAL_DAYS = 3;
+
+export function getDaysUntilBoardingRefresh(world: WorldState): number {
+  const elapsed = world.totalDaysElapsed - (world.lastBoardingRefreshDay ?? 0);
+  return Math.max(0, BOARDING_PASSIVE_INTERVAL_DAYS - elapsed);
+}
+
+function createSingleBoardingInquiry(
+  world: WorldState,
+  tier: BoardingTier,
+  usedOwners: Set<string>,
+  rng: () => number
+): BoardingInquiry {
+  const def = BOARDING_TIER_DEFS[tier];
+  const ratingMult = 0.88 + Math.min(0.45, (world.estateRating / 999) * 0.45);
+  const availableOwners = BOARDER_NAMES.filter((n) => !usedOwners.has(n));
+  const ownerPool = availableOwners.length > 0 ? availableOwners : BOARDER_NAMES;
+  const ownerName = ownerPool[Math.floor(rng() * ownerPool.length)];
+  usedOwners.add(ownerName);
+
+  const horse = createGeneratedHorse(`board_horse_${world.nextId++}`, undefined, rng);
+  horse.isBoarded = true;
+  horse.ownerName = ownerName;
+  const fee = Math.round((def.baseMonthlyFee * ratingMult * (0.94 + rng() * 0.14)) / 10) * 10;
+  // Small per-owner variation (-5% to +5%) around the tier's base happiness threshold
+  const minHappinessOffset = Math.round((rng() - 0.5) * 10);
+  const minHappiness = Math.max(45, Math.min(85, def.minHappiness + minHappinessOffset));
+
+  return {
+    id: `inquiry_${world.nextId++}`,
+    ownerName,
+    horse,
+    tier,
+    monthlyFee: fee,
+    minHappiness,
+    wantsAlfalfa: def.wantsAlfalfa,
+    wantsTraining: def.wantsTraining,
+    notes: def.summary,
+  };
+}
+
 export function refreshBoardingInquiries(
   world: WorldState,
   rng: () => number = Math.random
 ): void {
   const tiers: BoardingTier[] = ['basic', 'full_turnout', 'premium_sport'];
-  const ratingMult = 0.88 + Math.min(0.45, (world.estateRating / 999) * 0.45);
+  const usedOwners = new Set<string>();
   const inquiries: BoardingInquiry[] = [];
 
-  for (let i = 0; i < 4; i++) {
+  for (let i = 0; i < BOARDING_INQUIRY_SIZE; i++) {
     const tier = tiers[i % tiers.length];
-    const def = BOARDING_TIER_DEFS[tier];
-    const ownerName =
-      BOARDER_NAMES[(world.nextId * 5 + i * 3) % BOARDER_NAMES.length];
-    const horse = createGeneratedHorse(`board_horse_${world.nextId++}`, undefined, rng);
-    horse.isBoarded = true;
-    horse.ownerName = ownerName;
-    const fee = Math.round((def.baseMonthlyFee * ratingMult * (0.94 + rng() * 0.14)) / 10) * 10;
-    // Small per-owner variation (-5% to +5%) around the tier's base happiness threshold
-    const minHappinessOffset = Math.round((rng() - 0.5) * 10);
-    const minHappiness = Math.max(45, Math.min(85, def.minHappiness + minHappinessOffset));
-
-    inquiries.push({
-      id: `inquiry_${world.nextId++}`,
-      ownerName,
-      horse,
-      tier,
-      monthlyFee: fee,
-      minHappiness,
-      wantsAlfalfa: def.wantsAlfalfa,
-      wantsTraining: def.wantsTraining,
-      notes: def.summary,
-    });
+    inquiries.push(createSingleBoardingInquiry(world, tier, usedOwners, rng));
   }
   world.boardingInquiries = inquiries;
+  world.lastBoardingRefreshDay = world.totalDaysElapsed;
+}
+
+/**
+ * Passively rotate prospective boarding inquiries over time: retires up to 2 oldest
+ * inquiries and tops back up to BOARDING_INQUIRY_SIZE with fresh prospective clients.
+ */
+export function rotateBoardingInquiriesPassive(
+  world: WorldState,
+  rng: () => number = Math.random
+): number {
+  const current = world.boardingInquiries ?? [];
+  if (current.length === 0) {
+    refreshBoardingInquiries(world, rng);
+    return world.boardingInquiries.length;
+  }
+  const retireCount = Math.min(2, current.length);
+  const kept = current.slice(retireCount);
+  const usedOwners = new Set<string>(kept.map((i) => i.ownerName));
+  const tiers: BoardingTier[] = ['basic', 'full_turnout', 'premium_sport'];
+  const presentTiers = new Set<BoardingTier>(kept.map((i) => i.tier));
+  const missingTiers = tiers.filter((t) => !presentTiers.has(t));
+
+  let added = 0;
+  while (kept.length < BOARDING_INQUIRY_SIZE) {
+    const tier =
+      added < missingTiers.length
+        ? missingTiers[added]
+        : tiers[Math.floor(rng() * tiers.length)];
+    kept.push(createSingleBoardingInquiry(world, tier, usedOwners, rng));
+    added++;
+  }
+  world.boardingInquiries = kept;
+  world.lastBoardingRefreshDay = world.totalDaysElapsed;
+  return added;
+}
+
+export function manualRefreshBoardingInquiries(
+  world: WorldState,
+  rng: () => number = Math.random
+): ActionResult {
+  if (world.cash < BOARDING_REFRESH_COST) {
+    return {
+      ok: false,
+      cost: BOARDING_REFRESH_COST,
+      reason: `Insufficient funds (requires $${BOARDING_REFRESH_COST} to advertise for boarders)`,
+    };
+  }
+  world.cash -= BOARDING_REFRESH_COST;
+  recordExpense(world, 'breedingAndEvents', BOARDING_REFRESH_COST);
+  refreshBoardingInquiries(world, rng);
+  pushNews(world, 'Local boarding ads brought in 4 fresh prospective boarder inquiries!', 'info');
+  return { ok: true, cost: BOARDING_REFRESH_COST };
 }
 
 export function acceptBoardingInquiry(

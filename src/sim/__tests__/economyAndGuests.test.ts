@@ -1,18 +1,27 @@
 import { describe, expect, it } from 'vitest';
-import { BOARDING_TIER_DEFS } from '../config';
+import { BOARDING_TIER_DEFS, TICKS_PER_DAY } from '../config';
 import {
   aggregateGuestThoughts,
   MOBILE_MAX_GUESTS,
   spawnGuest,
   stepGuests,
 } from '../entities/guestSim';
-import { buyMarketHorse, getAvailableStalls, refreshHorseMarket, sellHorse } from '../entities/horseSim';
+import {
+  buyMarketHorse,
+  getAvailableStalls,
+  manualRefreshMarket,
+  MARKET_REFRESH_COST,
+  refreshHorseMarket,
+  sellHorse,
+} from '../entities/horseSim';
 import { hireStaff } from '../entities/staffSim';
 import {
   acceptBoardingInquiry,
+  BOARDING_REFRESH_COST,
   borrowLoan,
   getLedgerTotals,
   getProjectedMonthlyBudget,
+  manualRefreshBoardingInquiries,
   processMonthEndFinances,
   refreshBoardingInquiries,
   repayLoan,
@@ -361,5 +370,53 @@ describe('Phase 4: Boarding Contracts, Bank Loans, Trainers & Guest AI', () => {
     }
     expect(world.boardingContracts.length).toBe(1);
     expect(world.boardingContracts[0].minHappiness).toBe(50);
+  });
+
+  it('passively rotates Horse Market (every 2d) and Boarding Inquiries (every 3d) and charges for immediate refresh', () => {
+    const world = createInitialWorld(24, 'meadow', 321);
+    refreshHorseMarket(world);
+    refreshBoardingInquiries(world);
+    const initialMarketIds = world.market.map((l) => l.id);
+    const initialInquiryIds = world.boardingInquiries.map((i) => i.id);
+
+    // Advance 2 full in-game days -> Horse Market passively rotates 2 oldest listings, Boarding stays unchanged
+    world.clock.speed = 4;
+    const ticksPerDayAt4x = Math.ceil(TICKS_PER_DAY / 4);
+    for (let t = 0; t < ticksPerDayAt4x * 2; t++) {
+      stepSimulation(world);
+    }
+    expect(world.totalDaysElapsed).toBe(2);
+    expect(world.market.length).toBe(7);
+    expect(world.market.map((l) => l.id)).not.toEqual(initialMarketIds);
+    // Newer 5 listings preserved while 2 oldest rotated out
+    expect(world.market.slice(0, 5).map((l) => l.id)).toEqual(initialMarketIds.slice(2));
+    expect(world.boardingInquiries.map((i) => i.id)).toEqual(initialInquiryIds);
+
+    // Advance 1 more day (day 3) -> Prospective Boarding Inquiries passively rotate!
+    for (let t = 0; t < ticksPerDayAt4x; t++) {
+      stepSimulation(world);
+    }
+    expect(world.totalDaysElapsed).toBe(3);
+    expect(world.boardingInquiries.length).toBe(4);
+    expect(world.boardingInquiries.map((i) => i.id)).not.toEqual(initialInquiryIds);
+    expect(world.boardingInquiries.slice(0, 2).map((i) => i.id)).toEqual(initialInquiryIds.slice(2));
+
+    // Paid immediate refreshes charge exact fees and replace all listings/inquiries immediately
+    const cashBeforeMarket = world.cash;
+    const prevMarketIds = new Set(world.market.map((l) => l.id));
+    expect(manualRefreshMarket(world).ok).toBe(true);
+    expect(world.cash).toBe(cashBeforeMarket - MARKET_REFRESH_COST);
+    expect(world.market.every((l) => !prevMarketIds.has(l.id))).toBe(true);
+
+    const cashBeforeBoarding = world.cash;
+    const prevInquiryIds = new Set(world.boardingInquiries.map((i) => i.id));
+    expect(manualRefreshBoardingInquiries(world).ok).toBe(true);
+    expect(world.cash).toBe(cashBeforeBoarding - BOARDING_REFRESH_COST);
+    expect(world.boardingInquiries.every((i) => !prevInquiryIds.has(i.id))).toBe(true);
+
+    // Insufficient funds blocks paid refreshes cleanly
+    world.cash = 50;
+    expect(manualRefreshMarket(world).ok).toBe(false);
+    expect(manualRefreshBoardingInquiries(world).ok).toBe(false);
   });
 });

@@ -40,7 +40,7 @@ import {
   acceptBoardingInquiry,
   borrowLoan,
   cancelBoardingContract,
-  refreshBoardingInquiries,
+  manualRefreshBoardingInquiries,
   repayLoan,
 } from './sim/systems/economy';
 import {
@@ -2154,9 +2154,13 @@ export function App() {
             bumpHud();
           }}
           onRefreshInquiries={() => {
-            refreshBoardingInquiries(world);
-            showToast('Refreshed boarding inquiries');
-            bumpHud();
+            const res = manualRefreshBoardingInquiries(world);
+            if (res.ok) {
+              showToast('Refreshed prospective boarder inquiries!');
+              bumpHud();
+            } else if (res.reason) {
+              showToast(res.reason);
+            }
           }}
           onClose={() => setOpenModal('none')}
         />

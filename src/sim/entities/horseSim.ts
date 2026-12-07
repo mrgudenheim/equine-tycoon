@@ -26,6 +26,12 @@ import { computeHorseMarketValue, createGeneratedHorse } from './genetics';
 
 export const MARKET_REFRESH_COST = 150;
 export const MARKET_SIZE = 7;
+export const MARKET_PASSIVE_INTERVAL_DAYS = 2;
+
+export function getDaysUntilMarketRefresh(world: WorldState): number {
+  const elapsed = world.totalDaysElapsed - (world.lastMarketRefreshDay ?? 0);
+  return Math.max(0, MARKET_PASSIVE_INTERVAL_DAYS - elapsed);
+}
 
 export function getAllStallTiles(world: WorldState): TileCoord[] {
   const stalls: TileCoord[] = [];
@@ -95,11 +101,61 @@ export function refreshHorseMarket(world: WorldState, rng: () => number = Math.r
   world.lastMarketRefreshDay = world.totalDaysElapsed;
 }
 
+/**
+ * Passively rotate the Horse Market over time: retires the 2 oldest listings and refills
+ * back up to MARKET_SIZE with fresh breeds not currently listed so the market feels alive.
+ */
+export function rotateHorseMarketPassive(
+  world: WorldState,
+  rng: () => number = Math.random
+): number {
+  if (world.market.length === 0) {
+    refreshHorseMarket(world, rng);
+    return world.market.length;
+  }
+  // Drop up to 2 oldest listings (keeping newer ones so players don't lose every prospect overnight)
+  const retireCount = Math.min(2, world.market.length);
+  const kept = world.market.slice(retireCount);
+  const presentBreeds = new Set<HorseBreed>(kept.map((l) => l.horse.breed));
+  const allBreeds = Object.keys(BREED_DEFS) as HorseBreed[];
+  const freshPool = allBreeds.filter((b) => !presentBreeds.has(b));
+  const sourcePool = freshPool.length > 0 ? freshPool : [...allBreeds];
+  for (let i = sourcePool.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    const tmp = sourcePool[i];
+    sourcePool[i] = sourcePool[j];
+    sourcePool[j] = tmp;
+  }
+
+  let added = 0;
+  while (kept.length < MARKET_SIZE) {
+    const breed =
+      added < sourcePool.length
+        ? sourcePool[added]
+        : allBreeds[Math.floor(rng() * allBreeds.length)];
+    const horse = createGeneratedHorse(`horse_${world.nextId++}`, breed, rng);
+    const markup = 0.92 + rng() * 0.18;
+    const askingPrice = Math.max(500, Math.round((horse.marketValue * markup) / 50) * 50);
+    kept.push({
+      id: `listing_${world.nextId++}`,
+      horse,
+      askingPrice,
+      vetExamined: false,
+      listedDay: world.totalDaysElapsed,
+    });
+    added++;
+  }
+  world.market = kept;
+  world.lastMarketRefreshDay = world.totalDaysElapsed;
+  return added;
+}
+
 export function manualRefreshMarket(world: WorldState): ActionResult {
   if (world.cash < MARKET_REFRESH_COST) {
     return { ok: false, cost: MARKET_REFRESH_COST, reason: 'Insufficient funds' };
   }
   world.cash -= MARKET_REFRESH_COST;
+  recordExpense(world, 'horsePurchases', MARKET_REFRESH_COST);
   refreshHorseMarket(world);
   pushNews(world, 'New horses have arrived at the regional Horse Market!', 'info');
   return { ok: true, cost: MARKET_REFRESH_COST };

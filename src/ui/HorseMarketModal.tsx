@@ -4,7 +4,9 @@ import { previewBreedingOutcomes } from '../sim/entities/breeding';
 import {
   getAvailablePastures,
   getAvailableStalls,
+  getDaysUntilMarketRefresh,
   getPrePurchaseExamCost,
+  MARKET_PASSIVE_INTERVAL_DAYS,
   MARKET_REFRESH_COST,
 } from '../sim/entities/horseSim';
 import type { WorldState } from '../sim/types';
@@ -93,6 +95,7 @@ export function HorseMarketModal({
   );
   const hasHousing = freeStalls > 0 || freePastureSlots > 0;
   const examCost = getPrePurchaseExamCost(world);
+  const daysUntilMarket = getDaysUntilMarketRefresh(world);
 
   return (
     <div className="modal-backdrop" onClick={onClose}>
@@ -139,13 +142,22 @@ export function HorseMarketModal({
               <strong>{freePastureSlots} pasture slots</strong>
             </span>
             {tab === 'market' && (
-              <button
-                className="rct-btn"
-                onClick={onRefreshMarket}
-                disabled={world.cash < MARKET_REFRESH_COST}
-              >
-                🔄 Refresh (${MARKET_REFRESH_COST})
-              </button>
+              <>
+                <span
+                  style={{ fontSize: 11, color: '#3b5c43', fontWeight: 600 }}
+                  title={`2 listings passively rotate out for new arrivals every ${MARKET_PASSIVE_INTERVAL_DAYS} days`}
+                >
+                  New arrivals in {daysUntilMarket <= 1 ? '1d' : `${daysUntilMarket}d`}
+                </span>
+                <button
+                  className="rct-btn"
+                  onClick={onRefreshMarket}
+                  disabled={world.cash < MARKET_REFRESH_COST}
+                  title={`Pay $${MARKET_REFRESH_COST} to immediately refresh all 7 market listings`}
+                >
+                  🔄 Refresh All (${MARKET_REFRESH_COST})
+                </button>
+              </>
             )}
           </div>
         </div>

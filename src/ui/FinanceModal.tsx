@@ -6,7 +6,13 @@ import {
 } from '../sim/config';
 import { aggregateGuestThoughts } from '../sim/entities/guestSim';
 import { getAvailablePastures, getAvailableStalls, getPastureHorseCount } from '../sim/entities/horseSim';
-import { getLedgerTotals, getProjectedMonthlyBudget } from '../sim/systems/economy';
+import {
+  BOARDING_PASSIVE_INTERVAL_DAYS,
+  BOARDING_REFRESH_COST,
+  getDaysUntilBoardingRefresh,
+  getLedgerTotals,
+  getProjectedMonthlyBudget,
+} from '../sim/systems/economy';
 import type { EstatePricing, WorldState } from '../sim/types';
 import { HorsePortrait } from './HorsePortrait';
 
@@ -510,9 +516,25 @@ export function FinanceModal({
                 <strong>
                   Prospective Boarder Inquiries ({world.boardingInquiries?.length ?? 0})
                 </strong>
-                <button className="rct-btn" onClick={onRefreshInquiries}>
-                  🔄 Refresh Inquiries
-                </button>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span
+                    style={{ fontSize: 11, color: '#3b5c43', fontWeight: 600 }}
+                    title={`Prospective boarder inquiries passively rotate every ${BOARDING_PASSIVE_INTERVAL_DAYS} days`}
+                  >
+                    New inquiries in{' '}
+                    {getDaysUntilBoardingRefresh(world) <= 1
+                      ? '1d'
+                      : `${getDaysUntilBoardingRefresh(world)}d`}
+                  </span>
+                  <button
+                    className="rct-btn"
+                    onClick={onRefreshInquiries}
+                    disabled={world.cash < BOARDING_REFRESH_COST}
+                    title={`Pay $${BOARDING_REFRESH_COST} to advertise locally and immediately refresh all boarder inquiries`}
+                  >
+                    🔄 Refresh All (${BOARDING_REFRESH_COST})
+                  </button>
+                </div>
               </div>
               <div className="listing-grid">
                 {(world.boardingInquiries ?? []).map((inq) => {

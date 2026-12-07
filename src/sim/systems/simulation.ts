@@ -1,15 +1,22 @@
 import { TICKS_PER_DAY } from '../config';
 import { createDefaultStudDirectory, stepBreedingAndAgingDaily } from '../entities/breeding';
 import { stepGuests } from '../entities/guestSim';
-import { refreshHorseMarket, stepHorses } from '../entities/horseSim';
+import {
+  MARKET_PASSIVE_INTERVAL_DAYS,
+  refreshHorseMarket,
+  rotateHorseMarketPassive,
+  stepHorses,
+} from '../entities/horseSim';
 import { processMonthlyPayroll, stepStaff } from '../entities/staffSim';
 import { evaluateScenarioProgress } from '../persistence/scenarios';
 import type { WorldState } from '../types';
 import { pushNews, recomputeEstateRating } from '../world/buildActions';
 import {
+  BOARDING_PASSIVE_INTERVAL_DAYS,
   processMonthEndFinances,
   refreshBoardingInquiries,
   rollDailyWeather,
+  rotateBoardingInquiriesPassive,
   stepBoardingContractsDaily,
 } from './economy';
 import { stepMaintenance } from './maintenance';
@@ -81,11 +88,25 @@ export function stepSimulation(world: WorldState, opts?: StepSimulationOptions):
       stepBreedingAndAgingDaily(world);
       evaluateScenarioProgress(world);
 
-      // Weekly horse market & boarding inquiry rotation
-      if (world.totalDaysElapsed - world.lastMarketRefreshDay >= 7) {
-        refreshHorseMarket(world);
-        refreshBoardingInquiries(world);
-        pushNews(world, 'Weekly Horse Market & Boarding Inquiries refreshed.', 'info');
+      // Passive horse market rotation (every 2 days) & boarding inquiry rotation (every 3 days)
+      if (world.totalDaysElapsed - world.lastMarketRefreshDay >= MARKET_PASSIVE_INTERVAL_DAYS) {
+        const added = rotateHorseMarketPassive(world);
+        pushNews(
+          world,
+          `${added} fresh horse${added === 1 ? '' : 's'} arrived at the regional Horse Market.`,
+          'info'
+        );
+      }
+      if (
+        world.totalDaysElapsed - (world.lastBoardingRefreshDay ?? 0) >=
+        BOARDING_PASSIVE_INTERVAL_DAYS
+      ) {
+        const added = rotateBoardingInquiriesPassive(world);
+        pushNews(
+          world,
+          `${added} new prospective boarding inquir${added === 1 ? 'y' : 'ies'} arrived at the office.`,
+          'info'
+        );
       }
 
       const maxDays = DAYS_IN_MONTH[(world.clock.month - 1) % 12];

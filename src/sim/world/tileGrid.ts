@@ -1348,6 +1348,7 @@ export function createInitialWorld(
     },
     totalDaysElapsed: 0,
     lastMarketRefreshDay: 0,
+    lastBoardingRefreshDay: 0,
     cash: STARTING_CASH,
     estateRating: 350,
     clock: {

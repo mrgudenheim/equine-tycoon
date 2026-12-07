@@ -851,6 +851,7 @@ export interface WorldState {
   estateDefaultFeedPlan: FeedPlan;
   totalDaysElapsed: number;
   lastMarketRefreshDay: number;
+  lastBoardingRefreshDay?: number;
   cash: number;
   estateRating: number;
   clock: GameClock;

@@ -11,9 +11,19 @@ import {
   vertexToIso,
 } from '../../render/isoMath';
 import { computeCliffTopSide, computePathEdgeSide, computeWaterfallNeighborMask } from '../../render/renderer';
+import {
+  collectTriggeredPortals,
+  computePortalSwingSign,
+  easePortalOpen,
+  getPortalOpenAmount,
+  portalEdgeKey,
+  stepPortalAnimations,
+  type PortalAnimStore,
+} from '../../render/portalAnim';
 import type { Rotation } from '../types';
 import { applyEdgeTool, applyTileTool, isRotatableObject, rotateTileObject } from '../world/buildActions';
 import { deserializeWorld, serializeWorld } from '../persistence/serializer';
+import { createGeneratedHorse } from '../entities/genetics';
 import { createInitialWorld } from '../world/tileGrid';
 import { getWaterFlowField } from '../world/waterFlow';
 
@@ -264,5 +274,108 @@ describe('isometric math & picking', () => {
     // Facing survives save/load serialization round-trip
     const restored = deserializeWorld(serializeWorld(world));
     expect(restored.tiles[7][7].object?.facing).toBe(3);
+  });
+
+  it('animates barn doors, pasture gates, and arena gates open and closed with proper swing directions', () => {
+    const world = createInitialWorld(16);
+    // Clear entities so triggers are strictly controlled
+    world.staff = [];
+    world.horses = [];
+    world.guests = [];
+    world.testRiders = [];
+
+    // Place a barn_door between barn_floor (north: 6,5) and path_cobble (south: 6,6) -> swings outward (+1)
+    world.tiles[5][6].surface = 'barn_floor';
+    world.tiles[6][6].surface = 'path_cobble';
+    world.hEdges[6][6] = 'barn_door';
+    expect(computePortalSwingSign(world, { orientation: 'h', x: 6, y: 6 }, 'barn_door')).toBe(1);
+
+    // Place an arena_gate between path_cobble (north: 8,5) and fiber_sand (south: 8,6) -> swings inward (+1)
+    world.tiles[5][8].surface = 'path_cobble';
+    world.tiles[6][8].surface = 'fiber_sand';
+    world.hEdges[6][8] = 'arena_gate';
+    expect(computePortalSwingSign(world, { orientation: 'h', x: 8, y: 6 }, 'arena_gate')).toBe(1);
+
+    // Place a pasture_gate between grass pasture (west: 9,8) and gravel path (east: 10,8) -> swings inward (-1)
+    world.tiles[8][9].surface = 'grass';
+    world.tiles[8][10].surface = 'path_gravel';
+    world.vEdges[8][10] = 'pasture_gate';
+    const pastureTiles = new Set<number>([8 * world.size + 9]);
+    expect(
+      computePortalSwingSign(world, { orientation: 'v', x: 10, y: 8 }, 'pasture_gate', pastureTiles)
+    ).toBe(-1);
+
+    // 1. Staff member approaching the barn_door along a path triggers it early via lookahead
+    world.staff.push({
+      id: 's1',
+      name: 'Clara',
+      role: 'stablehand',
+      skill: 2,
+      monthlyWage: 500,
+      energy: 100,
+      x: 6.5,
+      y: 6.8,
+      facing: 0,
+      path: [{ x: 6, y: 5 }],
+      currentTask: null,
+      tasksCompleted: 0,
+      workZone: [],
+      zoneColor: '#4caf50',
+      animPhase: 0,
+      activityLog: [],
+    });
+
+    const barnDoorKey = portalEdgeKey('h', 6, 6, world.size);
+    const triggered = collectTriggeredPortals(world);
+    expect(triggered.has(barnDoorKey)).toBe(true);
+
+    // Step animation smoothly open over ~0.45s
+    const store: PortalAnimStore = { portals: new Map(), lastTimeSec: 0 };
+    for (let i = 0; i < 6; i++) {
+      stepPortalAnimations(store, triggered, 0.08, 1);
+    }
+    expect(getPortalOpenAmount(store, { orientation: 'h', x: 6, y: 6 }, world.size)).toBe(1);
+    expect(easePortalOpen(0.5)).toBe(0.5);
+
+    // Pausing (simSpeed = 0) freezes doors right where they are
+    const emptyTriggers = new Set<number>();
+    stepPortalAnimations(store, emptyTriggers, 0.1, 0);
+    expect(getPortalOpenAmount(store, { orientation: 'h', x: 6, y: 6 }, world.size)).toBe(1);
+
+    // After entity moves far away, door holds briefly then closes cleanly back to 0
+    world.staff[0].x = 2.5;
+    world.staff[0].y = 2.5;
+    world.staff[0].path = [];
+    const cleared = collectTriggeredPortals(world);
+    expect(cleared.size).toBe(0);
+
+    // During short hold grace period (~0.15s), still open
+    stepPortalAnimations(store, cleared, 0.08, 1);
+    stepPortalAnimations(store, cleared, 0.08, 1);
+    expect(getPortalOpenAmount(store, { orientation: 'h', x: 6, y: 6 }, world.size)).toBe(1);
+
+    // After hold expires + ~0.7s close sweep, returns cleanly to 0 and cleans up map entry
+    for (let i = 0; i < 12; i++) {
+      stepPortalAnimations(store, cleared, 0.08, 1);
+    }
+    expect(getPortalOpenAmount(store, { orientation: 'h', x: 6, y: 6 }, world.size)).toBe(0);
+    expect(store.portals.size).toBe(0);
+
+    // 2. Idle grazing horse centered next to a pasture gate (perpDist = 0.50) does NOT prop it open
+    const testHorse = createGeneratedHorse('h1', 'warmblood');
+    testHorse.x = 9.5;
+    testHorse.y = 8.5;
+    testHorse.targetX = 9.5;
+    testHorse.targetY = 8.5;
+    testHorse.gait = 'graze';
+    testHorse.leadByStaffId = null;
+    testHorse.transitPath = undefined;
+    world.horses.push(testHorse);
+    const gateKey = portalEdgeKey('v', 10, 8, world.size);
+    expect(collectTriggeredPortals(world).has(gateKey)).toBe(false);
+
+    // Walking / led horse passing near the pasture gate DOES trigger it open
+    world.horses[0].gait = 'walk';
+    expect(collectTriggeredPortals(world).has(gateKey)).toBe(true);
   });
 });

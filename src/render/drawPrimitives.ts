@@ -1749,8 +1749,20 @@ export function drawIslandSkirt(
   ctx.stroke();
 }
 
+export interface PortalRenderParams {
+  /** Eased open amount in [0, 1] (0 = closed, 1 = fully open). */
+  openAmount: number;
+  /** Signed 1-tile perpendicular screen vector pointing in the swing/exterior direction. */
+  perp: ScreenPoint;
+  /** For sliding barn_door: whether co-linear neighbor edges at t < 0 (p1) and t > 1 (p2) are barn walls/windows. */
+  hasBarnWallPrev?: boolean;
+  hasBarnWallNext?: boolean;
+  /** Optional hook so overhanging sliding barn door leaves & rail draw cleanly over the later-drawn neighbor wall. */
+  deferToLaterNeighbor?: (side: 'prev' | 'next', drawFn: (ctx: CanvasRenderingContext2D) => void) => void;
+}
+
 /**
- * Draw an edge structure (fence, gate, barn wall, barn window, or sliding barn door)
+ * Draw an edge structure (fence, gate, barn wall, barn window, or animated carriage barn door)
  * between two exact projected isometric vertices p1 and p2.
  */
 export function drawEdgeStructure(
@@ -1759,15 +1771,33 @@ export function drawEdgeStructure(
   p2: ScreenPoint,
   type: EdgeType,
   alpha = 1,
-  durability = 100
+  durability = 100,
+  portal?: PortalRenderParams
 ): void {
   if (type === 'none') return;
   ctx.save();
   ctx.globalAlpha = alpha;
 
-  const isRightFacing = (p2.sx - p1.sx) * (p2.sy - p1.sy) < 0;
+  const ux = p2.sx - p1.sx;
+  const uy = p2.sy - p1.sy;
+  const isRightFacing = ux * uy < 0;
   const isBroken = durability <= 0;
   const isWorn = durability > 0 && durability < 48;
+  const openAmt = portal ? Math.max(0, Math.min(1, portal.openAmount)) : 0;
+  const perpX = portal?.perp.sx ?? 0;
+  const perpY = portal?.perp.sy ?? 0;
+
+  const ptOnEdge = (t: number): ScreenPoint => ({
+    sx: p1.sx + ux * t,
+    sy: p1.sy + uy * t,
+  });
+
+  /** Smoothly shade a vertical leaf panel from its screen-space horizontal vector (dx, dy). */
+  const leafShadeDelta = (dx: number, dy: number, range: number): number => {
+    const lenSq = dx * dx + dy * dy + 1;
+    const norm = (dx * dy) / lenSq; // approx +0.4 sunlit left-facing, -0.4 shaded right-facing
+    return Math.max(-1, Math.min(1, norm * 2.4)) * range;
+  };
 
   if (type === 'fence_wood' || type === 'fence_white') {
     const h = 13;
@@ -1837,15 +1867,15 @@ export function drawEdgeStructure(
       ctx.textAlign = 'center';
       ctx.fillText('!', mx, my + 3);
     }
-  } else if (type === 'arena_rail' || type === 'arena_gate') {
-    const h = type === 'arena_gate' ? 11 : 8;
+  } else if (type === 'arena_rail') {
+    const h = 8;
     ctx.beginPath();
     ctx.moveTo(p1.sx, p1.sy);
     ctx.lineTo(p2.sx, p2.sy);
     ctx.lineTo(p2.sx, p2.sy - h);
     ctx.lineTo(p1.sx, p1.sy - h);
     ctx.closePath();
-    ctx.fillStyle = type === 'arena_gate' ? '#f5efe1' : '#ffffff';
+    ctx.fillStyle = '#ffffff';
     ctx.fill();
     ctx.strokeStyle = '#9aa39d';
     ctx.lineWidth = 1.1;
@@ -1854,17 +1884,102 @@ export function drawEdgeStructure(
     ctx.beginPath();
     ctx.moveTo(p1.sx, p1.sy - h);
     ctx.lineTo(p2.sx, p2.sy - h);
-    ctx.strokeStyle = type === 'arena_gate' ? '#d99f2b' : '#dfe6e1';
+    ctx.strokeStyle = '#dfe6e1';
     ctx.lineWidth = 2.2;
     ctx.stroke();
-    if (type === 'arena_gate') {
-      const mx = (p1.sx + p2.sx) * 0.5;
-      const my = (p1.sy + p2.sy) * 0.5 - h * 0.5;
+  } else if (type === 'arena_gate') {
+    const h = 11;
+    const leafLen = 0.44;
+    const theta = openAmt * (Math.PI * 0.5);
+    const cosT = Math.cos(theta);
+    const sinT = Math.sin(theta);
+
+    const hL = ptOnEdge(0.06);
+    const tipL: ScreenPoint = {
+      sx: hL.sx + ux * (leafLen * cosT) + perpX * (leafLen * sinT),
+      sy: hL.sy + uy * (leafLen * cosT) + perpY * (leafLen * sinT),
+    };
+    const hR = ptOnEdge(0.94);
+    const tipR: ScreenPoint = {
+      sx: hR.sx - ux * (leafLen * cosT) + perpX * (leafLen * sinT),
+      sy: hR.sy - uy * (leafLen * cosT) + perpY * (leafLen * sinT),
+    };
+
+    const drawArenaPost = (pt: ScreenPoint) => {
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(pt.sx, pt.sy);
+      ctx.lineTo(pt.sx, pt.sy - h - 2);
+      ctx.strokeStyle = '#7c8680';
+      ctx.lineWidth = 4.6;
+      ctx.stroke();
+      ctx.strokeStyle = '#ffffff';
+      ctx.lineWidth = 2.6;
+      ctx.stroke();
+      // Gleaming brass finial cap
+      ctx.fillStyle = '#d99f2b';
+      ctx.beginPath();
+      ctx.arc(pt.sx, pt.sy - h - 2.6, 2.0, 0, Math.PI * 2);
+      ctx.fill();
+    };
+
+    const drawArenaLeaf = (hinge: ScreenPoint, tip: ScreenPoint) => {
+      const dx = tip.sx - hinge.sx;
+      const dy = tip.sy - hinge.sy;
+      if (openAmt > 0.04) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(28, 24, 18, 0.22)';
+        ctx.lineWidth = 2.8;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(hinge.sx, hinge.sy + 0.6);
+        ctx.lineTo(tip.sx, tip.sy + 0.6);
+        ctx.stroke();
+        ctx.restore();
+      }
+      const panelFill = shadeHex('#efe8d8', leafShadeDelta(dx, dy, 10));
+      ctx.beginPath();
+      ctx.moveTo(hinge.sx, hinge.sy - 1.2);
+      ctx.lineTo(tip.sx, tip.sy - 1.2);
+      ctx.lineTo(tip.sx, tip.sy - h);
+      ctx.lineTo(hinge.sx, hinge.sy - h);
+      ctx.closePath();
+      ctx.fillStyle = panelFill;
+      ctx.fill();
+      ctx.strokeStyle = '#8b958e';
+      ctx.lineWidth = 1.1;
+      ctx.stroke();
+      // Mid-height molding rail
+      ctx.beginPath();
+      ctx.moveTo(hinge.sx, hinge.sy - h * 0.54);
+      ctx.lineTo(tip.sx, tip.sy - h * 0.54);
+      ctx.strokeStyle = 'rgba(130, 138, 132, 0.55)';
+      ctx.lineWidth = 1;
+      ctx.stroke();
+      // Golden brass top cap rail
+      ctx.beginPath();
+      ctx.moveTo(hinge.sx, hinge.sy - h);
+      ctx.lineTo(tip.sx, tip.sy - h);
+      ctx.strokeStyle = '#d99f2b';
+      ctx.lineWidth = 2.2;
+      ctx.stroke();
+      // Brass latch knob near the meeting tip
+      const lx = hinge.sx + dx * 0.86;
+      const ly = hinge.sy + dy * 0.86 - h * 0.54;
       ctx.fillStyle = '#c48a1f';
       ctx.beginPath();
-      ctx.arc(mx, my, 2, 0, Math.PI * 2);
+      ctx.arc(lx, ly, 1.5, 0, Math.PI * 2);
       ctx.fill();
-    }
+    };
+
+    const parts: { sy: number; draw: () => void }[] = [
+      { sy: p1.sy + (openAmt < 0.02 ? 0.05 : 0), draw: () => drawArenaPost(p1) },
+      { sy: p2.sy + (openAmt < 0.02 ? 0.05 : 0), draw: () => drawArenaPost(p2) },
+      { sy: (hL.sy + tipL.sy) * 0.5, draw: () => drawArenaLeaf(hL, tipL) },
+      { sy: (hR.sy + tipR.sy) * 0.5, draw: () => drawArenaLeaf(hR, tipR) },
+    ];
+    parts.sort((a, b) => a.sy - b.sy);
+    for (const part of parts) part.draw();
   } else if (type === 'fence_stone') {
     const h = 12;
     ctx.beginPath();
@@ -1887,37 +2002,114 @@ export function drawEdgeStructure(
     ctx.stroke();
   } else if (type === 'pasture_gate') {
     const h = 15;
-    // Tall dark timber gateposts
-    for (const pt of [p1, p2]) {
+    const hinge = ptOnEdge(0.05);
+    const leafLen = 0.9;
+    const effectiveOpen = isBroken ? Math.max(openAmt, 0.18) : openAmt;
+    const theta = effectiveOpen * (Math.PI * 0.48);
+    const cosT = Math.cos(theta);
+    const sinT = Math.sin(theta);
+    const tip: ScreenPoint = {
+      sx: hinge.sx + ux * (leafLen * cosT) + perpX * (leafLen * sinT),
+      sy: hinge.sy + uy * (leafLen * cosT) + perpY * (leafLen * sinT),
+    };
+
+    const drawTimberPost = (pt: ScreenPoint, isHingePost: boolean) => {
+      ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(pt.sx, pt.sy);
       ctx.lineTo(pt.sx, pt.sy - h - 3);
       ctx.strokeStyle = '#332010';
       ctx.lineWidth = 5;
       ctx.stroke();
-      ctx.strokeStyle = '#5c3a1e';
+      ctx.strokeStyle = isWorn ? '#4d321a' : '#5c3a1e';
       ctx.lineWidth = 2.8;
       ctx.stroke();
-    }
-    // Gate frame + diagonal brace
-    ctx.strokeStyle = '#c98a42';
-    ctx.lineWidth = 2.4;
-    ctx.beginPath();
-    ctx.moveTo(p1.sx, p1.sy - 3);
-    ctx.lineTo(p2.sx, p2.sy - 3);
-    ctx.moveTo(p1.sx, p1.sy - h + 1);
-    ctx.lineTo(p2.sx, p2.sy - h + 1);
-    ctx.moveTo(p1.sx, p1.sy - 3);
-    ctx.lineTo(p2.sx, p2.sy - h + 1);
-    ctx.stroke();
-    // Iron latch dot
-    const mx = (p1.sx + p2.sx) * 0.5;
-    const my = (p1.sy + p2.sy) * 0.5 - h * 0.55;
-    ctx.fillStyle = '#262626';
-    ctx.beginPath();
-    ctx.arc(mx, my, 2.2, 0, Math.PI * 2);
-    ctx.fill();
-  } else if (type === 'barn_wall' || type === 'barn_window' || type === 'barn_door') {
+      // Iron hinge collar / latch plate
+      ctx.fillStyle = '#242424';
+      if (isHingePost) {
+        ctx.fillRect(pt.sx - 2, pt.sy - 5, 4, 1.8);
+        ctx.fillRect(pt.sx - 2, pt.sy - h + 1.5, 4, 1.8);
+      } else {
+        ctx.fillRect(pt.sx - 1.8, pt.sy - h * 0.6, 3.6, 2.2);
+      }
+    };
+
+    const drawGateLeaf = () => {
+      const dx = tip.sx - hinge.sx;
+      const dy = tip.sy - hinge.sy;
+      const sag = isBroken ? 3.2 : 0;
+
+      if (effectiveOpen > 0.04) {
+        ctx.save();
+        ctx.strokeStyle = 'rgba(28, 22, 14, 0.24)';
+        ctx.lineWidth = 3;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(hinge.sx, hinge.sy + 0.8);
+        ctx.lineTo(tip.sx, tip.sy + 0.8);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      const oakFill = shadeHex(isWorn ? '#ad7738' : '#c98a42', leafShadeDelta(dx, dy, 12));
+      const strokeBar = (
+        ax: number,
+        ay: number,
+        bx: number,
+        by: number,
+        outerW: number,
+        innerW: number,
+        color = oakFill
+      ) => {
+        ctx.beginPath();
+        ctx.moveTo(ax, ay);
+        ctx.lineTo(bx, by);
+        ctx.strokeStyle = '#3b2310';
+        ctx.lineWidth = outerW;
+        ctx.stroke();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = innerW;
+        ctx.stroke();
+      };
+
+      ctx.lineCap = 'round';
+      // Diagonal farm-gate cross brace (hinge bottom -> latch top)
+      strokeBar(hinge.sx, hinge.sy - 3, tip.sx, tip.sy - h + 1 + sag, 3.4, 1.9);
+      // 3 horizontal oak rails
+      strokeBar(hinge.sx, hinge.sy - 3, tip.sx, tip.sy - 3 + sag, 3.6, 2.1);
+      strokeBar(hinge.sx, hinge.sy - h * 0.56, tip.sx, tip.sy - h * 0.56 + sag * 0.8, 3.3, 1.8);
+      strokeBar(hinge.sx, hinge.sy - h + 1, tip.sx, tip.sy - h + 1 + sag, 3.8, 2.2);
+      // Vertical end stiles
+      strokeBar(hinge.sx, hinge.sy - 2.4, hinge.sx, hinge.sy - h + 0.5, 3.6, 2.0);
+      strokeBar(tip.sx, tip.sy - 2.4 + sag, tip.sx, tip.sy - h + 0.5 + sag, 3.6, 2.0);
+
+      // Dark iron strap hinges near hinge post
+      ctx.strokeStyle = '#242424';
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.moveTo(hinge.sx, hinge.sy - 4.2);
+      ctx.lineTo(hinge.sx + dx * 0.16, hinge.sy + dy * 0.16 - 4.2);
+      ctx.moveTo(hinge.sx, hinge.sy - h + 2.2);
+      ctx.lineTo(hinge.sx + dx * 0.16, hinge.sy + dy * 0.16 - h + 2.2);
+      ctx.stroke();
+
+      // Iron latch handle near latch end
+      const lx = hinge.sx + dx * 0.9;
+      const ly = hinge.sy + dy * 0.9 - h * 0.56 + sag * 0.8;
+      ctx.fillStyle = '#222222';
+      ctx.beginPath();
+      ctx.arc(lx, ly, 2.0, 0, Math.PI * 2);
+      ctx.fill();
+    };
+
+    const parts: { sy: number; draw: () => void }[] = [
+      { sy: p1.sy + (effectiveOpen < 0.02 ? 0.05 : 0), draw: () => drawTimberPost(p1, true) },
+      { sy: p2.sy + (effectiveOpen < 0.02 ? 0.05 : 0), draw: () => drawTimberPost(p2, false) },
+      { sy: (hinge.sy + tip.sy) * 0.5, draw: drawGateLeaf },
+    ];
+    parts.sort((a, b) => a.sy - b.sy);
+    for (const part of parts) part.draw();
+  } else if (type === 'barn_wall' || type === 'barn_window') {
     const h = 30;
     const wallFill = isRightFacing ? '#8c2d24' : '#a6382d';
     const trimColor = '#f4efe6';
@@ -1955,10 +2147,10 @@ export function drawEdgeStructure(
 
     if (type === 'barn_window') {
       // 4-pane framed barn window in center
-      const lx1 = p1.sx + (p2.sx - p1.sx) * 0.25;
-      const ly1 = p1.sy + (p2.sy - p1.sy) * 0.25;
-      const lx2 = p1.sx + (p2.sx - p1.sx) * 0.75;
-      const ly2 = p1.sy + (p2.sy - p1.sy) * 0.75;
+      const lx1 = p1.sx + ux * 0.25;
+      const ly1 = p1.sy + uy * 0.25;
+      const lx2 = p1.sx + ux * 0.75;
+      const ly2 = p1.sy + uy * 0.75;
       ctx.beginPath();
       ctx.moveTo(lx1, ly1 - 11);
       ctx.lineTo(lx2, ly2 - 11);
@@ -1980,38 +2172,312 @@ export function drawEdgeStructure(
       ctx.lineTo(lx2, ly2 - 17);
       ctx.lineWidth = 1.2;
       ctx.stroke();
-    } else if (type === 'barn_door') {
-      // Classic white X-braced sliding barn door
-      const lx1 = p1.sx + (p2.sx - p1.sx) * 0.14;
-      const ly1 = p1.sy + (p2.sy - p1.sy) * 0.14;
-      const lx2 = p1.sx + (p2.sx - p1.sx) * 0.86;
-      const ly2 = p1.sy + (p2.sy - p1.sy) * 0.86;
+    }
+  } else if (type === 'barn_door') {
+    const h = 30;
+    const doorTop = 24;
+    const railZ = 25.2;
+    const wallFill = isRightFacing ? '#8c2d24' : '#a6382d';
+    const plinthFill = isRightFacing ? '#6b6760' : '#7f7b73';
+    const trimColor = '#f4efe6';
+    const leafFill = isRightFacing ? '#6e221b' : '#852b22';
+
+    const jL = ptOnEdge(0.14);
+    const jR = ptOnEdge(0.86);
+    const isExteriorView = portal ? perpY >= 0 : true;
+    const hasPrev = Boolean(portal?.hasBarnWallPrev);
+    const hasNext = Boolean(portal?.hasBarnWallNext);
+
+    const slideL = (hasPrev ? 0.32 : 0.14) * openAmt;
+    const slideR = (hasNext ? 0.32 : 0.14) * openAmt;
+    const leftT0 = 0.14 - slideL;
+    const leftT1 = 0.5 - slideL;
+    const rightT0 = 0.5 + slideR;
+    const rightT1 = 0.86 + slideR;
+    const railStart = hasPrev ? -0.22 : 0.04;
+    const railEnd = hasNext ? 1.22 : 0.96;
+
+    const drawWallQuad = (
+      targetCtx: CanvasRenderingContext2D,
+      a: ScreenPoint,
+      b: ScreenPoint,
+      zBot: number,
+      zTop: number,
+      fill: string
+    ) => {
+      targetCtx.beginPath();
+      targetCtx.moveTo(a.sx, a.sy - zBot);
+      targetCtx.lineTo(b.sx, b.sy - zBot);
+      targetCtx.lineTo(b.sx, b.sy - zTop);
+      targetCtx.lineTo(a.sx, a.sy - zTop);
+      targetCtx.closePath();
+      targetCtx.fillStyle = fill;
+      targetCtx.fill();
+    };
+
+    const drawBarnDoorFrame = () => {
+      // Subtle translucent interior lintel shadow inside the real see-through doorway aperture
+      if (openAmt > 0.01) {
+        const topShadowAlpha = Math.min(0.36, openAmt * 0.36);
+        const grad = ctx.createLinearGradient(
+          (jL.sx + jR.sx) * 0.5,
+          (jL.sy + jR.sy) * 0.5 - doorTop,
+          (jL.sx + jR.sx) * 0.5,
+          (jL.sy + jR.sy) * 0.5 - 5
+        );
+        grad.addColorStop(0, `rgba(28, 12, 8, ${topShadowAlpha.toFixed(2)})`);
+        grad.addColorStop(1, 'rgba(28, 12, 8, 0)');
+        ctx.beginPath();
+        ctx.moveTo(jL.sx, jL.sy - 2);
+        ctx.lineTo(jR.sx, jR.sy - 2);
+        ctx.lineTo(jR.sx, jR.sy - doorTop);
+        ctx.lineTo(jL.sx, jL.sy - doorTop);
+        ctx.closePath();
+        ctx.fillStyle = grad;
+        ctx.fill();
+      }
+
+      // Low doorway threshold sill
+      drawWallQuad(ctx, jL, jR, 0, 1.8, plinthFill);
+
+      // Left jamb wall, right jamb wall, and top header wall (genuinely open aperture in the middle!)
+      drawWallQuad(ctx, p1, jL, 0, h, wallFill);
+      drawWallQuad(ctx, jR, p2, 0, h, wallFill);
+      drawWallQuad(ctx, p1, p2, doorTop, h, wallFill);
+
+      // Stone base plinth under left and right jambs
+      drawWallQuad(ctx, p1, jL, 0, 5, plinthFill);
+      drawWallQuad(ctx, jR, p2, 0, 5, plinthFill);
+
+      // Crisp outer barn wall outline (open at the doorway base)
+      ctx.strokeStyle = '#4f1812';
+      ctx.lineWidth = 1.2;
       ctx.beginPath();
-      ctx.moveTo(lx1, ly1 - 1);
-      ctx.lineTo(lx2, ly2 - 1);
-      ctx.lineTo(lx2, ly2 - 24);
-      ctx.lineTo(lx1, ly1 - 24);
-      ctx.closePath();
-      ctx.fillStyle = isRightFacing ? '#6e231c' : '#852b22';
-      ctx.fill();
+      ctx.moveTo(p1.sx, p1.sy);
+      ctx.lineTo(p1.sx, p1.sy - h);
+      ctx.lineTo(p2.sx, p2.sy - h);
+      ctx.lineTo(p2.sx, p2.sy);
+      ctx.stroke();
+
+      // White top frieze trim
+      ctx.beginPath();
+      ctx.moveTo(p1.sx, p1.sy - h + 2);
+      ctx.lineTo(p2.sx, p2.sy - h + 2);
       ctx.strokeStyle = trimColor;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.4;
       ctx.stroke();
-      // X-brace
+
+      // White doorframe jamb & lintel casing
+      ctx.strokeStyle = trimColor;
+      ctx.lineWidth = 2.0;
       ctx.beginPath();
-      ctx.moveTo(lx1, ly1 - 1);
-      ctx.lineTo(lx2, ly2 - 24);
-      ctx.moveTo(lx2, ly2 - 1);
-      ctx.lineTo(lx1, ly1 - 24);
-      ctx.lineWidth = 1.8;
+      ctx.moveTo(jL.sx, jL.sy - 1);
+      ctx.lineTo(jL.sx, jL.sy - doorTop);
+      ctx.lineTo(jR.sx, jR.sy - doorTop);
+      ctx.lineTo(jR.sx, jR.sy - 1);
       ctx.stroke();
-      // Overhead black sliding rail
-      ctx.beginPath();
-      ctx.moveTo(p1.sx, p1.sy - 25);
-      ctx.lineTo(p2.sx, p2.sy - 25);
-      ctx.strokeStyle = '#222';
-      ctx.lineWidth = 2;
-      ctx.stroke();
+    };
+
+    const drawSlidingRailSegment = (
+      targetCtx: CanvasRenderingContext2D,
+      tA: number,
+      tB: number,
+      capStart: boolean,
+      capEnd: boolean
+    ) => {
+      const a = ptOnEdge(tA);
+      const b = ptOnEdge(tB);
+      targetCtx.save();
+      targetCtx.lineCap = 'round';
+      // Subtle wall shadow directly under the steel rail
+      targetCtx.strokeStyle = 'rgba(24, 12, 8, 0.35)';
+      targetCtx.lineWidth = 2.6;
+      targetCtx.beginPath();
+      targetCtx.moveTo(a.sx, a.sy - railZ + 1.2);
+      targetCtx.lineTo(b.sx, b.sy - railZ + 1.2);
+      targetCtx.stroke();
+      // Heavy forged black iron overhead track
+      targetCtx.strokeStyle = '#232120';
+      targetCtx.lineWidth = 2.1;
+      targetCtx.beginPath();
+      targetCtx.moveTo(a.sx, a.sy - railZ);
+      targetCtx.lineTo(b.sx, b.sy - railZ);
+      targetCtx.stroke();
+      // Crisp steel rail highlight + end stoppers
+      targetCtx.strokeStyle = '#5a5856';
+      targetCtx.lineWidth = 0.7;
+      targetCtx.beginPath();
+      targetCtx.moveTo(a.sx, a.sy - railZ - 0.5);
+      targetCtx.lineTo(b.sx, b.sy - railZ - 0.5);
+      targetCtx.stroke();
+      targetCtx.fillStyle = '#1c1b1a';
+      if (capStart) {
+        targetCtx.fillRect(a.sx - 1.2, a.sy - railZ - 2, 2.4, 4);
+      }
+      if (capEnd) {
+        targetCtx.fillRect(b.sx - 1.2, b.sy - railZ - 2, 2.4, 4);
+      }
+      targetCtx.restore();
+    };
+
+    const drawSlidingBarnLeaf = (
+      targetCtx: CanvasRenderingContext2D,
+      t0: number,
+      t1: number,
+      isLeftLeaf: boolean,
+      withExteriorHardware: boolean,
+      clipRange?: [number, number]
+    ) => {
+      const a0 = clipRange ? Math.max(t0, clipRange[0]) : t0;
+      const a1 = clipRange ? Math.min(t1, clipRange[1]) : t1;
+      if (a1 - a0 <= 0.015) return;
+
+      const pA = ptOnEdge(a0);
+      const pB = ptOnEdge(a1);
+
+      targetCtx.save();
+      targetCtx.globalAlpha = alpha;
+
+      // Subtle depth shadow behind the door leaf where it hangs proud of the barn wall
+      if (withExteriorHardware) {
+        const shShiftX = isRightFacing ? -1.4 : 1.4;
+        targetCtx.beginPath();
+        targetCtx.moveTo(pA.sx + shShiftX, pA.sy - 0.4);
+        targetCtx.lineTo(pB.sx + shShiftX, pB.sy - 0.4);
+        targetCtx.lineTo(pB.sx + shShiftX, pB.sy - (doorTop - 0.2));
+        targetCtx.lineTo(pA.sx + shShiftX, pA.sy - (doorTop - 0.2));
+        targetCtx.closePath();
+        targetCtx.fillStyle = 'rgba(24, 10, 6, 0.28)';
+        targetCtx.fill();
+      }
+
+      // Main sliding red-timber door leaf
+      drawWallQuad(targetCtx, pA, pB, 1, doorTop - 0.2, leafFill);
+
+      // Subtle vertical plank seam down center of leaf
+      const midT = (t0 + t1) * 0.5;
+      if (!clipRange || (midT > clipRange[0] + 0.02 && midT < clipRange[1] - 0.02)) {
+        const pMid = ptOnEdge(midT);
+        targetCtx.strokeStyle = 'rgba(46, 14, 10, 0.45)';
+        targetCtx.lineWidth = 0.9;
+        targetCtx.beginPath();
+        targetCtx.moveTo(pMid.sx, pMid.sy - 1.5);
+        targetCtx.lineTo(pMid.sx, pMid.sy - (doorTop - 1.2));
+        targetCtx.stroke();
+      }
+
+      // Crisp white sliding-door border trim
+      targetCtx.strokeStyle = trimColor;
+      targetCtx.lineWidth = 1.7;
+      targetCtx.beginPath();
+      targetCtx.moveTo(pA.sx, pA.sy - 1);
+      targetCtx.lineTo(pB.sx, pB.sy - 1);
+      targetCtx.lineTo(pB.sx, pB.sy - (doorTop - 0.2));
+      targetCtx.lineTo(pA.sx, pA.sy - (doorTop - 0.2));
+      targetCtx.closePath();
+      targetCtx.stroke();
+
+      // Classic white X-brace on each sliding door leaf (clipped cleanly if viewed from interior)
+      targetCtx.lineWidth = 1.3;
+      targetCtx.beginPath();
+      targetCtx.moveTo(pA.sx, pA.sy - 1.4);
+      targetCtx.lineTo(pB.sx, pB.sy - (doorTop - 0.8));
+      targetCtx.moveTo(pB.sx, pB.sy - 1.4);
+      targetCtx.lineTo(pA.sx, pA.sy - (doorTop - 0.8));
+      targetCtx.stroke();
+
+      if (withExteriorHardware) {
+        // Twin forged black iron hanger straps & rolling wheels riding on the overhead steel rail!
+        const wheelFracs = [0.22, 0.78];
+        for (const wf of wheelFracs) {
+          const wt = t0 + (t1 - t0) * wf;
+          const wp = ptOnEdge(wt);
+          // Vertical iron strap bolted onto the top of the door leaf
+          targetCtx.strokeStyle = '#1f1e1d';
+          targetCtx.lineWidth = 1.9;
+          targetCtx.beginPath();
+          targetCtx.moveTo(wp.sx, wp.sy - (doorTop - 3.6));
+          targetCtx.lineTo(wp.sx, wp.sy - railZ - 0.6);
+          targetCtx.stroke();
+          // Rolling wheel disc riding on the overhead track
+          targetCtx.fillStyle = '#1c1b1a';
+          targetCtx.beginPath();
+          targetCtx.arc(wp.sx, wp.sy - railZ - 0.4, 1.75, 0, Math.PI * 2);
+          targetCtx.fill();
+          targetCtx.fillStyle = '#8b9196';
+          targetCtx.beginPath();
+          targetCtx.arc(wp.sx, wp.sy - railZ - 0.4, 0.7, 0, Math.PI * 2);
+          targetCtx.fill();
+        }
+
+        // Vertical black iron pull handle near the meeting stile
+        const handleT = isLeftLeaf ? t1 - (t1 - t0) * 0.16 : t0 + (t1 - t0) * 0.16;
+        const hp = ptOnEdge(handleT);
+        targetCtx.strokeStyle = '#1e1d1c';
+        targetCtx.lineWidth = 1.7;
+        targetCtx.lineCap = 'round';
+        targetCtx.beginPath();
+        targetCtx.moveTo(hp.sx, hp.sy - 9.8);
+        targetCtx.lineTo(hp.sx, hp.sy - 14.2);
+        targetCtx.stroke();
+      }
+
+      targetCtx.restore();
+    };
+
+    if (!isExteriorView) {
+      // Looking from INSIDE the barn: exterior sliding leaves tuck cleanly behind the interior wall jambs!
+      drawSlidingBarnLeaf(ctx, leftT0, leftT1, true, false, [0.14, 0.86]);
+      drawSlidingBarnLeaf(ctx, rightT0, rightT1, false, false, [0.14, 0.86]);
+      drawBarnDoorFrame();
+    } else {
+      // Looking from OUTSIDE the barn: full rolling steel track + X-braced leaves gliding onto adjacent walls!
+      drawBarnDoorFrame();
+
+      const nextIsLater = p2.sy >= p1.sy;
+      const canDeferLater =
+        Boolean(portal?.deferToLaterNeighbor) &&
+        ((nextIsLater && hasNext) || (!nextIsLater && hasPrev));
+
+      if (canDeferLater && portal?.deferToLaterNeighbor) {
+        if (nextIsLater) {
+          // Draw rail up to t=1 and left leaf immediately (left neighbor wall is already drawn)
+          drawSlidingRailSegment(ctx, railStart, 1.0, true, false);
+          drawSlidingBarnLeaf(ctx, leftT0, leftT1, true, true);
+          // Defer overhanging right rail + right sliding leaf (when overhanging) onto the later right neighbor wall
+          if (rightT1 > 1.005) {
+            portal.deferToLaterNeighbor('next', (laterCtx) => {
+              drawSlidingRailSegment(laterCtx, 0.98, railEnd, false, true);
+              drawSlidingBarnLeaf(laterCtx, rightT0, rightT1, false, true);
+            });
+          } else {
+            drawSlidingBarnLeaf(ctx, rightT0, rightT1, false, true);
+            portal.deferToLaterNeighbor('next', (laterCtx) => {
+              drawSlidingRailSegment(laterCtx, 0.98, railEnd, false, true);
+            });
+          }
+        } else {
+          // Draw rail from t=0..railEnd and right leaf immediately (right neighbor wall is already drawn)
+          drawSlidingRailSegment(ctx, 0.0, railEnd, false, true);
+          drawSlidingBarnLeaf(ctx, rightT0, rightT1, false, true);
+          // Defer overhanging left rail + left sliding leaf onto the later left neighbor wall
+          if (leftT0 < -0.005) {
+            portal.deferToLaterNeighbor('prev', (laterCtx) => {
+              drawSlidingRailSegment(laterCtx, railStart, 0.02, true, false);
+              drawSlidingBarnLeaf(laterCtx, leftT0, leftT1, true, true);
+            });
+          } else {
+            drawSlidingBarnLeaf(ctx, leftT0, leftT1, true, true);
+            portal.deferToLaterNeighbor('prev', (laterCtx) => {
+              drawSlidingRailSegment(laterCtx, railStart, 0.02, true, false);
+            });
+          }
+        }
+      } else {
+        drawSlidingRailSegment(ctx, railStart, railEnd, true, true);
+        drawSlidingBarnLeaf(ctx, leftT0, leftT1, true, true);
+        drawSlidingBarnLeaf(ctx, rightT0, rightT1, false, true);
+      }
     }
   }
 

@@ -30,7 +30,16 @@ import {
   drawIslandSkirt,
   drawTileObject,
   drawWoodBridgeFrontRail,
+  type PortalRenderParams,
 } from './drawPrimitives';
+import {
+  computePortalSwingSign,
+  getPortalOpenAmount,
+  isPortalEdgeType,
+  portalEdgeKey,
+  updateWorldPortalAnimations,
+  type PortalAnimStore,
+} from './portalAnim';
 import {
   drawGuestSprite,
   drawHorseSprite,
@@ -72,6 +81,23 @@ const scratchQuad: [ScreenPoint, ScreenPoint, ScreenPoint, ScreenPoint] = [
   { sx: 0, sy: 0 },
 ];
 const scratchEdge: EdgeCoord = { orientation: 'h', x: 0, y: 0 };
+const scratchPortalParams: PortalRenderParams = {
+  openAmount: 0,
+  perp: { sx: 0, sy: 0 },
+};
+const pastureTileKeySet = new Set<number>();
+const deferredEdgeOverlays = new Map<number, ((ctx: CanvasRenderingContext2D) => void)[]>();
+
+function isBarnSolidWallEdge(type: string): boolean {
+  return type === 'barn_wall' || type === 'barn_window';
+}
+
+interface PortalDrawContext {
+  store: PortalAnimStore;
+  pastureTileKeys: Set<number>;
+  hPerp: ScreenPoint;
+  vPerp: ScreenPoint;
+}
 
 let tallGrassCapacity = 0;
 let tallGrassX = new Float32Array(0);
@@ -301,7 +327,8 @@ function drawEdgeForRotatedSide(
   wy: number,
   baseIdx: 0 | 1 | 2 | 3,
   rotation: 0 | 1 | 2 | 3,
-  showMaintOverlay: boolean
+  showMaintOverlay: boolean,
+  portalCtx?: PortalDrawContext
 ): void {
   const side = (baseIdx + rotation) & 3;
   if (side === 0) {
@@ -325,7 +352,7 @@ function drawEdgeForRotatedSide(
     scratchEdge.x = wx;
     scratchEdge.y = wy;
   }
-  drawEdgeCoord(ctx, world, scratchEdge, rotation, 1, showMaintOverlay);
+  drawEdgeCoord(ctx, world, scratchEdge, rotation, 1, showMaintOverlay, portalCtx);
 }
 
 function drawEdgeCoord(
@@ -334,7 +361,8 @@ function drawEdgeCoord(
   edge: EdgeCoord,
   rotation: 0 | 1 | 2 | 3,
   alpha = 1,
-  showMaintOverlay = false
+  showMaintOverlay = false,
+  portalCtx?: PortalDrawContext
 ): void {
   const edgeType = getEdge(world, edge);
   if (edgeType === 'none') return;
@@ -342,7 +370,59 @@ function drawEdgeCoord(
   const [[vx1, vy1], [vx2, vy2]] = getEdgeVertices(edge);
   const p1 = vertexToIso(vx1, vy1, world.heights[vy1][vx1], rotation, world.size);
   const p2 = vertexToIso(vx2, vy2, world.heights[vy2][vx2], rotation, world.size);
-  drawEdgeStructure(ctx, p1, p2, edgeType, alpha, dur);
+
+  let portalParam: PortalRenderParams | undefined;
+  if (portalCtx && isPortalEdgeType(edgeType)) {
+    const openAmount = getPortalOpenAmount(portalCtx.store, edge, world.size);
+    const isBarnDoor = edgeType === 'barn_door';
+    if (isBarnDoor || openAmount > 0.001 || (edgeType === 'pasture_gate' && dur <= 0)) {
+      const sign = computePortalSwingSign(world, edge, edgeType, portalCtx.pastureTileKeys);
+      const basePerp = edge.orientation === 'h' ? portalCtx.hPerp : portalCtx.vPerp;
+      scratchPortalParams.openAmount = openAmount;
+      scratchPortalParams.perp.sx = basePerp.sx * sign;
+      scratchPortalParams.perp.sy = basePerp.sy * sign;
+
+      if (isBarnDoor) {
+        const orient = edge.orientation;
+        const ex = edge.x;
+        const ey = edge.y;
+        const prevEdge: EdgeCoord =
+          orient === 'h'
+            ? { orientation: 'h', x: ex - 1, y: ey }
+            : { orientation: 'v', x: ex, y: ey - 1 };
+        const nextEdge: EdgeCoord =
+          orient === 'h'
+            ? { orientation: 'h', x: ex + 1, y: ey }
+            : { orientation: 'v', x: ex, y: ey + 1 };
+        scratchPortalParams.hasBarnWallPrev = isBarnSolidWallEdge(getEdge(world, prevEdge));
+        scratchPortalParams.hasBarnWallNext = isBarnSolidWallEdge(getEdge(world, nextEdge));
+        const worldSize = world.size;
+        scratchPortalParams.deferToLaterNeighbor = (side, drawFn) => {
+          const target = side === 'prev' ? prevEdge : nextEdge;
+          const key = portalEdgeKey(target.orientation, target.x, target.y, worldSize);
+          const list = deferredEdgeOverlays.get(key);
+          if (list) list.push(drawFn);
+          else deferredEdgeOverlays.set(key, [drawFn]);
+        };
+      } else {
+        scratchPortalParams.hasBarnWallPrev = undefined;
+        scratchPortalParams.hasBarnWallNext = undefined;
+        scratchPortalParams.deferToLaterNeighbor = undefined;
+      }
+      portalParam = scratchPortalParams;
+    }
+  }
+
+  drawEdgeStructure(ctx, p1, p2, edgeType, alpha, dur, portalParam);
+
+  if (portalCtx && deferredEdgeOverlays.size > 0) {
+    const eKey = portalEdgeKey(edge.orientation, edge.x, edge.y, world.size);
+    const queued = deferredEdgeOverlays.get(eKey);
+    if (queued) {
+      for (let i = 0; i < queued.length; i++) queued[i](ctx);
+      deferredEdgeOverlays.delete(eKey);
+    }
+  }
 
   if (showMaintOverlay && dur < 58) {
     ctx.save();
@@ -794,6 +874,25 @@ export function renderWorld(
     getFeedStorageCapacity(world)
   );
 
+  // Smooth open/close animations for barn doors, pasture gates, and arena gates
+  const portalStore = updateWorldPortalAnimations(world, opts.timeSec);
+  deferredEdgeOverlays.clear();
+  pastureTileKeySet.clear();
+  for (const p of world.pastures) {
+    for (const t of p.tiles) {
+      pastureTileKeySet.add(t.y * size + t.x);
+    }
+  }
+  const isoOrigin = vertexToIso(0, 0, 0, rot, size);
+  const isoPlusY = vertexToIso(0, 1, 0, rot, size);
+  const isoPlusX = vertexToIso(1, 0, 0, rot, size);
+  const portalCtx: PortalDrawContext = {
+    store: portalStore,
+    pastureTileKeys: pastureTileKeySet,
+    hPerp: { sx: isoPlusY.sx - isoOrigin.sx, sy: isoPlusY.sy - isoOrigin.sy },
+    vPerp: { sx: isoPlusX.sx - isoOrigin.sx, sy: isoPlusX.sy - isoOrigin.sy },
+  };
+
   const showMaint = Boolean(opts.showMaintenanceOverlay);
   for (let depth = 0; depth <= maxIdx * 2; depth++) {
     const rxStart = Math.max(0, depth - maxIdx);
@@ -815,10 +914,10 @@ export function renderWorld(
 
       // Far outer border back edges (drawn once before tile interior; zero-alloc skip when empty)
       if (ry === 0) {
-        drawEdgeForRotatedSide(ctx, world, wx, wy, 0, rot, showMaint);
+        drawEdgeForRotatedSide(ctx, world, wx, wy, 0, rot, showMaint, portalCtx);
       }
       if (rx === 0) {
-        drawEdgeForRotatedSide(ctx, world, wx, wy, 3, rot, showMaint);
+        drawEdgeForRotatedSide(ctx, world, wx, wy, 3, rot, showMaint, portalCtx);
       }
 
       // Tile interior object (front-curb pathside props are deferred until after entities on this tile!)
@@ -907,9 +1006,17 @@ export function renderWorld(
       }
 
       // Front edges (owned by this tile, standing in front of this tile's object & behind next tiles!)
-      drawEdgeForRotatedSide(ctx, world, wx, wy, 1, rot, showMaint);
-      drawEdgeForRotatedSide(ctx, world, wx, wy, 2, rot, showMaint);
+      drawEdgeForRotatedSide(ctx, world, wx, wy, 1, rot, showMaint, portalCtx);
+      drawEdgeForRotatedSide(ctx, world, wx, wy, 2, rot, showMaint, portalCtx);
     }
+  }
+
+  // Flush any deferred sliding barn door overlays whose neighbor wall was outside the frustum
+  if (deferredEdgeOverlays.size > 0) {
+    for (const list of deferredEdgeOverlays.values()) {
+      for (let i = 0; i < list.length; i++) list[i](ctx);
+    }
+    deferredEdgeOverlays.clear();
   }
 
   // Draw lead ropes connecting Stablehands/Trainers to horses they are actively leading or schooling

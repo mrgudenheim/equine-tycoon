@@ -459,6 +459,44 @@
         color: var(--ink);
       }
 
+      .panel-figures {
+        margin-top: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding-top: 4px;
+      }
+
+      .panel-figure {
+        margin: 0;
+        background: #fbf6e8;
+        border: 1.5px solid #b5a079;
+        border-radius: 6px;
+        overflow: hidden;
+        box-shadow: 0 3px 9px rgba(36, 27, 18, 0.12);
+        break-inside: avoid;
+      }
+
+      .panel-figure img {
+        display: block;
+        width: 100%;
+        height: auto;
+        object-fit: cover;
+        border-bottom: 1.5px solid var(--gold);
+      }
+
+      .panel-figure figcaption {
+        padding: 5px 8px 6px;
+        font-size: 11px;
+        line-height: 1.32;
+        color: var(--ink-muted);
+        background: #f5eedb;
+      }
+
+      .panel-figure figcaption strong {
+        color: var(--forest);
+      }
+
       .footer-note {
         text-align: center;
         color: #cddcc9;
@@ -537,6 +575,44 @@
         margin: 0;
         font-size: 12.2px;
         color: var(--ink);
+      }
+
+      .panel-figures {
+        margin-top: auto;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+        padding-top: 4px;
+      }
+
+      .panel-figure {
+        margin: 0;
+        background: #fbf6e8;
+        border: 1.5px solid #b5a079;
+        border-radius: 6px;
+        overflow: hidden;
+        box-shadow: 0 3px 9px rgba(36, 27, 18, 0.12);
+        break-inside: avoid;
+      }
+
+      .panel-figure img {
+        display: block;
+        width: 100%;
+        height: auto;
+        object-fit: cover;
+        border-bottom: 1.5px solid var(--gold);
+      }
+
+      .panel-figure figcaption {
+        padding: 5px 8px 6px;
+        font-size: 11px;
+        line-height: 1.32;
+        color: var(--ink-muted);
+        background: #f5eedb;
+      }
+
+      .panel-figure figcaption strong {
+        color: var(--forest);
       }
 
       .footer-note {
@@ -746,6 +822,30 @@
                 nearby to multiply ticket revenue!
               </li>
             </ul>
+            <div class="panel-figures">
+              <figure class="panel-figure">
+                <img
+                  src="./docs/manual-courses.png"
+                  alt="Dressage Arena, Show Jumping Ring with rider clearing an oxer, Grandstand, and Woodland Bridle Trailhead"
+                  style="max-height: 185px"
+                />
+                <figcaption>
+                  <strong>Arenas &amp; Trails:</strong> Dressage Ring, Show Jumping Ring with live
+                  jumpers, Spectator Grandstand, and Bridle Trailhead connected by paved paths.
+                </figcaption>
+              </figure>
+              <figure class="panel-figure">
+                <img
+                  src="./docs/manual-racetrack.png"
+                  alt="Ascot-striped Turf Race Track with two jockeys galloping through the START arch"
+                  style="max-height: 165px"
+                />
+                <figcaption>
+                  <strong>Derby Race Tracks:</strong> Snap closed Turf or Dirt ovals with overhead
+                  START/FINISH arches and watch live jockeys gallop past linked Grandstands.
+                </figcaption>
+              </figure>
+            </div>
           </article>
 
           <!-- Panel 3 -->
@@ -783,6 +883,30 @@
               <strong>🔧 Maintenance Heatmap (<span class="kbd">M</span>):</strong> Press
               <span class="kbd">M</span> anytime to highlight overgrown grass, dirty stalls, worn or
               broken fences, manure buildup, low troughs, and wilted flowers in amber and red.
+            </div>
+            <div class="panel-figures">
+              <figure class="panel-figure">
+                <img
+                  src="./docs/manual-groundskeeping.png"
+                  alt="Groundskeeper driving a green utility tractor inside a white-fenced pasture with Heated Auto-Waterer, Covered Hay Feeders, and Run-In Shelter"
+                  style="max-height: 175px"
+                />
+                <figcaption>
+                  <strong>3× Tractor Grounds Crew:</strong> A Maintenance Shed equips Groundskeepers
+                  with utility tractors to mow, harrow pastures, and drag rutted arena footing.
+                </figcaption>
+              </figure>
+              <figure class="panel-figure">
+                <img
+                  src="./docs/manual-iceland.png"
+                  alt="Icelandic Volcanic Fjords biome with charcoal basalt cliffs, turquoise glacial waterfall, and black volcanic sand"
+                  style="max-height: 165px"
+                />
+                <figcaption>
+                  <strong>Biome Terrain &amp; Hydration:</strong> Paint waterfalls and streams—in
+                  Icelandic Volcanic Fjords, geothermal springs keep nearby troughs frost-free!
+                </figcaption>
+              </figure>
             </div>
           </article>
         </div>
@@ -856,6 +980,19 @@
               risk by 55% and trims rest time). Strained, colic, or sore-hoof horses need
               Vet/Farrier treatment plus <strong>1–3 days of stall rest</strong> before returning to
               pasture, schooling, breeding, or events.
+            </div>
+            <div class="panel-figures">
+              <figure class="panel-figure">
+                <img
+                  src="./docs/manual-herd-strip.png"
+                  alt="Dapple Gray, Buckskin Pinto, and Bay horses with a staff Vet beside Stonewall Paddock"
+                  style="max-height: 92px"
+                />
+                <figcaption>
+                  <strong>Herd &amp; Vet Care:</strong> Distinct breeds and Mendelian coats grazing
+                  by Stonewall Paddock with a staff Vet on patrol.
+                </figcaption>
+              </figure>
             </div>
           </article>
 
@@ -973,6 +1110,19 @@
                 </tr>
               </tbody>
             </table>
+            <div class="panel-figures">
+              <figure class="panel-figure">
+                <img
+                  src="./docs/manual-breeding.png"
+                  alt="Dapple Gray mare and miniature newborn foal grazing in a stone-walled pasture beside a stream and hay feeder"
+                  style="max-height: 158px"
+                />
+                <figcaption>
+                  <strong>Mare &amp; Miniature Foal:</strong> Newborn foals graze alongside the herd
+                  and mature from Foal → Yearling → Adult with inherited coat alleles.
+                </figcaption>
+              </figure>
+            </div>
           </article>
         </div>
       </section>
@@ -1046,6 +1196,19 @@
               horse stats toward genetic potential—keep arenas dragged and horses calm, as hot
               mounts or unsafe courses can cause minor riding tumbles requiring 2 days of rest!
             </div>
+            <div class="panel-figures">
+              <figure class="panel-figure">
+                <img
+                  src="./docs/manual-barn-cutaway.png"
+                  alt="Barn Roof Cutaway showing 4-walled Dutch stalls, clear center aisleway, sliding barn doors, Maintenance Shed, and staff leading a horse"
+                  style="max-height: 192px"
+                />
+                <figcaption>
+                  <strong>Barn Cutaway &amp; Staff AI:</strong> Open aisleways let Stablehands,
+                  Vets, and Trainers lead horses cleanly between Dutch stalls, yards, and arenas.
+                </figcaption>
+              </figure>
+            </div>
           </article>
 
           <!-- Panel 8 -->
@@ -1100,6 +1263,30 @@
             <div class="tip-box warn">
               <strong>🤝 Client-Owned Horses:</strong> Boarded horses earn upfront deposits and
               monthly fees, but cannot be sold or bred—neglecting them risks contract cancellation!
+            </div>
+            <div class="panel-figures">
+              <figure class="panel-figure">
+                <img
+                  src="./docs/manual-visitors.png"
+                  alt="Equestrian visitors strolling along paved estate paths to watch Show Jumping, Dressage, the Trailhead, and Carrot Treat Stand"
+                  style="max-height: 175px"
+                />
+                <figcaption>
+                  <strong>Bustling Visitor Paths:</strong> Spectators, Lesson Students, and Trail
+                  Riders stroll paved walkways to arenas, trailheads, and Carrot Treat Stands.
+                </figcaption>
+              </figure>
+              <figure class="panel-figure">
+                <img
+                  src="./docs/gallery-snow.png"
+                  alt="Winter snowfall across barn roofs, evergreen trees, and Heated Auto-Waterers"
+                  style="max-height: 130px"
+                />
+                <figcaption>
+                  <strong>Four-Season Weather:</strong> Prepare pastures with Run-In Shelters and
+                  frost-free Heated Auto-Waterers before snowy January storms arrive.
+                </figcaption>
+              </figure>
             </div>
           </article>
 

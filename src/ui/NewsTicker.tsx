@@ -21,7 +21,7 @@ export function NewsTicker({ latest, isCompact = false }: NewsTickerProps) {
       </div>
       {!isCompact && (
         <div className="controls-hint">
-          Right-drag / WASD: Pan · Wheel: Zoom · Q/E: Rotate · R: Cutaway · M: Maint. · X: Bulldoze · Ctrl+Z: Undo
+          Right-drag / WASD: Pan · Wheel: Zoom · Q/E: Camera · T: Rotate Obj · R: Cutaway · M: Maint. · X: Bulldoze · Ctrl+Z: Undo
         </div>
       )}
     </footer>

@@ -1,14 +1,24 @@
 import { TOOL_CATEGORIES, TOOL_DEFS } from '../sim/config';
-import type { BuildTool, QuickPastureFence, ToolCategory } from '../sim/types';
+import type { BuildTool, QuickPastureFence, Rotation, ToolCategory } from '../sim/types';
+import { isRotatableObject } from '../sim/world/buildActions';
+
+const FACING_LABELS: Record<Rotation, string> = {
+  0: '0° (SE)',
+  1: '90° (SW)',
+  2: '180° (NW)',
+  3: '270° (NE)',
+};
 
 interface BuildToolbarProps {
   activeCategory: ToolCategory;
   activeTool: BuildTool;
+  placementFacing: Rotation;
   quickPastureFence: QuickPastureFence;
   terrainCliffMode: boolean;
   isCompact?: boolean;
   onSelectCategory: (cat: ToolCategory) => void;
   onSelectTool: (tool: BuildTool) => void;
+  onRotatePlacement: () => void;
   onChangeQuickPastureFence: (fence: QuickPastureFence) => void;
   onChangeTerrainCliffMode: (cliffMode: boolean) => void;
   onOpenTrackBuilder: () => void;
@@ -24,11 +34,13 @@ const FENCE_STYLES: { id: QuickPastureFence; label: string; icon: string; cost: 
 export function BuildToolbar({
   activeCategory,
   activeTool,
+  placementFacing,
   quickPastureFence,
   terrainCliffMode,
   isCompact = false,
   onSelectCategory,
   onSelectTool,
+  onRotatePlacement,
   onChangeQuickPastureFence,
   onChangeTerrainCliffMode,
   onOpenTrackBuilder,
@@ -148,6 +160,21 @@ export function BuildToolbar({
                 </button>
               ))}
             </div>
+          </div>
+        )}
+        {isRotatableObject(currentDef.object) && (
+          <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <button
+              className="rct-btn"
+              style={{ padding: '3px 8px', fontSize: 11 }}
+              onClick={onRotatePlacement}
+              title="Rotate object 90° clockwise before placing (Shortcut: T)"
+            >
+              ↻ Rotate 90° {!isCompact ? '(T)' : ''}
+            </button>
+            <span style={{ fontSize: 10, fontWeight: 700, color: '#2b5936' }}>
+              {FACING_LABELS[placementFacing]}
+            </span>
           </div>
         )}
         {currentDef.target === 'rect' && (

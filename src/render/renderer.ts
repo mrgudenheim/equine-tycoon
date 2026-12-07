@@ -5,8 +5,10 @@ import type {
   EdgeCoord,
   FloatingEffect,
   RectBuildPlan,
+  Rotation,
   SelectionTarget,
   TileCoord,
+  TileObjectType,
   WorldState,
 } from '../sim/types';
 import { canTileGrowGrass, getGroundskeeperTractorSet } from '../sim/systems/maintenance';
@@ -90,6 +92,7 @@ export interface RenderOptions {
   showFacilityOverlay: boolean;
   showMaintenanceOverlay?: boolean;
   activeTool: BuildTool;
+  placementFacing?: Rotation;
   zonePaintStaffId: string | null;
   activeTrackBuildId?: string | null;
   hoverTile: TileCoord | null;
@@ -209,6 +212,86 @@ function computeSlopeShade(
  * Fast zero-allocation edge check & draw for a rotated tile side:
  * baseIdx: 0 = backRight, 1 = frontRight, 2 = frontLeft, 3 = backLeft.
  */
+const PATHSIDE_EDGE_OBJECTS = new Set<TileObjectType>([
+  'bench',
+  'trash_bin',
+  'hitching_post',
+]);
+
+function isPathSurfaceForCurb(surface: string): boolean {
+  return surface === 'path_gravel' || surface === 'path_cobble' || surface === 'bridle_trail';
+}
+
+function isWalkwaySurface(surface: string): boolean {
+  return isPathSurfaceForCurb(surface) || surface === 'wood_bridge';
+}
+
+/**
+ * Determine which rotated screen edge (0=back-right, 1=front-right, 2=front-left, 3=back-left)
+ * a pathside prop (bench, trash bin, hitching post) should tuck against so the walkway stays open.
+ * Evaluated strictly in world space first so props stay anchored to the exact same curb on Q/E rotation!
+ */
+export function computePathEdgeSide(
+  world: WorldState,
+  wx: number,
+  wy: number,
+  rot: Rotation,
+  objType: TileObjectType
+): (0 | 1 | 2 | 3) | undefined {
+  if (!PATHSIDE_EDGE_OBJECTS.has(objType)) return undefined;
+  const tile = world.tiles[wy]?.[wx];
+  if (!tile || !isPathSurfaceForCurb(tile.surface)) return undefined;
+
+  const { size, tiles, hEdges, vEdges } = world;
+  const worldDirs: [number, number][] = [
+    [0, -1], // 0: North
+    [1, 0],  // 1: East
+    [0, 1],  // 2: South
+    [-1, 0], // 3: West
+  ];
+  const worldTieBias = [0.4, 0.1, 0.2, 0.3];
+
+  let bestWorldSide = 0;
+  let bestScore = -999;
+
+  for (let ws = 0; ws < 4; ws++) {
+    const [dx, dy] = worldDirs[ws];
+    const edgeVal =
+      ws === 0
+        ? hEdges[wy][wx]
+        : ws === 1
+          ? vEdges[wy][wx + 1]
+          : ws === 2
+            ? hEdges[wy + 1][wx]
+            : vEdges[wy][wx];
+
+    let score = worldTieBias[ws];
+    if (edgeVal === 'barn_door' || edgeVal === 'pasture_gate' || edgeVal === 'arena_gate') {
+      // Never tuck a bench or bin across a doorway or gate!
+      score -= 20;
+    } else if (edgeVal !== 'none') {
+      // Solid barn wall, window, pasture fence, or arena rail -> ideal backing curb!
+      score += 10;
+    } else {
+      const nx = wx + dx;
+      const ny = wy + dy;
+      if (nx < 0 || ny < 0 || nx >= size || ny >= size) {
+        score += 5;
+      } else if (!isWalkwaySurface(tiles[ny][nx].surface)) {
+        // Non-path neighbor (grass, dirt, sand, barn foundation, water) -> natural path curb!
+        score += 6;
+      }
+    }
+
+    if (score > bestScore) {
+      bestScore = score;
+      bestWorldSide = ws;
+    }
+  }
+
+  return ((bestWorldSide - rot + 4) & 3) as 0 | 1 | 2 | 3;
+}
+
 function drawEdgeForRotatedSide(
   ctx: CanvasRenderingContext2D,
   world: WorldState,
@@ -375,6 +458,32 @@ export function renderWorld(
     return s0 | (s1 << 2) | (s2 << 4) | (s3 << 6) | d0 | d1 | d2 | d3;
   };
 
+  // Fast 4-bit rotated-side neighbor connection mask for gravel paths, bridle trails, and derby tracks
+  const computeSurfaceConnMask = (wx: number, wy: number, surf: TileCoord extends never ? never : WorldState['tiles'][number][number]['surface']): number => {
+    const matches = (nx: number, ny: number): boolean => {
+      if (nx < 0 || ny < 0 || nx >= size || ny >= size) return false;
+      const ns = tiles[ny][nx].surface;
+      if (surf === 'path_gravel') {
+        return ns === 'path_gravel' || ns === 'path_cobble' || ns === 'wood_bridge' || ns === 'barn_floor';
+      }
+      if (surf === 'bridle_trail') {
+        return ns === 'bridle_trail' || ns === 'wood_bridge' || ns === 'dirt' || ns === 'path_gravel' || ns === 'path_cobble';
+      }
+      if (surf === 'track_turf' || surf === 'track_dirt') {
+        return ns === 'track_turf' || ns === 'track_dirt';
+      }
+      return ns === surf;
+    };
+    let mask = 0;
+    for (let s = 0; s < 4; s++) {
+      const wd = (s + rot) & 3;
+      const nx = wx + (wd === 1 ? 1 : wd === 3 ? -1 : 0);
+      const ny = wy + (wd === 2 ? 1 : wd === 0 ? -1 : 0);
+      if (matches(nx, ny)) mask |= 1 << s;
+    }
+    return mask;
+  };
+
   // PASS 1: Ground tiles + island skirts (back-to-front by rotated depth, frustum-culled, zero per-tile allocations)
   const maxIdx = size - 1;
   const isSnowy = world.weather === 'snowy';
@@ -416,6 +525,13 @@ export function renderWorld(
       fillTilePolygon(wx, wy, heights, rot, size, scratchQuad);
       const slopeShade = computeSlopeShade(heights, wx, wy, rot);
       const bridgeConnMask = tile.surface === 'wood_bridge' ? computeBridgeConnMask(wx, wy) : 0;
+      const surfConnMask =
+        tile.surface === 'path_gravel' ||
+        tile.surface === 'bridle_trail' ||
+        tile.surface === 'track_turf' ||
+        tile.surface === 'track_dirt'
+          ? computeSurfaceConnMask(wx, wy, tile.surface)
+          : 0;
       const wfNeighborMask =
         tile.surface === 'water' && tileIsCliff
           ? computeWaterfallNeighborMask(world, wx, wy, rot, cliffTopSide)
@@ -440,7 +556,8 @@ export function renderWorld(
         rot,
         cliffTopSide,
         bridgeConnMask,
-        wfNeighborMask
+        wfNeighborMask,
+        surfConnMask
       );
 
       if (!tileIsCliff && canTileGrowGrass(tile) && (tile.grassHeight ?? 20) > 58) {
@@ -697,26 +814,34 @@ export function renderWorld(
         drawEdgeForRotatedSide(ctx, world, wx, wy, 3, rot, showMaint);
       }
 
-      // Tile interior object
+      // Tile interior object (front-curb pathside props are deferred until after entities on this tile!)
       const tile = tiles[wy][wx];
+      let frontPathObjSide: (0 | 1 | 2 | 3) | undefined = undefined;
       if (tile.object) {
-        fillTilePolygon(wx, wy, heights, rot, size, scratchQuad);
-        const cx = (scratchQuad[0].sx + scratchQuad[2].sx) * 0.5;
-        const cy = (scratchQuad[0].sy + scratchQuad[2].sy) * 0.5;
-        drawTileObject(ctx, cx, cy, tile.object.type, 1, {
-          troughLevel: tile.object.troughLevel,
-          tackCondition: tile.object.tackCondition,
-          flowerWater: tile.flowerWater,
-          biome,
-          tileSeed: wx * 13 + wy * 7,
-        });
-        // Dirty stall bedding tint when cleanliness drops
-        if (tile.object.type === 'stall' && (tile.object.cleanliness ?? 100) < 65) {
-          const dirtAlpha = Math.min(0.45, ((65 - (tile.object.cleanliness ?? 65)) / 65) * 0.45);
-          ctx.fillStyle = `rgba(72, 48, 22, ${dirtAlpha.toFixed(2)})`;
-          ctx.beginPath();
-          ctx.ellipse(cx, cy + 1, 14, 7, 0, 0, Math.PI * 2);
-          ctx.fill();
+        const edgeSide = computePathEdgeSide(world, wx, wy, rot, tile.object.type);
+        if (edgeSide === 1 || edgeSide === 2) {
+          frontPathObjSide = edgeSide;
+        } else {
+          fillTilePolygon(wx, wy, heights, rot, size, scratchQuad);
+          const cx = (scratchQuad[0].sx + scratchQuad[2].sx) * 0.5;
+          const cy = (scratchQuad[0].sy + scratchQuad[2].sy) * 0.5;
+          drawTileObject(ctx, cx, cy, tile.object.type, 1, {
+            troughLevel: tile.object.troughLevel,
+            tackCondition: tile.object.tackCondition,
+            flowerWater: tile.flowerWater,
+            biome,
+            tileSeed: wx * 13 + wy * 7,
+            facing: (((tile.object.facing ?? 0) - rot + 4) & 3) as Rotation,
+            pathEdgeSide: edgeSide,
+          });
+          // Dirty stall bedding tint when cleanliness drops
+          if (tile.object.type === 'stall' && (tile.object.cleanliness ?? 100) < 65) {
+            const dirtAlpha = Math.min(0.45, ((65 - (tile.object.cleanliness ?? 65)) / 65) * 0.45);
+            ctx.fillStyle = `rgba(72, 48, 22, ${dirtAlpha.toFixed(2)})`;
+            ctx.beginPath();
+            ctx.ellipse(cx, cy + 1, 14, 7, 0, 0, Math.PI * 2);
+            ctx.fill();
+          }
         }
       }
 
@@ -735,7 +860,7 @@ export function renderWorld(
         for (const s of cellStaff) {
           const pt = entityPosToIso(s.x, s.y, world, rot);
           const isSel = opts.selection?.kind === 'staff' && opts.selection.id === s.id;
-          drawStaffSprite(ctx, pt.sx, pt.sy, s, isSel, tractorStaffIds.has(s.id));
+          drawStaffSprite(ctx, pt.sx, pt.sy, s, isSel, tractorStaffIds.has(s.id), rot);
         }
       }
       const cellRiders = ridersByTile.get(cellKey);
@@ -750,8 +875,21 @@ export function renderWorld(
         for (const g of cellGuests) {
           const pt = entityPosToIso(g.x, g.y, world, rot);
           const isSel = opts.selection?.kind === 'guest' && opts.selection.id === g.id;
-          drawGuestSprite(ctx, pt.sx, pt.sy, g, isSel);
+          drawGuestSprite(ctx, pt.sx, pt.sy, g, isSel, rot);
         }
+      }
+
+      // Front-curb pathside props (benches, trash bins, hitching posts) drawn cleanly in front of passing entities!
+      if (frontPathObjSide !== undefined && tile.object) {
+        fillTilePolygon(wx, wy, heights, rot, size, scratchQuad);
+        const cx = (scratchQuad[0].sx + scratchQuad[2].sx) * 0.5;
+        const cy = (scratchQuad[0].sy + scratchQuad[2].sy) * 0.5;
+        drawTileObject(ctx, cx, cy, tile.object.type, 1, {
+          biome,
+          tileSeed: wx * 13 + wy * 7,
+          facing: (((tile.object.facing ?? 0) - rot + 4) & 3) as Rotation,
+          pathEdgeSide: frontPathObjSide,
+        });
       }
 
       // Front timber railings for wood bridges (stands cleanly in front of crossing horses/guests!)
@@ -897,7 +1035,19 @@ export function renderWorld(
       if (def.object && valid) {
         const cx = (quad[0].sx + quad[2].sx) * 0.5;
         const cy = (quad[0].sy + quad[2].sy) * 0.5;
-        drawTileObject(ctx, cx, cy, def.object, 0.7);
+        const previewEdgeSide = computePathEdgeSide(
+          world,
+          opts.hoverTile.x,
+          opts.hoverTile.y,
+          rot,
+          def.object
+        );
+        drawTileObject(ctx, cx, cy, def.object, 0.7, {
+          biome,
+          tileSeed: opts.hoverTile.x * 13 + opts.hoverTile.y * 7,
+          facing: (((opts.placementFacing ?? 0) - rot + 4) & 3) as Rotation,
+          pathEdgeSide: previewEdgeSide,
+        });
       }
     }
   } else if (opts.hoverTile && isInBounds(opts.hoverTile.x, opts.hoverTile.y, size)) {
@@ -1011,23 +1161,87 @@ export function renderWorld(
     for (const p of rt.pieces) {
       if (p.type === 'start_gate' || p.type === 'finish_line') {
         const q = getTilePolygon(p.x, p.y, heights, rot, size);
-        const cx = (q[0].sx + q[2].sx) * 0.5;
-        const cy = (q[0].sy + q[2].sy) * 0.5;
+        const rX = (u: number, v: number) =>
+          (1 - u) * (1 - v) * q[0].sx + u * (1 - v) * q[1].sx + u * v * q[2].sx + (1 - u) * v * q[3].sx;
+        const rY = (u: number, v: number) =>
+          (1 - u) * (1 - v) * q[0].sy + u * (1 - v) * q[1].sy + u * v * q[2].sy + (1 - u) * v * q[3].sy;
+        // Align arch perpendicular to the rotated track travel direction!
+        const relHeading = ((p.heading - rot) % 4 + 4) % 4;
+        const travelAlongV = relHeading === 0 || relHeading === 2;
+        const pAx = travelAlongV ? rX(0.08, 0.5) : rX(0.5, 0.08);
+        const pAy = travelAlongV ? rY(0.08, 0.5) : rY(0.5, 0.08);
+        const pBx = travelAlongV ? rX(0.92, 0.5) : rX(0.5, 0.92);
+        const pBy = travelAlongV ? rY(0.92, 0.5) : rY(0.5, 0.92);
+        const archH = 22;
+        const isStart = p.type === 'start_gate';
+
         ctx.save();
-        ctx.strokeStyle = p.type === 'start_gate' ? '#f5eedb' : '#1c1c1c';
-        ctx.lineWidth = 3;
+        // Ground chalk/checkered strip right under the arch
+        ctx.strokeStyle = isStart ? 'rgba(255, 255, 255, 0.85)' : '#1c1c1c';
+        ctx.lineWidth = 2.6;
         ctx.beginPath();
-        ctx.moveTo(cx - 14, cy);
-        ctx.lineTo(cx - 14, cy - 22);
-        ctx.lineTo(cx + 14, cy - 22);
-        ctx.lineTo(cx + 14, cy);
+        ctx.moveTo(pAx, pAy);
+        ctx.lineTo(pBx, pBy);
         ctx.stroke();
-        ctx.fillStyle = p.type === 'start_gate' ? '#2c6b3b' : '#ffffff';
-        ctx.fillRect(cx - 14, cy - 25, 28, 7);
-        ctx.fillStyle = p.type === 'start_gate' ? '#fff' : '#111';
-        ctx.font = 'bold 8px sans-serif';
+        if (!isStart) {
+          ctx.strokeStyle = '#ffffff';
+          ctx.lineWidth = 2.6;
+          ctx.setLineDash([3.5, 3.5]);
+          ctx.beginPath();
+          ctx.moveTo(pAx, pAy);
+          ctx.lineTo(pBx, pBy);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+
+        // Crisp 3D isometric overhead gantry posts & beam
+        ctx.strokeStyle = '#2d3338';
+        ctx.lineWidth = 3.8;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        ctx.moveTo(pAx, pAy);
+        ctx.lineTo(pAx, pAy - archH);
+        ctx.lineTo(pBx, pBy - archH);
+        ctx.lineTo(pBx, pBy);
+        ctx.stroke();
+
+        ctx.strokeStyle = isStart ? '#f7f3e8' : '#ffffff';
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(pAx, pAy);
+        ctx.lineTo(pAx, pAy - archH);
+        ctx.lineTo(pBx, pBy - archH);
+        ctx.lineTo(pBx, pBy);
+        ctx.stroke();
+
+        // Overhead banner board aligned along the arch span
+        ctx.fillStyle = isStart ? '#1f6334' : '#1b1d21';
+        ctx.strokeStyle = isStart ? '#f2cc59' : '#ffffff';
+        ctx.lineWidth = 1.0;
+        ctx.beginPath();
+        ctx.moveTo(pAx, pAy - archH - 5.5);
+        ctx.lineTo(pBx, pBy - archH - 5.5);
+        ctx.lineTo(pBx, pBy - archH + 3.5);
+        ctx.lineTo(pAx, pAy - archH + 3.5);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        const midX = (pAx + pBx) * 0.5;
+        const midY = (pAy + pBy) * 0.5 - archH - 1;
+        let spanAngle = Math.atan2(pBy - pAy, pBx - pAx);
+        if (spanAngle > Math.PI * 0.5 || spanAngle < -Math.PI * 0.5) {
+          spanAngle += Math.PI;
+        }
+        ctx.save();
+        ctx.translate(midX, midY);
+        ctx.rotate(spanAngle);
+        ctx.fillStyle = isStart ? '#fffdf5' : '#ffffff';
+        ctx.font = 'bold 6.8px sans-serif';
         ctx.textAlign = 'center';
-        ctx.fillText(p.type === 'start_gate' ? 'START' : 'FINISH', cx, cy - 19);
+        ctx.textBaseline = 'middle';
+        ctx.fillText(isStart ? 'START' : 'FINISH', 0, 0.5);
+        ctx.restore();
         ctx.restore();
       }
     }

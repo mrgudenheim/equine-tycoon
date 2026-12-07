@@ -10,9 +10,10 @@ import {
   unrotateVertex,
   vertexToIso,
 } from '../../render/isoMath';
-import { computeCliffTopSide, computeWaterfallNeighborMask } from '../../render/renderer';
+import { computeCliffTopSide, computePathEdgeSide, computeWaterfallNeighborMask } from '../../render/renderer';
 import type { Rotation } from '../types';
-import { applyEdgeTool, applyTileTool } from '../world/buildActions';
+import { applyEdgeTool, applyTileTool, isRotatableObject, rotateTileObject } from '../world/buildActions';
+import { deserializeWorld, serializeWorld } from '../persistence/serializer';
 import { createInitialWorld } from '../world/tileGrid';
 import { getWaterFlowField } from '../world/waterFlow';
 
@@ -174,5 +175,94 @@ describe('isometric math & picking', () => {
         expect(nbB.sy).toBeCloseTo(b.sy, 5);
       }
     }
+  });
+
+  it('tucks pathside benches, trash bins, and hitching posts onto the best curb edge invariantly across rotations', () => {
+    const world = createInitialWorld(16);
+    // Clear a clean horizontal cobblestone path along y = 8 (x = 6..10), flanked by grass north (y=7) and south (y=9)
+    for (let y = 6; y <= 10; y++) {
+      for (let x = 5; x <= 11; x++) {
+        world.tiles[y][x].surface = 'grass';
+        world.tiles[y][x].object = null;
+      }
+    }
+    for (let x = 6; x <= 10; x++) {
+      world.tiles[8][x].surface = 'path_cobble';
+    }
+
+    // 1. Non-path tile returns undefined (props stay centered on grass)
+    expect(computePathEdgeSide(world, 8, 7, 0, 'bench')).toBeUndefined();
+    expect(computePathEdgeSide(world, 8, 8, 0, 'flowers')).toBeUndefined();
+
+    // 2. Solid barn wall on South edge (worldSide 2) wins over open grass curb on North (worldSide 0)
+    world.hEdges[9][8] = 'barn_wall';
+    const rots: Rotation[] = [0, 1, 2, 3];
+    for (const rot of rots) {
+      for (const obj of ['bench', 'trash_bin', 'hitching_post'] as const) {
+        const rotSide = computePathEdgeSide(world, 8, 8, rot, obj);
+        expect(rotSide).toBeDefined();
+        // World side = (rotSide + rot) & 3 must stay South (2) under all 4 camera rotations
+        expect(((rotSide as number) + rot) & 3).toBe(2);
+      }
+    }
+
+    // 3. Replacing the South wall with a barn_door causes the prop to avoid the doorway and pick North grass curb (0)
+    world.hEdges[9][8] = 'barn_door';
+    for (const rot of rots) {
+      const rotSide = computePathEdgeSide(world, 8, 8, rot, 'bench');
+      expect(rotSide).toBeDefined();
+      expect(((rotSide as number) + rot) & 3).toBe(0);
+    }
+
+    // 4. On a path tile bordered by path on N/E/S and grass only on West (worldSide 3), pick West (3)
+    world.hEdges[9][8] = 'none';
+    world.tiles[7][8].surface = 'path_cobble';
+    world.tiles[9][8].surface = 'path_cobble';
+    world.tiles[8][7].surface = 'grass'; // West neighbor is grass
+    world.tiles[8][9].surface = 'path_cobble'; // East neighbor is path
+    for (const rot of rots) {
+      const rotSide = computePathEdgeSide(world, 8, 8, rot, 'hitching_post');
+      expect(rotSide).toBeDefined();
+      expect(((rotSide as number) + rot) & 3).toBe(3);
+    }
+  });
+
+  it('rotates jumps and directional isometric objects through all 4 facings and persists them', () => {
+    const world = createInitialWorld(16);
+    world.cash = 50000;
+    for (let y = 5; y <= 9; y++) {
+      for (let x = 5; x <= 9; x++) {
+        world.heights[y][x] = 0;
+        world.tiles[y][x].surface = 'sand';
+        world.tiles[y][x].object = null;
+      }
+    }
+
+    // Place a vertical jump with initial facing 1
+    const placeRes = applyTileTool(world, 'obj_jump_vertical', 7, 7, 1);
+    expect(placeRes.ok).toBe(true);
+    expect(world.tiles[7][7].object?.facing).toBe(1);
+    expect(isRotatableObject('jump_vertical')).toBe(true);
+    expect(isRotatableObject('grandstand')).toBe(true);
+    expect(isRotatableObject('tree_oak')).toBe(false);
+
+    // Cycle through 90° clockwise rotations: 1 -> 2 -> 3 -> 0 -> 1
+    expect(rotateTileObject(world, 7, 7, 1).ok).toBe(true);
+    expect(world.tiles[7][7].object?.facing).toBe(2);
+    expect(rotateTileObject(world, 7, 7, 1).ok).toBe(true);
+    expect(world.tiles[7][7].object?.facing).toBe(3);
+    expect(rotateTileObject(world, 7, 7, 1).ok).toBe(true);
+    expect(world.tiles[7][7].object?.facing).toBe(0);
+    expect(rotateTileObject(world, 7, 7, -1).ok).toBe(true);
+    expect(world.tiles[7][7].object?.facing).toBe(3);
+
+    // Non-rotatable organic props are rejected cleanly
+    world.tiles[6][6].surface = 'grass';
+    expect(applyTileTool(world, 'obj_tree_oak', 6, 6, 0).ok).toBe(true);
+    expect(rotateTileObject(world, 6, 6, 1).ok).toBe(false);
+
+    // Facing survives save/load serialization round-trip
+    const restored = deserializeWorld(serializeWorld(world));
+    expect(restored.tiles[7][7].object?.facing).toBe(3);
   });
 });

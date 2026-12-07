@@ -34,6 +34,7 @@ import type {
   WorldState,
 } from '../sim/types';
 import { getTileAvgHeight, isTileCliff, isTileFlat } from '../sim/world/tileGrid';
+import { isRotatableObject } from '../sim/world/buildActions';
 import { isFlowingStreamTile } from '../sim/world/waterFlow';
 import { FeedPlanEditor } from './FeedPlanEditor';
 import { HorsePortrait } from './HorsePortrait';
@@ -41,9 +42,11 @@ import { HorsePortrait } from './HorsePortrait';
 interface InspectorWindowProps {
   world: WorldState;
   selection: SelectionTarget;
+  inspectedObjectTile: TileCoord | null;
   showOverview: boolean;
   isCompact?: boolean;
   onSelect: (sel: SelectionTarget) => void;
+  onRotateTileObject: (x: number, y: number) => void;
   onRenameBarn: (id: string, name: string) => void;
   onChangeBarnFeedPlan: (id: string, plan: FeedPlan) => void;
   onQuickRepairBarn: (id: string) => void;
@@ -1027,9 +1030,11 @@ function StaffInspector({
 export function InspectorWindow({
   world,
   selection,
+  inspectedObjectTile,
   showOverview,
   isCompact = false,
   onSelect,
+  onRotateTileObject,
   onRenameBarn,
   onChangeBarnFeedPlan,
   onQuickRepairBarn,
@@ -1277,6 +1282,16 @@ export function InspectorWindow({
             );
           })()}
           </div>
+          {tile.object && isRotatableObject(tile.object.type) && (
+            <button
+              className="rct-btn"
+              style={{ width: '100%', marginTop: 8 }}
+              onClick={() => onRotateTileObject(tile.x, tile.y)}
+              title="Rotate this object 90° clockwise (Shortcut: T)"
+            >
+              ↻ Rotate {tile.object.type.replace(/_/g, ' ')} 90° {!isCompact ? '(T)' : ''}
+            </button>
+          )}
           {isWaterfall && (
             <div className="vet-tip-box" style={{ marginTop: 8 }}>
               💦 Scenic waterfall! Routing Bridle Trails or Cross-Country courses nearby earns a scenic bonus.
@@ -1504,6 +1519,14 @@ export function InspectorWindow({
   }
 
   const isShowingItem = title !== 'Estate Facilities Overview';
+  const contextObjTile =
+    selection && selection.kind !== 'tile' && inspectedObjectTile
+      ? world.tiles[inspectedObjectTile.y]?.[inspectedObjectTile.x]
+      : null;
+  const contextRotatableObj =
+    contextObjTile?.object && isRotatableObject(contextObjTile.object.type)
+      ? contextObjTile.object
+      : null;
 
   return (
     <aside className={`rct-window inspector-dock ${isCompact ? 'inspector-dock-mobile' : ''}`}>
@@ -1525,7 +1548,19 @@ export function InspectorWindow({
           </button>
         </div>
       </div>
-      <div className="inspector-body">{content}</div>
+      <div className="inspector-body">
+        {contextRotatableObj && contextObjTile && (
+          <button
+            className="rct-btn"
+            style={{ width: '100%', marginBottom: 8 }}
+            onClick={() => onRotateTileObject(contextObjTile.x, contextObjTile.y)}
+            title="Rotate the clicked object 90° clockwise (Shortcut: T)"
+          >
+            ↻ Rotate {contextRotatableObj.type.replace(/_/g, ' ')} 90° {!isCompact ? '(T)' : ''}
+          </button>
+        )}
+        {content}
+      </div>
     </aside>
   );
 }

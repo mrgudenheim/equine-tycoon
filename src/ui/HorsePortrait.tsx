@@ -32,7 +32,7 @@ export function HorsePortrait({ horse, width = 68, height = 48 }: HorsePortraitP
       gait: 'idle',
       animPhase: 0,
     };
-    drawHorseSprite(ctx, width * 0.46, height * 0.84, previewHorse, 0, false, 1.45);
+    drawHorseSprite(ctx, width * 0.46, height * 0.84, previewHorse, 0, false, 1.30);
   }, [horse, width, height]);
 
   return (

@@ -1,6 +1,1792 @@
 import { STAFF_ROLE_DEFS } from '../sim/config';
-import type { Guest, Horse, Rotation, StaffMember, TestRider, WorldState } from '../sim/types';
+import type {
+  Guest,
+  Horse,
+  HorseBreed,
+  Rotation,
+  StaffMember,
+  TestRider,
+  WorldState,
+} from '../sim/types';
 import { vertexToIso, type ScreenPoint } from './isoMath';
+
+/* ---------------- Style A: Sculpted Cozy Vector Helpers ---------------- */
+
+interface BreedVisualProfile {
+  bodyLen: number;
+  barrelDepth: number;
+  legLen: number;
+  neckArch: number;
+  tailHigh: number;
+  maneFull: number;
+  feathering: boolean;
+  dishFace: boolean;
+}
+
+const BREED_VISUAL_PROFILES: Record<HorseBreed, BreedVisualProfile> = {
+  thoroughbred: {
+    bodyLen: 1.07,
+    barrelDepth: 0.94,
+    legLen: 1.09,
+    neckArch: 0.97,
+    tailHigh: 0.28,
+    maneFull: 0.85,
+    feathering: false,
+    dishFace: false,
+  },
+  warmblood: {
+    bodyLen: 1.04,
+    barrelDepth: 1.02,
+    legLen: 1.04,
+    neckArch: 1.06,
+    tailHigh: 0.22,
+    maneFull: 1.0,
+    feathering: false,
+    dishFace: false,
+  },
+  quarter_horse: {
+    bodyLen: 0.98,
+    barrelDepth: 1.11,
+    legLen: 0.97,
+    neckArch: 0.92,
+    tailHigh: 0.16,
+    maneFull: 0.95,
+    feathering: false,
+    dishFace: false,
+  },
+  arabian: {
+    bodyLen: 0.96,
+    barrelDepth: 0.93,
+    legLen: 1.05,
+    neckArch: 1.22,
+    tailHigh: 0.95,
+    maneFull: 1.05,
+    feathering: false,
+    dishFace: true,
+  },
+  friesian: {
+    bodyLen: 1.05,
+    barrelDepth: 1.09,
+    legLen: 1.02,
+    neckArch: 1.24,
+    tailHigh: 0.32,
+    maneFull: 1.55,
+    feathering: true,
+    dishFace: false,
+  },
+  connemara: {
+    bodyLen: 0.93,
+    barrelDepth: 1.07,
+    legLen: 0.91,
+    neckArch: 0.96,
+    tailHigh: 0.24,
+    maneFull: 1.22,
+    feathering: true,
+    dishFace: false,
+  },
+};
+
+const OUTLINE_HEX = 'rgba(42, 27, 18, 0.74)';
+const HORSE_INK = '#261710';
+
+function parseRgb(hex: string): [number, number, number] {
+  const clean = hex.startsWith('#') ? hex.slice(1) : hex;
+  if (clean.length !== 6) return [130, 95, 70];
+  const num = parseInt(clean, 16);
+  if (Number.isNaN(num)) return [130, 95, 70];
+  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+}
+
+function rgbToHex(r: number, g: number, b: number): string {
+  const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(v)));
+  return `#${((1 << 24) + (clamp(r) << 16) + (clamp(g) << 8) + clamp(b)).toString(16).slice(1)}`;
+}
+
+function shadeHex(hex: string, delta: number): string {
+  const [r, g, b] = parseRgb(hex);
+  return rgbToHex(r + delta, g + delta, b + delta);
+}
+
+/**
+ * Painterly Style A hue-shifted cel shading:
+ * - Warm sunlit highlights lift red/green slightly more than blue (golden daylight)
+ * - Shadows deepen richly without turning muddy gray (warm mahogany for bays/chestnuts, cool slate for grays/blacks)
+ */
+function celTintHex(hex: string, amount: number): string {
+  const [r, g, b] = parseRgb(hex);
+  const isWarm = r - b > 18;
+  if (amount > 0) {
+    return rgbToHex(
+      r + amount * (isWarm ? 1.12 : 0.96),
+      g + amount * (isWarm ? 1.0 : 0.98),
+      b + amount * (isWarm ? 0.74 : 1.04)
+    );
+  }
+  const d = -amount;
+  return rgbToHex(
+    r - d * (isWarm ? 0.92 : 1.06),
+    g - d * (isWarm ? 1.08 : 1.02),
+    b - d * (isWarm ? 1.15 : 0.9)
+  );
+}
+
+/** Sample point & unit tangent on a quadratic Bezier curve at parameter t in [0..1]. */
+function sampleQuad(
+  x0: number,
+  y0: number,
+  cx: number,
+  cy: number,
+  x1: number,
+  y1: number,
+  t: number
+): { x: number; y: number; tx: number; ty: number } {
+  const mt = 1 - t;
+  const x = mt * mt * x0 + 2 * mt * t * cx + t * t * x1;
+  const y = mt * mt * y0 + 2 * mt * t * cy + t * t * y1;
+  const dx = 2 * mt * (cx - x0) + 2 * t * (x1 - cx);
+  const dy = 2 * mt * (cy - y0) + 2 * t * (y1 - cy);
+  const len = Math.hypot(dx, dy) || 1;
+  return { x, y, tx: dx / len, ty: dy / len };
+}
+
+interface SculptedHorseParams {
+  bodyHex: string;
+  maneHex: string;
+  muzzleHex: string;
+  hasBlaze: boolean;
+  hasPinto: boolean;
+  hasDapples: boolean;
+  socks: number;
+  profile: BreedVisualProfile;
+  isFoal: boolean;
+  gait: 'idle' | 'walk' | 'trot' | 'graze' | 'rest' | 'gallop';
+  animPhase: number;
+  facingAway: boolean;
+  jumpArc: number; // 0..1 when leaping over jump/XC obstacle
+  hasHalter: boolean;
+  hasBridle: boolean;
+  /** 1.0 = full 3D isometric depth in world, ~0.35 = gentle 3/4 in UI portrait */
+  isoDepth?: number;
+  riderOverlay?: {
+    discipline: 'dressage' | 'jumping' | 'racing' | 'trail';
+    jerseyHex: string;
+  };
+}
+
+/**
+ * Draw one anatomically sculpted Style A equine leg with distinct thigh/forearm, angled hock/knee,
+ * slender cannon bone, fetlock ankle bulb, angled pastern, optional bay black points & crisp socks,
+ * and sculpted trapezoidal horn/slate hoof.
+ */
+function drawStyleALeg(
+  ctx: CanvasRenderingContext2D,
+  hipX: number,
+  hipY: number,
+  groundY: number,
+  isFore: boolean,
+  isNear: boolean,
+  legLen: number,
+  phase: number,
+  strideAmp: number,
+  jumpTuck: number,
+  gait: SculptedHorseParams['gait'],
+  midCoat: string,
+  hiCoat: string,
+  shCoat: string,
+  deepFar: string,
+  maneHex: string,
+  hasDarkPoints: boolean,
+  hasSock: boolean,
+  feathering: boolean,
+  isFoal: boolean
+): void {
+  const swing = Math.sin(phase) * strideAmp;
+  const lift = Math.max(0, Math.cos(phase)) * strideAmp;
+
+  const upperLen = (isFore ? 5.9 : 6.4) * legLen;
+  const lowerLen = (isFore ? 6.1 : 5.6) * legLen;
+
+  let kneeX: number;
+  let kneeY: number;
+  let fetX: number;
+  let fetY: number;
+  let hoofX: number;
+  let hoofY: number;
+
+  if (jumpTuck > 0.02) {
+    if (isFore) {
+      // Tight jumping foreleg fold right under the chest (Style A Dapple Gray Jumper!)
+      kneeX = hipX + 2.8 + jumpTuck * 2.8 + swing * 0.1;
+      kneeY = hipY + upperLen * (1 - jumpTuck * 0.52);
+      fetX = kneeX - jumpTuck * 4.5 + swing * 0.08;
+      fetY = kneeY + lowerLen * (1 - jumpTuck * 0.56);
+      hoofX = fetX - jumpTuck * 0.9;
+      hoofY = fetY + 1.4;
+    } else {
+      // Dynamic trailing hind legs pushing off over the fence
+      kneeX = hipX - 2.4 - jumpTuck * 2.5 + swing * 0.1;
+      kneeY = hipY + upperLen * (1 - jumpTuck * 0.24);
+      fetX = kneeX - jumpTuck * 2.6 + swing * 0.1;
+      fetY = kneeY + lowerLen * (1 - jumpTuck * 0.26);
+      hoofX = fetX - jumpTuck * 0.6;
+      hoofY = fetY + 1.5;
+    }
+  } else if (isFore) {
+    const kneeBend = lift * 0.68 + (gait === 'gallop' ? Math.max(0, -swing) * 0.2 : 0);
+    kneeX = hipX + swing * 0.55 + kneeBend * 0.85;
+    kneeY = hipY + upperLen - lift * 0.52;
+    const rawHoofY = Math.min(groundY, hipY + upperLen + lowerLen - lift * 0.95);
+    fetX = hipX + swing * 0.88 - kneeBend * 0.28;
+    fetY = rawHoofY - 1.55;
+    hoofX = fetX + 0.65;
+    hoofY = rawHoofY;
+  } else {
+    // Classic equine hind leg: crisp backward hock angle -> slender cannon -> forward pastern
+    const hockBack = 2.0 + lift * 0.45 + (gait === 'gallop' ? 0.5 : 0);
+    kneeX = hipX + swing * 0.44 - hockBack;
+    kneeY = hipY + upperLen - lift * 0.36;
+    const rawHoofY = Math.min(groundY, hipY + upperLen + lowerLen - lift * 0.88);
+    fetX = kneeX + 0.75 + swing * 0.42;
+    fetY = rawHoofY - 1.55;
+    hoofX = fetX + 0.7;
+    hoofY = rawHoofY;
+  }
+
+  const upperW = (isFoal ? 1.75 : isFore ? 2.25 : 2.95) * (isNear ? 1 : 0.92);
+  const kneeW = isFoal ? 0.92 : isFore ? 1.08 : 1.18;
+  const cannonW = isFoal ? 0.72 : 0.84;
+  const fetW = isFoal ? 0.8 : 0.94;
+  const pasternW = isFoal ? 0.68 : 0.78;
+  const coronetY = hoofY - 0.85;
+
+  const midUpperX = (hipX + kneeX) * 0.5;
+  const midUpperY = (hipY + kneeY) * 0.5;
+  const midCannonX = (kneeX + fetX) * 0.5;
+  const midCannonY = (kneeY + fetY) * 0.5;
+
+  // Continuous anatomical leg silhouette: muscular thigh/forearm -> knee/hock -> slender cannon -> fetlock bulb -> pastern
+  const buildLegPath = () => {
+    ctx.beginPath();
+    // Smooth hidden upper dome tucking invisibly inside the barrel/croup
+    ctx.moveTo(hipX - upperW * 0.95, hipY - 0.4);
+    ctx.quadraticCurveTo(hipX, hipY - 2.6, hipX + upperW * 0.95, hipY - 0.2);
+
+    // Front profile: muscular front of forearm/thigh -> knee/hock -> cannon -> pastern
+    ctx.quadraticCurveTo(
+      midUpperX + upperW * 0.62,
+      midUpperY,
+      kneeX + kneeW * (isFore ? 1.08 : 0.92),
+      kneeY
+    );
+    ctx.quadraticCurveTo(midCannonX + cannonW, midCannonY, fetX + fetW * 0.88, fetY);
+    ctx.lineTo(hoofX + pasternW * 0.9, coronetY);
+
+    // Bottom edge across coronet (covered by hoof)
+    ctx.lineTo(hoofX - pasternW * 0.95, coronetY);
+
+    // Rear profile: pastern -> fetlock bulb -> tendon/cannon -> sharp hock/back-of-knee -> muscular gaskin/elbow
+    ctx.quadraticCurveTo(fetX - fetW * 1.28, fetY + 0.15, fetX - fetW * 1.05, fetY - 0.35);
+    ctx.quadraticCurveTo(
+      midCannonX - cannonW * 1.02,
+      midCannonY,
+      kneeX - kneeW * (isFore ? 0.95 : 1.22),
+      kneeY - (isFore ? 0 : 0.3)
+    );
+    ctx.quadraticCurveTo(
+      midUpperX - upperW * (isFore ? 0.7 : 0.95),
+      midUpperY - (isFore ? 0 : 0.4),
+      hipX - upperW * 0.95,
+      hipY - 0.4
+    );
+    ctx.closePath();
+  };
+
+  buildLegPath();
+  ctx.fillStyle = isNear ? midCoat : deepFar;
+  ctx.fill();
+
+  // Clip crisp Style A cel lighting, bay dark points, and crisp white socks inside the leg!
+  ctx.save();
+  ctx.clip();
+
+  if (isNear) {
+    // Sunlit front muscle ribbon
+    ctx.fillStyle = hiCoat;
+    ctx.beginPath();
+    ctx.moveTo(hipX + upperW * 0.12, hipY - 1.5);
+    ctx.lineTo(hipX + upperW + 2, hipY - 1.5);
+    ctx.lineTo(kneeX + kneeW + 2, kneeY);
+    ctx.lineTo(fetX + fetW + 2, fetY + 1);
+    ctx.lineTo(hoofX + pasternW + 2, coronetY + 1);
+    ctx.lineTo(hoofX + pasternW * 0.05, coronetY + 1);
+    ctx.lineTo(fetX + fetW * 0.08, fetY);
+    ctx.lineTo(kneeX + kneeW * 0.12, kneeY);
+    ctx.closePath();
+    ctx.fill();
+
+    // Rich shaded rear tendon/back-of-leg band
+    ctx.fillStyle = shCoat;
+    ctx.beginPath();
+    ctx.moveTo(hipX - upperW - 2, hipY - 1.5);
+    ctx.lineTo(hipX - upperW * 0.25, hipY + 0.8);
+    ctx.lineTo(kneeX - kneeW * 0.15, kneeY);
+    ctx.lineTo(fetX - fetW * 0.15, fetY);
+    ctx.lineTo(hoofX - pasternW * 0.2, coronetY + 1);
+    ctx.lineTo(hoofX - pasternW - 3, coronetY + 1);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Iconic Style A bay/buckskin dark points fading smoothly from knee/hock down the cannon!
+  if (hasDarkPoints && !isFoal) {
+    const ptGrad = ctx.createLinearGradient(0, kneeY - 1.6, 0, fetY + 0.6);
+    ptGrad.addColorStop(0, 'rgba(42, 24, 15, 0)');
+    ptGrad.addColorStop(0.55, isNear ? 'rgba(48, 28, 18, 0.72)' : 'rgba(28, 17, 11, 0.82)');
+    ptGrad.addColorStop(1, isNear ? 'rgba(38, 22, 14, 0.92)' : 'rgba(22, 13, 8, 0.95)');
+    ctx.fillStyle = ptGrad;
+    ctx.fillRect(
+      Math.min(hipX, kneeX, fetX, hoofX) - 5,
+      kneeY - 2,
+      Math.abs(Math.max(hipX, kneeX, fetX, hoofX) - Math.min(hipX, kneeX, fetX, hoofX)) + 10,
+      coronetY - kneeY + 5
+    );
+  }
+
+  // Crisp Style A white sock clipped seamlessly inside the lower cannon + pastern
+  if (hasSock) {
+    const sockTopY = kneeY * 0.42 + fetY * 0.58;
+    const sockTopX = kneeX * 0.42 + fetX * 0.58;
+    ctx.fillStyle = isNear ? '#faf7ef' : '#cfd0c8';
+    ctx.beginPath();
+    ctx.moveTo(sockTopX - 4, sockTopY);
+    ctx.lineTo(sockTopX + 4, sockTopY);
+    ctx.lineTo(hoofX + 4, coronetY + 2);
+    ctx.lineTo(hoofX - 4, coronetY + 2);
+    ctx.closePath();
+    ctx.fill();
+    if (isNear) {
+      // Subtle rear shadow on white sock
+      ctx.fillStyle = '#ddd9ce';
+      ctx.beginPath();
+      ctx.moveTo(sockTopX - 4, sockTopY);
+      ctx.lineTo(sockTopX - cannonW * 0.15, sockTopY);
+      ctx.lineTo(fetX - fetW * 0.15, fetY);
+      ctx.lineTo(hoofX - pasternW * 0.15, coronetY + 2);
+      ctx.lineTo(hoofX - 4, coronetY + 2);
+      ctx.closePath();
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+
+  // Crisp Style A dark espresso outline ONLY along the true exterior edges (zero hip/shoulder cut bar!)
+  ctx.strokeStyle = HORSE_INK;
+  ctx.lineWidth = isNear ? 0.86 : 0.76;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  // For near legs, start stroking BELOW the seamless muscle merge into chest/rump!
+  const startFrontT = isNear ? (isFore ? 0.32 : 0.42) : 0.08;
+  const startBackT = isNear ? (isFore ? 0.28 : 0.18) : 0.08;
+
+  const frontStart = sampleQuad(
+    hipX + upperW * 0.95,
+    hipY - 0.2,
+    midUpperX + upperW * 0.62,
+    midUpperY,
+    kneeX + kneeW * (isFore ? 1.08 : 0.92),
+    kneeY,
+    startFrontT
+  );
+  const backStart = sampleQuad(
+    hipX - upperW * 0.95,
+    hipY - 0.4,
+    midUpperX - upperW * (isFore ? 0.7 : 0.95),
+    midUpperY - (isFore ? 0 : 0.4),
+    kneeX - kneeW * (isFore ? 0.95 : 1.22),
+    kneeY - (isFore ? 0 : 0.3),
+    startBackT
+  );
+
+  ctx.beginPath();
+  // Front leg contour
+  ctx.moveTo(frontStart.x, frontStart.y);
+  ctx.quadraticCurveTo(
+    (frontStart.x + kneeX + kneeW) * 0.5,
+    (frontStart.y + kneeY) * 0.5,
+    kneeX + kneeW * (isFore ? 1.08 : 0.92),
+    kneeY
+  );
+  ctx.quadraticCurveTo(midCannonX + cannonW, midCannonY, fetX + fetW * 0.88, fetY);
+  ctx.lineTo(hoofX + pasternW * 0.9, coronetY);
+
+  // Back leg contour
+  ctx.moveTo(backStart.x, backStart.y);
+  ctx.quadraticCurveTo(
+    (backStart.x + kneeX - kneeW) * 0.5,
+    (backStart.y + kneeY) * 0.5,
+    kneeX - kneeW * (isFore ? 0.95 : 1.22),
+    kneeY - (isFore ? 0 : 0.3)
+  );
+  ctx.quadraticCurveTo(midCannonX - cannonW * 1.02, midCannonY, fetX - fetW * 1.05, fetY - 0.35);
+  ctx.quadraticCurveTo(fetX - fetW * 1.28, fetY + 0.15, hoofX - pasternW * 0.95, coronetY);
+  ctx.stroke();
+
+  // Flowing fetlock feathering for Friesian / Connemara (Style A Black Friesian!)
+  if (feathering && !isFoal) {
+    ctx.fillStyle = isNear ? maneHex : shadeHex(maneHex, -20);
+    ctx.strokeStyle = HORSE_INK;
+    ctx.lineWidth = 0.65;
+    ctx.beginPath();
+    ctx.moveTo(fetX - fetW * 0.6, fetY - 1.4);
+    ctx.quadraticCurveTo(fetX - fetW * 2.5, fetY + 0.4, hoofX - pasternW * 2.1, hoofY + 0.35);
+    ctx.lineTo(hoofX - pasternW * 0.4, hoofY - 0.1);
+    ctx.lineTo(hoofX + pasternW * 0.8, coronetY + 0.4);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Sculpted Style A trapezoidal equine hoof (warm horn tan below white socks, dark charcoal on dark legs!)
+  const hoofLight = hasSock ? (isNear ? '#c9b490' : '#968468') : isNear ? '#4a3f38' : '#2d2520';
+  const hoofDark = hasSock ? (isNear ? '#9b8664' : '#73634c') : isNear ? '#2e2621' : '#1e1815';
+  ctx.fillStyle = hoofLight;
+  ctx.strokeStyle = HORSE_INK;
+  ctx.lineWidth = 0.78;
+  ctx.beginPath();
+  ctx.moveTo(hoofX - pasternW * 1.05, coronetY - 0.1);
+  ctx.lineTo(hoofX + pasternW * 0.95, coronetY - 0.1);
+  ctx.lineTo(hoofX + pasternW * 1.58, hoofY + 0.45);
+  ctx.quadraticCurveTo(hoofX + pasternW * 0.25, hoofY + 0.78, hoofX - pasternW * 1.05, hoofY + 0.4);
+  ctx.closePath();
+  ctx.fill();
+
+  // Shaded rear half of hoof for crisp 3D volume
+  ctx.save();
+  ctx.clip();
+  ctx.fillStyle = hoofDark;
+  ctx.fillRect(hoofX - pasternW * 1.5, coronetY - 0.3, pasternW * 1.65, 2.5);
+  ctx.restore();
+
+  // Re-stroke hoof contour cleanly
+  ctx.beginPath();
+  ctx.moveTo(hoofX - pasternW * 1.05, coronetY - 0.1);
+  ctx.lineTo(hoofX + pasternW * 0.95, coronetY - 0.1);
+  ctx.lineTo(hoofX + pasternW * 1.58, hoofY + 0.45);
+  ctx.quadraticCurveTo(hoofX + pasternW * 0.25, hoofY + 0.78, hoofX - pasternW * 1.05, hoofY + 0.4);
+  ctx.closePath();
+  ctx.stroke();
+}
+
+/**
+ * True Style A (Sculpted Cozy Vector) Isometric Horse & Discipline Rider.
+ * Matches the hand-inked vector anatomy of Style A: unified seamless body+neck silhouette,
+ * 4-joint sculpted legs with angled hocks & fetlocks, warm painterly 2-tone cel lighting,
+ * crisp espresso ink contours + subtle anatomical muscle creases, feathered multi-lock mane & tail,
+ * noble wedge-shaped equine head, and disciplined tack & riders.
+ */
+function drawSculptedHorseAndRider(
+  ctx: CanvasRenderingContext2D,
+  p: SculptedHorseParams
+): void {
+  const {
+    bodyHex,
+    maneHex,
+    muzzleHex,
+    hasBlaze,
+    hasPinto,
+    hasDapples,
+    socks,
+    profile,
+    isFoal,
+    gait,
+    animPhase,
+    facingAway,
+    jumpArc,
+    hasHalter,
+    hasBridle,
+    riderOverlay,
+  } = p;
+
+  const L = isFoal ? profile.bodyLen * 0.84 : profile.bodyLen;
+  const B = isFoal ? profile.barrelDepth * 0.86 : profile.barrelDepth;
+  const legLen = isFoal ? profile.legLen * 1.1 : profile.legLen;
+  const isoAmt = p.isoDepth ?? 1.0;
+
+  // Painterly Style A hue-shifted cel palette
+  const [br, bg, bb] = parseRgb(bodyHex);
+  const [mr, mg, mb] = parseRgb(maneHex);
+  const avgLum = (br + bg + bb) / 3;
+  const maneLum = (mr + mg + mb) / 3;
+
+  // Lift pitch-black coats slightly to velvety Style A slate-charcoal so dark ink lines & mane locks pop!
+  const coatMid =
+    avgLum < 52 ? rgbToHex(br + 20, bg + 22, bb + 27) : bodyHex;
+  const maneMid =
+    maneLum < 44 ? rgbToHex(mr + 11, mg + 13, mb + 18) : maneHex;
+
+  // Bay / Buckskin / Dun horses with warm brown coats & dark manes get iconic Style A dark lower-leg points!
+  const hasDarkPoints = !hasPinto && !hasDapples && br - bb > 26 && avgLum > 78 && avgLum < 190 && maneLum < 68;
+
+  const hiCoat = celTintHex(coatMid, avgLum < 52 ? 36 : avgLum < 65 ? 44 : avgLum > 195 ? 24 : 38);
+  const shCoat = celTintHex(coatMid, avgLum < 52 ? -22 : avgLum < 65 ? -18 : -40);
+  const deepFar = celTintHex(coatMid, avgLum < 52 ? -30 : avgLum < 65 ? -26 : -54);
+  const hiMane = celTintHex(maneMid, maneLum < 55 ? 36 : 28);
+  const shMane = celTintHex(maneMid, -22);
+
+  const grazing = gait === 'graze';
+  const resting = gait === 'rest';
+  const jumpTuck = jumpArc > 0 ? Math.sin(jumpArc * Math.PI) : 0;
+  const jumpPitch = jumpArc > 0 ? Math.cos(jumpArc * Math.PI) * -0.26 : 0;
+
+  const strideAmp =
+    gait === 'gallop'
+      ? 4.8
+      : gait === 'trot'
+        ? 3.7
+        : gait === 'walk'
+          ? 2.4
+          : 0;
+
+  const bounce =
+    jumpArc > 0
+      ? Math.sin(jumpArc * Math.PI) * -13.5
+      : gait === 'gallop'
+        ? Math.abs(Math.sin(animPhase)) * -2.2
+        : gait === 'trot'
+          ? Math.abs(Math.sin(animPhase)) * -1.6
+          : gait === 'walk'
+            ? Math.abs(Math.sin(animPhase)) * -0.75
+            : Math.sin(animPhase) * 0.2;
+
+  // Explicit 2:1 isometric diagonal torso orientation (ZERO 2D shear distortion!)
+  const isoY = (facingAway ? -1 : 1) * 2.55 * isoAmt;
+  const hx = -7.0 * L;
+  const hy = -14.2 * B - isoY;
+  const fx = 6.6 * L;
+  const fy = -14.2 * B + isoY;
+
+  ctx.save();
+  ctx.translate(0, bounce);
+  if (jumpPitch !== 0) {
+    ctx.rotate(jumpPitch);
+  }
+
+  // Subtle turf dust puffs behind hooves when galloping or landing
+  if (gait === 'gallop' || (jumpArc > 0.78 && jumpArc < 0.99)) {
+    const puffPhase = (animPhase * 0.5) % 1;
+    ctx.fillStyle = 'rgba(222, 208, 174, 0.45)';
+    ctx.beginPath();
+    ctx.arc(hx - 4 - puffPhase * 5, hy + 13 - puffPhase * 2, 2.2 * (1 - puffPhase * 0.5), 0, Math.PI * 2);
+    ctx.arc(hx - 1 - puffPhase * 3, hy + 14 - puffPhase * 1.5, 1.5 * (1 - puffPhase * 0.4), 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Leg phase offsets (authentic 4-beat walk, 2-beat diagonal trot, 3-beat gallop)
+  const pFarHind = gait === 'gallop' ? animPhase + 0.35 : animPhase + Math.PI;
+  const pFarFore = gait === 'gallop' ? animPhase + Math.PI + 0.22 : animPhase;
+  const pNearHind = gait === 'gallop' ? animPhase : animPhase;
+  const pNearFore = gait === 'gallop' ? animPhase + Math.PI + 0.72 : animPhase + Math.PI;
+
+  // Crisp 3D 4-hoof isometric parallelogram footprint
+  const crossX = (facingAway ? -2.0 : 2.0) * isoAmt;
+  const crossY = 1.45 * isoAmt;
+
+  const farHindX = hx + crossX * 0.95;
+  const farHindHipY = hy + 2.1 * B - crossY * 0.5;
+  const farHindGroundY = -isoY - crossY;
+
+  const farForeX = fx + crossX * 0.95;
+  const farForeHipY = fy + 2.2 * B - crossY * 0.5;
+  const farForeGroundY = isoY - crossY;
+
+  const nearHindX = hx - crossX * 0.75;
+  const nearHindHipY = hy + 2.3 * B + crossY * 0.5;
+  const nearHindGroundY = -isoY + crossY;
+
+  const nearForeX = fx - crossX * 0.75;
+  const nearForeHipY = fy + 2.4 * B + crossY * 0.5;
+  const nearForeGroundY = isoY + crossY;
+
+  // 1. Far-side legs (receded & shaded in deepFar for strong 3D depth separation)
+  drawStyleALeg(
+    ctx,
+    farHindX,
+    farHindHipY,
+    farHindGroundY,
+    false,
+    false,
+    legLen,
+    pFarHind,
+    strideAmp,
+    jumpTuck,
+    gait,
+    coatMid,
+    hiCoat,
+    shCoat,
+    deepFar,
+    maneMid,
+    hasDarkPoints,
+    socks >= 1,
+    profile.feathering,
+    isFoal
+  );
+  drawStyleALeg(
+    ctx,
+    farForeX,
+    farForeHipY,
+    farForeGroundY,
+    true,
+    false,
+    legLen,
+    pFarFore,
+    strideAmp,
+    jumpTuck,
+    gait,
+    coatMid,
+    hiCoat,
+    shCoat,
+    deepFar,
+    maneMid,
+    hasDarkPoints,
+    socks >= 2,
+    profile.feathering,
+    isFoal
+  );
+
+  // Compute neck & head geometry for EVERY pose (standing, walking, trotting, galloping, jumping, grazing, resting)
+  const nod =
+    gait === 'walk'
+      ? Math.sin(animPhase) * 0.5
+      : gait === 'trot' || gait === 'gallop'
+        ? Math.sin(animPhase) * 0.8
+        : 0;
+
+  const withersX = fx - 1.8 * L;
+  const withersY = fy - 3.65 * B;
+  const chestFrontX = fx + (facingAway ? 3.5 : 4.55) * L;
+  const throatBaseX = grazing ? fx + 2.3 * L : fx + (facingAway ? 3.2 : 4.15) * L;
+  const throatBaseY = grazing ? fy + 2.6 * B : fy + 0.35 * B;
+
+  let pollX: number;
+  let pollY: number;
+  let muzzleX: number;
+  let muzzleY: number;
+
+  if (grazing) {
+    // Graceful sweeping Style A grazing arch (matching Black Friesian in Style A!)
+    pollX = fx + 8.0 * L;
+    pollY = nearForeGroundY - 5.4 + nod * 0.3;
+    muzzleX = pollX + 2.5 * L;
+    muzzleY = nearForeGroundY + 0.25;
+  } else if (resting) {
+    pollX = fx + 5.8 * L;
+    pollY = fy - 5.8;
+    muzzleX = pollX + 4.5 * (isFoal ? 0.84 : 1);
+    muzzleY = pollY + 5.1 * (isFoal ? 0.84 : 1);
+  } else {
+    const reach = gait === 'gallop' ? 2.1 : jumpTuck * 1.7;
+    const archLift = (profile.neckArch - 1) * 2.0;
+    const awayPull = facingAway ? -1.4 : 0;
+    const gallopDrop = gait === 'gallop' ? 2.1 : jumpTuck * 1.1;
+    pollX = fx + (5.0 + reach + awayPull) * L;
+    pollY = fy - (9.8 + archLift - gallopDrop - nod) * (isFoal ? 0.88 : 1);
+    muzzleX = pollX + (facingAway ? 3.9 : 5.65) * (isFoal ? 0.84 : 1);
+    muzzleY = pollY + (gait === 'gallop' ? 3.9 : jumpTuck > 0.2 ? 5.1 : 5.55) * (isFoal ? 0.84 : 1);
+  }
+
+  // Perpendicular crest/throat axis for the neck (always true thickness at EVERY angle!)
+  const nDx = pollX - (withersX + throatBaseX) * 0.5;
+  const nDy = pollY - (withersY + throatBaseY) * 0.5;
+  const nLen = Math.hypot(nDx, nDy) || 1;
+  const uxN = nDx / nLen;
+  const uyN = nDy / nLen;
+  const crestNx = uyN;
+  const crestNy = -uxN;
+
+  const pollHalfW = (isFoal ? 1.55 : 1.95) * B;
+  const crestEndX = pollX + crestNx * pollHalfW;
+  const crestEndY = pollY + crestNy * pollHalfW;
+  const throatEndX = pollX - crestNx * pollHalfW * 0.92;
+  const throatEndY = pollY - crestNy * pollHalfW * 0.92;
+
+  const archAmt = grazing ? 2.8 : 2.35 * profile.neckArch;
+  const crestCtrlX = (withersX + crestEndX) * 0.5 + crestNx * archAmt + (grazing ? 1.5 * L : 0);
+  const crestCtrlY = (withersY + crestEndY) * 0.5 + crestNy * archAmt - (grazing ? 0.9 * B : 0);
+  const throatCtrlX = (throatBaseX + throatEndX) * 0.5 - crestNx * (grazing ? 0.35 : 0.65);
+  const throatCtrlY = (throatBaseY + throatEndY) * 0.5 - crestNy * (grazing ? 0.35 : 0.65);
+
+  const bitX = pollX * 0.28 + muzzleX * 0.72 - 0.5;
+  const bitY = pollY * 0.28 + muzzleY * 0.72 + 1.0;
+
+  // Flowing multi-tip feathered Style A tail (3 tapered locks + curved hair strand strokes!)
+  const drawTail = () => {
+    const tailSway = Math.sin(animPhase * 0.75) * (gait === 'gallop' ? 2.5 : 1.3);
+    const dockX = hx - 3.3 * L + (facingAway ? 1.3 : 0);
+    const dockY = hy - (1.9 + profile.tailHigh * 1.4) * B;
+    const streamBack = gait === 'gallop' || jumpTuck > 0.15 ? 4.4 : 0;
+    const tailLen = isFoal ? 6.4 : 11.4 * (0.9 + profile.maneFull * 0.12);
+
+    const archX = dockX - 4.8 - profile.tailHigh * 2.4 - streamBack * 0.55;
+    const archY = dockY - 1.0 - profile.tailHigh * 3.0;
+    const tipMainX = dockX - 4.4 - streamBack + tailSway;
+    const tipMainY = dockY + tailLen - profile.tailHigh * 1.5 - streamBack * 0.55;
+    const tipOuterX = tipMainX - 1.7;
+    const tipOuterY = tipMainY - 1.8;
+    const tipInnerX = tipMainX + 1.5;
+    const tipInnerY = tipMainY - 1.5;
+
+    ctx.fillStyle = maneMid;
+    ctx.strokeStyle = HORSE_INK;
+    ctx.lineWidth = 0.88;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(dockX + 0.8, dockY - 0.6);
+    ctx.quadraticCurveTo(archX - 0.6, archY - 0.4, tipOuterX, tipOuterY);
+    ctx.quadraticCurveTo(tipOuterX + 0.9, tipOuterY + 0.7, tipMainX, tipMainY);
+    ctx.quadraticCurveTo(tipMainX + 0.9, tipMainY - 0.9, tipInnerX, tipInnerY);
+    ctx.quadraticCurveTo(archX + 2.6, archY + tailLen * 0.46, dockX - 0.3, dockY + 2.3);
+    ctx.closePath();
+    ctx.fill();
+
+    // Inner cel shadow on underside of tail
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = shMane;
+    ctx.beginPath();
+    ctx.moveTo(dockX + 0.2, dockY + 0.6);
+    ctx.quadraticCurveTo(archX + 1.5, archY + tailLen * 0.42, tipInnerX + 1, tipInnerY + 1);
+    ctx.lineTo(tipMainX + 2, tipMainY + 2);
+    ctx.lineTo(dockX + 2, dockY + 3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    // Crisp outer tail ink outline
+    ctx.beginPath();
+    ctx.moveTo(dockX + 0.8, dockY - 0.6);
+    ctx.quadraticCurveTo(archX - 0.6, archY - 0.4, tipOuterX, tipOuterY);
+    ctx.quadraticCurveTo(tipOuterX + 0.9, tipOuterY + 0.7, tipMainX, tipMainY);
+    ctx.quadraticCurveTo(tipMainX + 0.9, tipMainY - 0.9, tipInnerX, tipInnerY);
+    ctx.quadraticCurveTo(archX + 2.6, archY + tailLen * 0.46, dockX - 0.3, dockY + 2.3);
+    ctx.closePath();
+    ctx.stroke();
+
+    // Crisp glossy hair-strand highlight + dark interior strand line
+    ctx.strokeStyle = hiMane;
+    ctx.lineWidth = 0.85;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(dockX - 0.4, dockY + 0.1);
+    ctx.quadraticCurveTo(archX + 0.6, archY + 1.0, tipMainX + 0.4, tipMainY - 1.8);
+    ctx.stroke();
+
+    ctx.strokeStyle = HORSE_INK;
+    ctx.globalAlpha = 0.55;
+    ctx.lineWidth = 0.55;
+    ctx.beginPath();
+    ctx.moveTo(dockX - 0.9, dockY + 1.0);
+    ctx.quadraticCurveTo(archX + 1.4, archY + tailLen * 0.35, tipMainX + 0.9, tipMainY - 1.4);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+  };
+
+  // Sculpted Style A Feathered Mane (layered notches along crest + flowing Friesian cascade!)
+  const drawMane = () => {
+    const maneThick = (grazing ? 1.6 : 1.95) * profile.maneFull;
+    const segs = 6;
+    const outerPts: { x: number; y: number }[] = [];
+    const innerPts: { x: number; y: number }[] = [];
+
+    for (let i = 0; i <= segs; i++) {
+      const t = i / segs;
+      const s = sampleQuad(withersX, withersY, crestCtrlX, crestCtrlY, crestEndX, crestEndY, t);
+      const nx = s.ty;
+      const ny = -s.tx;
+      const taper = Math.sin(t * Math.PI) * 0.85 + 0.25;
+      const notch = i > 0 && i < segs && i % 2 === 1 ? 1.25 : 0.92;
+      outerPts.push({
+        x: s.x + nx * maneThick * taper * notch,
+        y: s.y + ny * maneThick * taper * notch,
+      });
+      innerPts.push({
+        x: s.x - nx * (0.45 + taper * 0.45),
+        y: s.y - ny * (0.45 + taper * 0.45),
+      });
+    }
+
+    const buildManePath = () => {
+      ctx.beginPath();
+      ctx.moveTo(withersX, withersY);
+      for (let i = 1; i < outerPts.length; i++) {
+        const prev = outerPts[i - 1];
+        const curr = outerPts[i];
+        ctx.quadraticCurveTo(
+          (prev.x + curr.x) * 0.5 + crestNx * 0.35,
+          (prev.y + curr.y) * 0.5 + crestNy * 0.35,
+          curr.x,
+          curr.y
+        );
+      }
+      for (let i = innerPts.length - 1; i >= 0; i--) {
+        ctx.lineTo(innerPts[i].x, innerPts[i].y);
+      }
+      ctx.closePath();
+    };
+
+    buildManePath();
+    ctx.fillStyle = maneMid;
+    ctx.fill();
+    ctx.strokeStyle = HORSE_INK;
+    ctx.lineWidth = 0.72;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+
+    // Sunlit strand highlight along crest of mane
+    ctx.strokeStyle = hiMane;
+    ctx.lineWidth = 0.72;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(withersX + uxN * 0.8, withersY + uyN * 0.8);
+    ctx.quadraticCurveTo(
+      crestCtrlX + crestNx * (maneThick * 0.35),
+      crestCtrlY + crestNy * (maneThick * 0.35),
+      crestEndX + crestNx * 0.15,
+      crestEndY + crestNy * 0.15
+    );
+    ctx.stroke();
+
+    // Flowing cascading wavy mane for Friesians / Connemaras (looks iconic both standing AND grazing!)
+    if (profile.maneFull >= 1.2) {
+      const waveLen = profile.maneFull >= 1.4 ? 6.2 : 3.4;
+      const locks = profile.maneFull >= 1.4 ? 4 : 2;
+      ctx.fillStyle = maneMid;
+      ctx.strokeStyle = HORSE_INK;
+      ctx.lineWidth = 0.7;
+      for (let k = 0; k < locks; k++) {
+        const t0 = 0.14 + (k / locks) * 0.68;
+        const t1 = t0 + 0.22;
+        const p0 = sampleQuad(withersX, withersY, crestCtrlX, crestCtrlY, crestEndX, crestEndY, t0);
+        const p1 = sampleQuad(withersX, withersY, crestCtrlX, crestCtrlY, crestEndX, crestEndY, t1);
+        const tipX = (p0.x + p1.x) * 0.5 + (grazing ? 0.8 : -1.2);
+        const tipY = (p0.y + p1.y) * 0.5 + waveLen * (1 - k * 0.08);
+        ctx.beginPath();
+        ctx.moveTo(p0.x, p0.y);
+        ctx.quadraticCurveTo(p0.x + (grazing ? 1.4 : -1.5), (p0.y + tipY) * 0.55, tipX, tipY);
+        ctx.quadraticCurveTo(p1.x + (grazing ? 0.6 : -0.4), (p1.y + tipY) * 0.52, p1.x, p1.y);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+
+        // Glossy vertical strand highlight on cascading lock
+        ctx.strokeStyle = hiMane;
+        ctx.lineWidth = 0.55;
+        ctx.beginPath();
+        ctx.moveTo((p0.x + p1.x) * 0.5, (p0.y + p1.y) * 0.5 + 0.4);
+        ctx.lineTo(tipX, tipY - 1.0);
+        ctx.stroke();
+        ctx.strokeStyle = HORSE_INK;
+        ctx.lineWidth = 0.7;
+      }
+    }
+  };
+
+  // Noble Style A Sculpted Wedge Equine Head (rounded jowl, crisp nasal bridge, small expressive almond eye!)
+  const drawHead = () => {
+    const earScale = isFoal ? 1.08 : 1.0;
+
+    // Head basis vectors (computed first so ears orient naturally in standing, galloping AND grazing poses!)
+    const headDx = muzzleX - pollX;
+    const headDy = muzzleY - pollY;
+    const headLen = Math.hypot(headDx, headDy) || 1;
+    const ux = headDx / headLen;
+    const uy = headDy / headLen;
+    const bx = uy;
+    const by = -ux;
+
+    // Ear direction vector: blends forehead normal (bx, by) with upright (0, -1) so grazing ears angle naturally forward!
+    const rawEarX = grazing ? bx * 0.72 + ux * 0.35 : bx * 0.35 + 0.08;
+    const rawEarY = grazing ? by * 0.72 + uy * 0.35 - 0.35 : by * 0.35 - 0.88;
+    const earNorm = Math.hypot(rawEarX, rawEarY) || 1;
+    const eax = rawEarX / earNorm;
+    const eay = rawEarY / earNorm;
+    const epx = -eay; // perpendicular to ear length
+    const epy = eax;
+
+    // 1. Far ear (slightly ahead & shaded deeper)
+    const farBaseX = pollX + ux * 1.1 + bx * 0.65;
+    const farBaseY = pollY + uy * 1.1 + by * 0.65;
+    const farTipX = farBaseX + (eax * 3.3 + ux * 0.45) * earScale;
+    const farTipY = farBaseY + (eay * 3.3 + uy * 0.45) * earScale;
+    ctx.fillStyle = deepFar;
+    ctx.strokeStyle = HORSE_INK;
+    ctx.lineWidth = 0.76;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(farBaseX - epx * 0.65, farBaseY - epy * 0.65);
+    ctx.quadraticCurveTo(
+      (farBaseX + farTipX) * 0.5 - epx * 0.6,
+      (farBaseY + farTipY) * 0.5 - epy * 0.6,
+      farTipX,
+      farTipY
+    );
+    ctx.quadraticCurveTo(
+      (farBaseX + farTipX) * 0.5 + epx * 0.9,
+      (farBaseY + farTipY) * 0.5 + epy * 0.9,
+      farBaseX + epx * 0.85,
+      farBaseY + epy * 0.85
+    );
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // 2. Sculpted Wedge Head
+    const dishOffset = profile.dishFace ? -0.55 : 0.18;
+
+    const browX = pollX + ux * (headLen * 0.26) + bx * 1.85;
+    const browY = pollY + uy * (headLen * 0.26) + by * 1.85;
+    const bridgeMidX = pollX + ux * (headLen * 0.62) + bx * (1.05 + dishOffset);
+    const bridgeMidY = pollY + uy * (headLen * 0.62) + by * (1.05 + dishOffset);
+    const noseTopX = muzzleX + bx * 0.92;
+    const noseTopY = muzzleY + by * 0.92;
+    const noseTipX = muzzleX + ux * 0.85 - bx * 0.15;
+    const noseTipY = muzzleY + uy * 0.85 - by * 0.15;
+    const chinX = muzzleX - ux * 0.65 - bx * 1.25;
+    const chinY = muzzleY - uy * 0.65 - by * 1.25;
+    const jowlX = pollX + ux * (headLen * 0.28) - bx * 2.85;
+    const jowlY = pollY + uy * (headLen * 0.28) - by * 2.85;
+    const pollBackX = pollX - ux * 0.45 - bx * 1.65;
+    const pollBackY = pollY - uy * 0.45 - by * 1.65;
+
+    const buildHeadPath = () => {
+      ctx.beginPath();
+      ctx.moveTo(pollBackX, pollBackY);
+      ctx.quadraticCurveTo(pollX + ux * 0.4 + bx * 1.8, pollY + uy * 0.4 + by * 1.8, browX, browY);
+      ctx.quadraticCurveTo(bridgeMidX, bridgeMidY, noseTopX, noseTopY);
+      ctx.quadraticCurveTo(noseTipX, noseTipY, chinX, chinY);
+      ctx.quadraticCurveTo(
+        pollX + ux * (headLen * 0.58) - bx * 1.45,
+        pollY + uy * (headLen * 0.58) - by * 1.45,
+        jowlX,
+        jowlY
+      );
+      ctx.quadraticCurveTo(
+        pollX + ux * 0.3 - bx * 2.55,
+        pollY + uy * 0.3 - by * 2.55,
+        pollBackX,
+        pollBackY
+      );
+      ctx.closePath();
+    };
+
+    buildHeadPath();
+    ctx.fillStyle = coatMid;
+    ctx.fill();
+
+    // Clip crisp Style A facial planes, velvet muzzle & tapered blaze
+    ctx.save();
+    ctx.clip();
+
+    // Sunlit forehead & nasal bridge plane
+    ctx.fillStyle = hiCoat;
+    ctx.beginPath();
+    ctx.moveTo(pollX + bx * 2.5, pollY + by * 2.5);
+    ctx.lineTo(noseTopX + bx * 0.7, noseTopY + by * 0.7);
+    ctx.lineTo(muzzleX - ux * 0.5, muzzleY - uy * 0.5);
+    ctx.lineTo(pollX + ux * 1.2 + bx * 0.15, pollY + uy * 1.2 + by * 0.15);
+    ctx.closePath();
+    ctx.fill();
+
+    // Sculpted jaw/cheek underside shadow
+    ctx.fillStyle = shCoat;
+    ctx.beginPath();
+    ctx.moveTo(pollBackX - bx * 0.8, pollBackY - by * 0.8);
+    ctx.quadraticCurveTo(jowlX - bx * 0.3, jowlY - by * 0.3, chinX - bx * 0.4, chinY - by * 0.4);
+    ctx.lineTo(muzzleX - ux * 1.1 - bx * 0.3, muzzleY - uy * 1.1 - by * 0.3);
+    ctx.lineTo(pollX + ux * (headLen * 0.38) - bx * 0.85, pollY + uy * (headLen * 0.38) - by * 0.85);
+    ctx.closePath();
+    ctx.fill();
+
+    // Soft dark-velvet muzzle tip
+    ctx.fillStyle = muzzleHex;
+    ctx.globalAlpha = 0.48;
+    ctx.beginPath();
+    ctx.ellipse(muzzleX - ux * 0.15, muzzleY - uy * 0.15, 2.0, 1.5, Math.atan2(uy, ux), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.globalAlpha = 1;
+
+    // Tapered Style A white diamond-to-stripe facial blaze
+    if (hasBlaze && !facingAway) {
+      ctx.fillStyle = '#faf8f2';
+      ctx.beginPath();
+      ctx.moveTo(pollX + ux * (headLen * 0.18) + bx * 1.35, pollY + uy * (headLen * 0.18) + by * 1.35);
+      ctx.lineTo(pollX + ux * (headLen * 0.34) + bx * 1.55, pollY + uy * (headLen * 0.34) + by * 1.55);
+      ctx.lineTo(muzzleX - ux * 0.45 + bx * 0.82, muzzleY - uy * 0.45 + by * 0.82);
+      ctx.lineTo(muzzleX - ux * 0.6 + bx * 0.25, muzzleY - uy * 0.6 + by * 0.25);
+      ctx.lineTo(pollX + ux * (headLen * 0.34) + bx * 0.5, pollY + uy * (headLen * 0.34) + by * 0.5);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Crisp espresso outer head profile (leaves back of poll merging smoothly into neck!)
+    ctx.strokeStyle = HORSE_INK;
+    ctx.lineWidth = 0.82;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(pollX + ux * 0.3 + bx * 1.55, pollY + uy * 0.3 + by * 1.55);
+    ctx.quadraticCurveTo(pollX + ux * 0.8 + bx * 1.85, pollY + uy * 0.8 + by * 1.85, browX, browY);
+    ctx.quadraticCurveTo(bridgeMidX, bridgeMidY, noseTopX, noseTopY);
+    ctx.quadraticCurveTo(noseTipX, noseTipY, chinX, chinY);
+    ctx.quadraticCurveTo(
+      pollX + ux * (headLen * 0.58) - bx * 1.45,
+      pollY + uy * (headLen * 0.58) - by * 1.45,
+      jowlX,
+      jowlY
+    );
+    ctx.quadraticCurveTo(
+      pollX + ux * 0.25 - bx * 2.5,
+      pollY + uy * 0.25 - by * 2.5,
+      pollBackX,
+      pollBackY
+    );
+    ctx.stroke();
+
+    // Subtle noble facial details: small almond eye + subtle brow crease + nostril + mouth line
+    if (!facingAway) {
+      const eyeX = pollX + ux * (headLen * 0.34) + bx * 0.25;
+      const eyeY = pollY + uy * (headLen * 0.34) + by * 0.25;
+      const headAng = Math.atan2(uy, ux);
+
+      // Gentle brow shadow ridge above eye
+      ctx.strokeStyle = shCoat;
+      ctx.lineWidth = 0.55;
+      ctx.beginPath();
+      ctx.moveTo(eyeX - ux * 0.8 + bx * 0.72, eyeY - uy * 0.8 + by * 0.72);
+      ctx.quadraticCurveTo(eyeX + bx * 0.85, eyeY + by * 0.85, eyeX + ux * 0.9 + bx * 0.6, eyeY + uy * 0.9 + by * 0.6);
+      ctx.stroke();
+
+      // Refined dark almond eye (NOT a cartoon circle!) + crisp tiny catchlight
+      ctx.fillStyle = '#19110c';
+      ctx.beginPath();
+      ctx.ellipse(eyeX, eyeY, 0.82, 0.52, headAng - 0.18, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(255, 255, 255, 0.85)';
+      ctx.beginPath();
+      ctx.arc(eyeX + ux * 0.15 + bx * 0.18, eyeY + uy * 0.15 + by * 0.18, 0.22, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Nostril & subtle calm mouth line
+      ctx.fillStyle = '#1b110c';
+      ctx.beginPath();
+      ctx.ellipse(
+        muzzleX - ux * 0.75 + bx * 0.12,
+        muzzleY - uy * 0.75 + by * 0.12,
+        0.46,
+        0.28,
+        headAng + 0.3,
+        0,
+        Math.PI * 2
+      );
+      ctx.fill();
+
+      ctx.strokeStyle = HORSE_INK;
+      ctx.lineWidth = 0.55;
+      ctx.beginPath();
+      ctx.moveTo(muzzleX - ux * 0.2 - bx * 0.7, muzzleY - uy * 0.2 - by * 0.7);
+      ctx.lineTo(muzzleX - ux * 1.45 - bx * 0.78, muzzleY - uy * 1.45 - by * 0.78);
+      ctx.stroke();
+    }
+
+    // 3. Near Ear (head-aligned so grazing ears angle naturally forward!) + inner ear + feathered forelock
+    const nearBaseX = pollX - ux * 0.25 + bx * 0.6;
+    const nearBaseY = pollY - uy * 0.25 + by * 0.6;
+    const nearTipX = nearBaseX + (eax * 3.55 - ux * 0.15) * earScale;
+    const nearTipY = nearBaseY + (eay * 3.55 - uy * 0.15) * earScale;
+    ctx.fillStyle = coatMid;
+    ctx.strokeStyle = HORSE_INK;
+    ctx.lineWidth = 0.78;
+    ctx.beginPath();
+    ctx.moveTo(nearBaseX - epx * 0.95, nearBaseY - epy * 0.95);
+    ctx.quadraticCurveTo(
+      (nearBaseX + nearTipX) * 0.5 - epx * 0.95,
+      (nearBaseY + nearTipY) * 0.5 - epy * 0.95,
+      nearTipX,
+      nearTipY
+    );
+    ctx.quadraticCurveTo(
+      (nearBaseX + nearTipX) * 0.5 + epx * 0.95,
+      (nearBaseY + nearTipY) * 0.5 + epy * 0.95,
+      nearBaseX + epx * 0.95,
+      nearBaseY + epy * 0.95
+    );
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    if (!facingAway) {
+      ctx.fillStyle = celTintHex(coatMid, -22);
+      ctx.beginPath();
+      ctx.moveTo(nearBaseX - epx * 0.45 + eax * 0.35, nearBaseY - epy * 0.45 + eay * 0.35);
+      ctx.lineTo(nearTipX - eax * 0.85, nearTipY - eay * 0.85);
+      ctx.lineTo(nearBaseX + epx * 0.42 + eax * 0.35, nearBaseY + epy * 0.42 + eay * 0.35);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Feathered forelock draping neatly between the ears
+    ctx.fillStyle = maneMid;
+    ctx.strokeStyle = HORSE_INK;
+    ctx.lineWidth = 0.55;
+    ctx.beginPath();
+    ctx.moveTo(pollX + 0.15, pollY - 1.0);
+    ctx.quadraticCurveTo(pollX + ux * 2.4 + bx * 2.1, pollY + uy * 2.4 + by * 2.1, pollX + ux * 3.1 + bx * 0.85, pollY + uy * 3.1 + by * 0.85);
+    ctx.lineTo(pollX + ux * 1.1 + bx * 0.9, pollY + uy * 1.1 + by * 0.9);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // 4. Halter or English Bridle (Style A crisp leather tack!)
+    if (hasHalter) {
+      ctx.strokeStyle = '#9e2b2b';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(pollX + ux * 0.55, pollY + uy * 0.55);
+      ctx.lineTo(bitX, bitY);
+      ctx.moveTo(noseTopX - ux * 1.25, noseTopY - uy * 1.25);
+      ctx.lineTo(bitX, bitY);
+      ctx.stroke();
+      ctx.fillStyle = '#f2cc59';
+      ctx.strokeStyle = HORSE_INK;
+      ctx.lineWidth = 0.45;
+      ctx.beginPath();
+      ctx.arc(bitX, bitY, 1.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (hasBridle) {
+      ctx.strokeStyle = '#331e12';
+      ctx.lineWidth = 1.05;
+      ctx.beginPath();
+      // Browband
+      ctx.moveTo(pollX + ux * 0.55 + bx * 1.45, pollY + uy * 0.55 + by * 1.45);
+      ctx.lineTo(pollX + ux * 0.55 - bx * 1.25, pollY + uy * 0.55 - by * 1.25);
+      // Cheekpiece
+      ctx.moveTo(pollX + ux * 0.7 + bx * 0.55, pollY + uy * 0.7 + by * 0.55);
+      ctx.lineTo(bitX, bitY);
+      // Cavesson noseband
+      ctx.moveTo(noseTopX - ux * 1.35, noseTopY - uy * 1.35);
+      ctx.lineTo(chinX - ux * 0.45, chinY - uy * 0.45);
+      ctx.stroke();
+
+      // Steel snaffle bit ring
+      ctx.fillStyle = '#e5e7eb';
+      ctx.strokeStyle = '#334155';
+      ctx.lineWidth = 0.55;
+      ctx.beginPath();
+      ctx.arc(bitX, bitY, 1.05, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  };
+
+  // Back-3/4 layering: tail goes in front of rump, neck & head sit cleanly behind the far shoulder
+  if (!facingAway) {
+    drawTail();
+  } else {
+    // Cel-shaded neck + head behind body when facing away (NE/NW)
+    const buildAwayNeckPath = () => {
+      ctx.beginPath();
+      ctx.moveTo(withersX, withersY);
+      ctx.quadraticCurveTo(crestCtrlX, crestCtrlY, crestEndX, crestEndY);
+      ctx.lineTo(throatEndX, throatEndY);
+      ctx.quadraticCurveTo(throatCtrlX, throatCtrlY, throatBaseX, throatBaseY);
+      ctx.lineTo(withersX, withersY);
+      ctx.closePath();
+    };
+    buildAwayNeckPath();
+    ctx.fillStyle = celTintHex(coatMid, -8);
+    ctx.fill();
+
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = hiCoat;
+    ctx.beginPath();
+    ctx.moveTo(withersX, withersY - 0.6);
+    ctx.quadraticCurveTo(crestCtrlX + crestNx * 0.8, crestCtrlY + crestNy * 0.8, crestEndX + crestNx * 0.6, crestEndY + crestNy * 0.6);
+    ctx.lineTo(pollX - crestNx * 0.1, pollY - crestNy * 0.1);
+    ctx.quadraticCurveTo(crestCtrlX - crestNx * 0.9, crestCtrlY - crestNy * 0.9, withersX + 1.0, withersY + 1.8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+
+    buildAwayNeckPath();
+    ctx.strokeStyle = HORSE_INK;
+    ctx.lineWidth = 0.85;
+    ctx.stroke();
+    drawMane();
+    drawHead();
+  }
+
+  // 2. UNIFIED SEAMLESS BODY (+ NECK when front-3/4!) — ZERO boxy neck or shoulder cut lines!
+  const midBackX = (hx + fx) * 0.5 - 0.3 * L;
+  const midBackY = (hy + fy) * 0.5 - 2.35 * B;
+  const midBellyX = (hx + fx) * 0.5;
+  const midBellyY = (hy + fy) * 0.5 + 4.7 * B;
+  const rearBulge = facingAway ? 5.2 : 4.7;
+
+  const buildUnifiedBodyPath = () => {
+    ctx.beginPath();
+    if (!facingAway) {
+      // ONE continuous sweeping Style A silhouette: Poll -> Crest -> Withers -> Saddle Dip -> Croup -> Rump -> Belly -> Proud Chest -> Throat -> Poll!
+      ctx.moveTo(crestEndX, crestEndY);
+      ctx.quadraticCurveTo(crestCtrlX, crestCtrlY, withersX, withersY);
+    } else {
+      ctx.moveTo(withersX, withersY);
+    }
+
+    // Graceful S-curve saddle dip -> rounded muscular croup
+    ctx.bezierCurveTo(
+      midBackX + 1.0,
+      midBackY + 0.75,
+      hx + 2.8 * L,
+      hy - 4.15 * B,
+      hx - 2.2 * L,
+      hy - 2.9 * B
+    );
+
+    // Full sculpted hindquarters / buttock curving smoothly down into thigh
+    ctx.bezierCurveTo(
+      hx - rearBulge * L,
+      hy - 1.3 * B,
+      hx - (rearBulge - 0.5) * L,
+      hy + 3.2 * B,
+      hx + 0.5 * L,
+      hy + 4.2 * B
+    );
+
+    // Tucked athletic flank sweeping forward into deep ribcage / girth
+    ctx.bezierCurveTo(
+      midBellyX - 2.6 * L,
+      midBellyY - 0.35 * B,
+      midBellyX + 2.6 * L,
+      midBellyY + 0.75 * B,
+      fx + 1.3 * L,
+      fy + 4.25 * B
+    );
+
+    if (!facingAway) {
+      // Broad proud Style A chest flowing seamlessly up the throatlatch to the poll!
+      ctx.bezierCurveTo(
+        chestFrontX + 0.4 * L,
+        fy + 3.1 * B,
+        chestFrontX + 0.35 * L,
+        throatBaseY + 1.4 * B,
+        throatBaseX,
+        throatBaseY
+      );
+      ctx.quadraticCurveTo(throatCtrlX, throatCtrlY, throatEndX, throatEndY);
+      ctx.lineTo(crestEndX, crestEndY);
+    } else {
+      ctx.bezierCurveTo(
+        fx + 4.3 * L,
+        fy + 2.8 * B,
+        fx + 3.8 * L,
+        fy - 1.8 * B,
+        withersX,
+        withersY
+      );
+    }
+    ctx.closePath();
+  };
+
+  buildUnifiedBodyPath();
+  ctx.fillStyle = coatMid;
+  ctx.fill();
+
+  // Clip rich painterly Style A 2-tone cel lighting, sculptural planes, pinto & dapples inside unified silhouette!
+  ctx.save();
+  ctx.clip();
+
+  // Flowing sunlit topline highlight ribbon (croup -> back -> withers -> neck crest!)
+  ctx.fillStyle = hiCoat;
+  ctx.beginPath();
+  ctx.moveTo(hx - 2.8 * L, hy - 3.6 * B);
+  ctx.bezierCurveTo(hx + 2.4 * L, hy - 4.4 * B, midBackX + 1.0, midBackY + 0.2, withersX, withersY - 0.5);
+  if (!facingAway) {
+    ctx.quadraticCurveTo(crestCtrlX + crestNx * 0.8, crestCtrlY + crestNy * 0.8, crestEndX + crestNx * 0.6, crestEndY + crestNy * 0.6);
+    ctx.lineTo(pollX - crestNx * 0.25, pollY - crestNy * 0.25);
+    ctx.quadraticCurveTo(crestCtrlX - crestNx * 1.1, crestCtrlY - crestNy * 1.1, withersX + 0.2, withersY + 2.3 * B);
+  } else {
+    ctx.lineTo(withersX + 1.4, withersY + 2.4 * B);
+  }
+  ctx.bezierCurveTo(
+    midBackX + 0.4,
+    midBackY + 2.2 * B,
+    hx + 1.6 * L,
+    hy - 1.3 * B,
+    hx - 2.4 * L,
+    hy - 0.6 * B
+  );
+  ctx.closePath();
+  ctx.fill();
+
+  // Sculpted front-shoulder sunlit muscle highlight (signature Style A bay warmblood highlight!)
+  if (!facingAway) {
+    ctx.fillStyle = hiCoat;
+    ctx.beginPath();
+    ctx.ellipse(fx + 0.8 * L, fy + 0.2 * B, 2.5 * L, 3.2 * B, -0.32, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Bold warm cel-shadow crescent sweeping across underbelly, elbow hollow, chest underside & lower throat!
+  ctx.fillStyle = shCoat;
+  ctx.beginPath();
+  ctx.moveTo(hx - 6 * L, hy + 0.9 * B);
+  ctx.bezierCurveTo(
+    hx + 0.5 * L,
+    hy + 2.5 * B,
+    midBellyX + 1.4 * L,
+    midBellyY - 1.8 * B,
+    fx + 5.8 * L,
+    fy + 1.3 * B
+  );
+  ctx.lineTo(fx + 6.5 * L, fy + 7.5 * B);
+  ctx.lineTo(hx - 6.5 * L, hy + 7.5 * B);
+  ctx.closePath();
+  ctx.fill();
+
+  // Subtle shaded hollow under the throatlatch & lower neck curve
+  if (!facingAway) {
+    ctx.fillStyle = shCoat;
+    ctx.beginPath();
+    ctx.moveTo(throatBaseX + 1.5, throatBaseY + 1.8);
+    ctx.quadraticCurveTo(throatCtrlX - crestNx * 1.6, throatCtrlY - crestNy * 1.6, throatEndX - crestNx * 1.5, throatEndY - crestNy * 1.5);
+    ctx.lineTo(pollX - crestNx * 0.55, pollY - crestNy * 0.55);
+    ctx.quadraticCurveTo(throatCtrlX + crestNx * 0.65, throatCtrlY + crestNy * 0.65, throatBaseX - 1.2 * L, throatBaseY + 0.8 * B);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Pinto organic white patches (with matching cel-shadow across lower belly!)
+  if (hasPinto) {
+    const px1 = (hx + fx) * 0.5 - 1.8 * L;
+    const py1 = (hy + fy) * 0.5 + 0.1 * B;
+    ctx.fillStyle = '#faf7ef';
+    ctx.beginPath();
+    ctx.ellipse(px1, py1, 4.7 * L, 4.0 * B, 0.2, 0, Math.PI * 2);
+    ctx.ellipse(fx - 2.4 * L, fy + 1.1 * B, 3.1 * L, 2.6 * B, -0.22, 0, Math.PI * 2);
+    ctx.ellipse(hx - 0.5 * L, hy - 0.6 * B, 2.7 * L, 2.3 * B, 0.12, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = 'rgba(128, 136, 150, 0.25)';
+    ctx.beginPath();
+    ctx.moveTo(hx - 6 * L, hy + 1.2 * B);
+    ctx.quadraticCurveTo((hx + fx) * 0.5, midBellyY - 1.5 * B, fx + 6 * L, fy + 1.4 * B);
+    ctx.lineTo(fx + 6 * L, fy + 7 * B);
+    ctx.lineTo(hx - 6 * L, hy + 7 * B);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Soft layered Style A dapple gray ring-spots (just like the Style A Dapple Gray Jumper!)
+  if (hasDapples) {
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+    for (const [t, dy, r] of [
+      [0.08, -1.2, 1.4],
+      [0.18, -0.3, 1.55],
+      [0.14, 1.2, 1.3],
+      [0.28, -1.4, 1.45],
+      [0.32, 0.6, 1.5],
+      [0.44, -0.5, 1.4],
+      [0.54, 0.7, 1.3],
+      [0.64, -0.7, 1.25],
+      [0.74, 0.2, 1.2],
+    ] as const) {
+      const dx = hx + (fx - hx) * t;
+      const py = hy + (fy - hy) * t + dy * B;
+      ctx.beginPath();
+      ctx.arc(dx, py, r, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+
+  // Crisp Style A espresso ink outline around the unified body+neck silhouette
+  buildUnifiedBodyPath();
+  ctx.strokeStyle = HORSE_INK;
+  ctx.lineWidth = 0.92;
+  ctx.lineJoin = 'round';
+  ctx.stroke();
+
+  // 3. Near-side muscular articulated legs (merging seamlessly into shoulder & croup!)
+  drawStyleALeg(
+    ctx,
+    nearHindX,
+    nearHindHipY,
+    nearHindGroundY,
+    false,
+    true,
+    legLen,
+    pNearHind,
+    strideAmp,
+    jumpTuck,
+    gait,
+    coatMid,
+    hiCoat,
+    shCoat,
+    deepFar,
+    maneMid,
+    hasDarkPoints,
+    socks >= 3,
+    profile.feathering,
+    isFoal
+  );
+  drawStyleALeg(
+    ctx,
+    nearForeX,
+    nearForeHipY,
+    nearForeGroundY,
+    true,
+    true,
+    legLen,
+    pNearFore,
+    strideAmp,
+    jumpTuck,
+    gait,
+    coatMid,
+    hiCoat,
+    shCoat,
+    deepFar,
+    maneMid,
+    hasDarkPoints,
+    socks >= 4,
+    profile.feathering,
+    isFoal
+  );
+
+  // Subtle Style A hand-inked anatomical muscle creases (pectoral V, shoulder line, stifle fold!)
+  ctx.strokeStyle = HORSE_INK;
+  ctx.lineWidth = 0.64;
+  ctx.lineCap = 'round';
+  ctx.globalAlpha = 0.72;
+  // Stifle / flank crease curving smoothly above near hind thigh
+  ctx.beginPath();
+  ctx.moveTo(nearHindX + 2.3 * L, nearHindHipY + 0.5 * B);
+  ctx.quadraticCurveTo(nearHindX + 2.8 * L, nearHindHipY - 1.3 * B, nearHindX + 1.5 * L, nearHindHipY - 2.5 * B);
+  ctx.stroke();
+
+  // Pectoral / breast V-crease & shoulder elbow accent on front-3/4
+  if (!facingAway) {
+    ctx.beginPath();
+    ctx.moveTo(nearForeX + 1.9 * L, nearForeHipY + 0.9 * B);
+    ctx.quadraticCurveTo(nearForeX + 2.8 * L, nearForeHipY - 0.5 * B, nearForeX + 2.4 * L, nearForeHipY - 1.8 * B);
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.moveTo(nearForeX - 1.9 * L, nearForeHipY + 1.1 * B);
+    ctx.quadraticCurveTo(nearForeX - 2.3 * L, nearForeHipY - 0.6 * B, nearForeX - 1.2 * L, nearForeHipY - 1.9 * B);
+    ctx.stroke();
+  }
+  ctx.globalAlpha = 1;
+
+  // Front-3/4 layering: feathered mane & noble head sit cleanly on top of unified neck/chest;
+  // Back-3/4 layering: tail drapes cleanly in front of hindquarters!
+  if (facingAway) {
+    drawTail();
+  } else {
+    drawMane();
+    drawHead();
+  }
+
+  // 4. Un-Sheared 3D Straddling Style A Rider, Sculpted Saddle, Bridle Reins & Boots!
+  if (riderOverlay) {
+    const { discipline, jerseyHex } = riderOverlay;
+    const isRacing = discipline === 'racing';
+    const isDressage = discipline === 'dressage';
+    const isJumping = discipline === 'jumping';
+
+    // Anchor saddle directly on the sloped 3D back line
+    const backT = isRacing ? 0.6 : 0.48;
+    const padX = hx + (fx - hx) * backT;
+    const padY = hy + (fy - hy) * backT - 2.4 * B;
+    const backSlope = Math.atan2(fy - hy, fx - hx) * 0.52;
+
+    // Far-side rider boot subtly peeking past the far side of the barrel (3D straddle cue)
+    if (!facingAway) {
+      ctx.strokeStyle = '#18181d';
+      ctx.lineWidth = 2.0;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(padX + 2.1, padY + 4.4);
+      ctx.lineTo(padX + 2.4, padY + 7.1);
+      ctx.stroke();
+    }
+
+    // Shaped Style A quilted saddle pad following the 3D back slope
+    ctx.save();
+    ctx.translate(padX, padY);
+    ctx.rotate(backSlope);
+    ctx.fillStyle = isRacing
+      ? jerseyHex
+      : isDressage || isJumping
+        ? '#faf9f5'
+        : '#d6c39c';
+    ctx.strokeStyle = HORSE_INK;
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    ctx.roundRect(-4.6, -0.7, 9.2, 5.8, 1.9);
+    ctx.fill();
+    ctx.stroke();
+
+    // Inner colored trim border (gold for racing silks, navy piping for show jumping/dressage!)
+    ctx.strokeStyle = isRacing ? '#f5cf47' : isJumping ? '#334a6e' : '#64748b';
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    ctx.roundRect(-3.8, -0.1, 7.6, 4.6, 1.3);
+    ctx.stroke();
+
+    // Leather girth strap wrapping cleanly underneath the barrel
+    ctx.strokeStyle = '#2d1a10';
+    ctx.lineWidth = 1.45;
+    ctx.beginPath();
+    ctx.moveTo(1.2, 4.1);
+    ctx.lineTo(1.4, 7.4);
+    ctx.stroke();
+
+    // Sculpted 3D Leather Saddle (pommel, deep seat, cantle & knee flap)
+    const saddleHex = isDressage ? '#25262b' : '#7b4322';
+    ctx.fillStyle = saddleHex;
+    ctx.strokeStyle = HORSE_INK;
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    ctx.moveTo(-4.1, -1.7);
+    ctx.quadraticCurveTo(-0.3, 0.45, 3.8, -1.4);
+    ctx.quadraticCurveTo(4.4, 1.9, 1.6, 3.1);
+    ctx.lineTo(-2.9, 2.3);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.strokeStyle = celTintHex(saddleHex, 30);
+    ctx.lineWidth = 0.78;
+    ctx.beginPath();
+    ctx.moveTo(-2.4, -0.45);
+    ctx.quadraticCurveTo(0, 0.85, 2.6, -0.35);
+    ctx.stroke();
+    ctx.restore();
+
+    // Rider seat & posture
+    const seatX = padX + (isRacing ? 0.9 : -0.2);
+    const seatY = padY - (isRacing ? 2.4 : isJumping ? 1.0 + jumpTuck * 1.5 : 0.65);
+    const torsoLean = isRacing
+      ? 0.78
+      : isJumping
+        ? 0.34 + jumpTuck * 0.26
+        : isDressage
+          ? 0.05
+          : 0.14;
+
+    const kneeRx = seatX + (isRacing ? 3.5 : 2.7);
+    const kneeRy = seatY + (isRacing ? 1.4 : 3.0);
+    const footRx = seatX + (isRacing ? 1.2 : 1.0);
+    const footRy = seatY + (isRacing ? 4.4 : 7.1);
+
+    // Sculpted white/tan riding breeches with dark ink contour
+    const breechesCol = isDressage || isJumping || isRacing ? '#f8f5ec' : '#637355';
+    ctx.strokeStyle = HORSE_INK;
+    ctx.lineWidth = 4.1;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(seatX - 0.5, seatY + 0.5);
+    ctx.lineTo(kneeRx, kneeRy);
+    ctx.stroke();
+    ctx.strokeStyle = breechesCol;
+    ctx.lineWidth = 2.7;
+    ctx.beginPath();
+    ctx.moveTo(seatX - 0.5, seatY + 0.5);
+    ctx.lineTo(kneeRx, kneeRy);
+    ctx.stroke();
+
+    // Glossy tall riding boot + heel + silver stirrup
+    const bootCol = discipline === 'trail' ? '#5c3822' : '#1b1c22';
+    ctx.strokeStyle = HORSE_INK;
+    ctx.lineWidth = 3.5;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(kneeRx, kneeRy);
+    ctx.lineTo(footRx, footRy);
+    ctx.lineTo(footRx + 1.9, footRy + 0.1);
+    ctx.stroke();
+    ctx.strokeStyle = bootCol;
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.moveTo(kneeRx, kneeRy);
+    ctx.lineTo(footRx, footRy);
+    ctx.lineTo(footRx + 1.9, footRy + 0.1);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.35)';
+    ctx.lineWidth = 0.65;
+    ctx.beginPath();
+    ctx.moveTo(kneeRx + 0.45, kneeRy + 0.5);
+    ctx.lineTo(footRx + 0.55, footRy - 0.5);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#d1d5db';
+    ctx.lineWidth = 0.78;
+    ctx.beginPath();
+    ctx.moveTo(seatX + 1.0, seatY + 1.0);
+    ctx.lineTo(footRx + 0.45, footRy);
+    ctx.stroke();
+
+    // Rider upper body & taut leather reins to bit
+    const shoulderX = seatX + Math.sin(torsoLean) * 7.6;
+    const shoulderY = seatY - Math.cos(torsoLean) * 7.6;
+    const handX = shoulderX + (isRacing ? 3.9 : 3.7);
+    const handY = shoulderY + (isRacing ? 2.4 : 3.2);
+
+    ctx.strokeStyle = '#331e12';
+    ctx.lineWidth = 0.95;
+    ctx.beginPath();
+    ctx.moveTo(bitX, bitY);
+    ctx.quadraticCurveTo((bitX + handX) * 0.5, Math.max(bitY, handY) + 0.9, handX, handY);
+    ctx.stroke();
+
+    const coatColor = isDressage ? '#21293b' : jerseyHex;
+    const coatHi = celTintHex(coatColor, 30);
+    const coatSh = celTintHex(coatColor, -32);
+
+    // Far-side sleeve behind torso
+    ctx.strokeStyle = coatSh;
+    ctx.lineWidth = 2.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(shoulderX + 1.3, shoulderY + 0.5);
+    ctx.lineTo(handX + 0.6, handY - 0.3);
+    ctx.stroke();
+
+    // Sculpted 2-tone cel-shaded jacket / racing silks torso
+    ctx.save();
+    ctx.translate(seatX, seatY);
+    ctx.rotate(torsoLean);
+    ctx.fillStyle = coatColor;
+    ctx.beginPath();
+    ctx.roundRect(-2.85, -8.5, 5.7, 9.0, 2.2);
+    ctx.fill();
+
+    ctx.save();
+    ctx.clip();
+    ctx.fillStyle = coatHi;
+    ctx.fillRect(0.35, -8.6, 2.7, 9.2);
+    ctx.fillStyle = coatSh;
+    ctx.fillRect(-3.0, -8.6, 2.2, 9.2);
+    if (isRacing) {
+      ctx.fillStyle = '#f8d24c';
+      ctx.fillRect(-2.8, -5.4, 5.6, 1.9);
+    } else if (isDressage || isJumping) {
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(0.2, -8.4);
+      ctx.lineTo(2.4, -8.4);
+      ctx.lineTo(1.4, -5.8);
+      ctx.closePath();
+      ctx.fill();
+    }
+    ctx.restore();
+
+    ctx.beginPath();
+    ctx.roundRect(-2.85, -8.5, 5.7, 9.0, 2.2);
+    ctx.strokeStyle = HORSE_INK;
+    ctx.lineWidth = 0.88;
+    ctx.stroke();
+    ctx.restore();
+
+    // Near arm & gloved hand holding reins (outlined cleanly like Style A!)
+    const elbowX = shoulderX + 1.4;
+    const elbowY = shoulderY + 3.2;
+    ctx.strokeStyle = HORSE_INK;
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(shoulderX - 0.25, shoulderY + 0.8);
+    ctx.lineTo(elbowX, elbowY);
+    ctx.lineTo(handX, handY);
+    ctx.stroke();
+    ctx.strokeStyle = coatHi;
+    ctx.lineWidth = 1.95;
+    ctx.beginPath();
+    ctx.moveTo(shoulderX - 0.25, shoulderY + 0.8);
+    ctx.lineTo(elbowX, elbowY);
+    ctx.lineTo(handX, handY);
+    ctx.stroke();
+
+    ctx.fillStyle = isRacing ? '#f6d5b8' : '#241e1b';
+    ctx.strokeStyle = HORSE_INK;
+    ctx.lineWidth = 0.55;
+    ctx.beginPath();
+    ctx.arc(handX, handY, 0.98, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Rider Head & Sleek Style A Riding Helmet / Jockey Silk Cap
+    const headX = shoulderX + Math.sin(torsoLean) * 2.55 + 0.35;
+    const headY = shoulderY - Math.cos(torsoLean) * 2.55 - 0.55;
+
+    ctx.fillStyle = '#f2caa6';
+    ctx.strokeStyle = HORSE_INK;
+    ctx.lineWidth = 0.78;
+    ctx.beginPath();
+    ctx.arc(headX + 0.35, headY + 0.55, 2.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Hair bun tucked at nape
+    ctx.fillStyle = '#5a361e';
+    ctx.strokeStyle = HORSE_INK;
+    ctx.lineWidth = 0.6;
+    ctx.beginPath();
+    ctx.arc(headX - 1.95, headY + 0.75, 1.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Sleek riding helmet dome + brim + specular sheen
+    const helmCol = isRacing ? jerseyHex : '#1f222b';
+    ctx.fillStyle = helmCol;
+    ctx.strokeStyle = HORSE_INK;
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    ctx.arc(headX, headY - 0.3, 2.85, Math.PI * 0.94, Math.PI * 2.08);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    if (isRacing) {
+      ctx.strokeStyle = '#f8d24c';
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.arc(headX, headY - 0.3, 2.15, Math.PI * 1.22, Math.PI * 1.78);
+      ctx.stroke();
+    }
+
+    ctx.strokeStyle = isRacing ? '#f8d24c' : '#181a22';
+    ctx.lineWidth = 1.3;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(headX + 1.85, headY - 0.25);
+    ctx.lineTo(headX + 4.1, headY + 0.15);
+    ctx.stroke();
+
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
+    ctx.beginPath();
+    ctx.ellipse(headX - 0.4, headY - 1.85, 1.2, 0.55, -0.35, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  ctx.restore();
+}
 
 /**
  * Project a continuous world coordinate (wx, wy) in [0..size] to isometric screen pixels,
@@ -34,8 +1820,8 @@ export function entityPosToIso(
 }
 
 /**
- * Draw a crisp procedural isometric horse with genetics (coat color, mane/tail, dapples,
- * pinto patches, facial blaze, socks) and smooth gait/grazing animations.
+ * Draw a crisp Style A (Sculpted Cozy Vector) isometric horse with Mendelian coat genetics,
+ * breed silhouette traits, 2-segment articulated legs, 4-way 3/4 poses, and smooth gait animations.
  */
 export function drawHorseSprite(
   ctx: CanvasRenderingContext2D,
@@ -47,195 +1833,61 @@ export function drawHorseSprite(
   scale = 1
 ): void {
   const { appearance, gait, animPhase } = horse;
-  // Screen-relative facing: right (+1) or left (-1)
-  const viewFacing = ((horse.facing - cameraRotation) % 4 + 4) % 4;
-  const flipX = viewFacing === 3 || viewFacing === 0 ? -1 : 1;
+  // Accurate 4-way isometric view facing:
+  // 0 = NE (up-right, away), 1 = SE (down-right, front), 2 = SW (down-left, front), 3 = NW (up-left, away)
+  const viewFacing = (((horse.facing - cameraRotation) % 4) + 4) % 4;
+  const flipX = viewFacing === 0 || viewFacing === 1 ? 1 : -1;
+  const facingAway = viewFacing === 0 || viewFacing === 3;
+  const profile = BREED_VISUAL_PROFILES[horse.breed] ?? BREED_VISUAL_PROFILES.warmblood;
+  const isFoal = horse.lifeStage === 'foal';
 
-  const stride =
-    gait === 'trot'
-      ? Math.sin(animPhase) * 4.5
-      : gait === 'walk'
-        ? Math.sin(animPhase) * 2.8
-        : 0;
-  const bounce =
-    gait === 'trot'
-      ? Math.abs(Math.sin(animPhase)) * -2.2
-      : gait === 'walk'
-        ? Math.abs(Math.sin(animPhase)) * -1.0
-        : Math.sin(animPhase) * 0.35;
-  const grazing = gait === 'graze';
+  const isPortrait = scale > 1.1;
+  const worldScale = isPortrait ? scale : scale * 1.22;
+  const effectiveScale = isFoal
+    ? worldScale * 0.74
+    : horse.lifeStage === 'yearling'
+      ? worldScale * 0.87
+      : worldScale;
 
-  const effectiveScale =
-    horse.lifeStage === 'foal'
-      ? scale * 0.72
-      : horse.lifeStage === 'yearling'
-        ? scale * 0.86
-        : scale;
+  const isoDepth = isPortrait ? 0.35 : 1.0;
+  const shadowAngle = (facingAway ? -0.38 : 0.38) * isoDepth;
 
   ctx.save();
   ctx.translate(sx, sy);
   ctx.scale(effectiveScale, effectiveScale);
+  ctx.scale(flipX, 1);
 
-  // Selection ring
+  // Directional 2:1 isometric ground shadow & selection ring
   if (isSelected) {
     ctx.strokeStyle = '#ffe552';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 1.8;
     ctx.beginPath();
-    ctx.ellipse(0, 1, 14, 7, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 0.8, 14.5, 6.4, shadowAngle, 0, Math.PI * 2);
     ctx.stroke();
   }
-
-  // Ground shadow
-  ctx.fillStyle = 'rgba(15, 25, 10, 0.28)';
+  ctx.fillStyle = 'rgba(14, 24, 10, 0.24)';
   ctx.beginPath();
-  ctx.ellipse(0, 1, 11, 5, 0, 0, Math.PI * 2);
+  ctx.ellipse(1.6, 1.2, 13.0 * profile.bodyLen, 5.0, shadowAngle, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.scale(flipX, 1);
-  ctx.translate(0, bounce);
-
-  // Legs (back pair darker, front pair bodyHex, optional white socks!)
-  const legDefs: [number, number, boolean][] = [
-    [-7, -stride, false],
-    [5, stride, false],
-    [-4, stride, true],
-    [7, -stride, true],
-  ];
-  legDefs.forEach(([lx, swing, isNear], idx) => {
-    const hasSock = idx < appearance.socks;
-    ctx.strokeStyle = isNear ? appearance.bodyHex : appearance.muzzleHex;
-    ctx.lineWidth = 2.6;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(lx, -10);
-    ctx.lineTo(lx + swing * 0.65, -1);
-    ctx.stroke();
-
-    if (hasSock) {
-      ctx.strokeStyle = '#f5f5f2';
-      ctx.lineWidth = 2.6;
-      ctx.beginPath();
-      ctx.moveTo(lx + swing * 0.4, -4.5);
-      ctx.lineTo(lx + swing * 0.65, -1);
-      ctx.stroke();
-    }
-    // Hoof
-    ctx.fillStyle = '#241e1b';
-    ctx.fillRect(lx + swing * 0.65 - 1.5, -1.5, 3, 2);
+  drawSculptedHorseAndRider(ctx, {
+    bodyHex: appearance.bodyHex,
+    maneHex: appearance.maneHex,
+    muzzleHex: appearance.muzzleHex,
+    hasBlaze: appearance.hasBlaze,
+    hasPinto: appearance.hasPinto,
+    hasDapples: appearance.hasDapples,
+    socks: appearance.socks,
+    profile,
+    isFoal,
+    gait,
+    animPhase,
+    facingAway,
+    jumpArc: 0,
+    hasHalter: Boolean(horse.leadByStaffId),
+    hasBridle: false,
+    isoDepth,
   });
-
-  // Flowing tail
-  const tailSway = Math.sin(animPhase * 0.7) * 1.6;
-  ctx.strokeStyle = appearance.maneHex;
-  ctx.lineWidth = 3;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(-10, -14);
-  ctx.quadraticCurveTo(-15, -11, -14 + tailSway, -4);
-  ctx.stroke();
-
-  // Barrel / body
-  ctx.fillStyle = appearance.bodyHex;
-  ctx.beginPath();
-  ctx.ellipse(0, -13, 10.5, 5.5, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = 'rgba(20, 14, 10, 0.45)';
-  ctx.lineWidth = 0.9;
-  ctx.stroke();
-
-  // Pinto white patches
-  if (appearance.hasPinto) {
-    ctx.fillStyle = '#f7f6f2';
-    ctx.beginPath();
-    ctx.ellipse(-2, -13, 4.5, 4.2, 0.2, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.beginPath();
-    ctx.ellipse(4.5, -11, 2.8, 2.4, -0.2, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Dapples for gray horses
-  if (appearance.hasDapples) {
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.42)';
-    ctx.beginPath();
-    ctx.arc(-4, -14, 1.8, 0, Math.PI * 2);
-    ctx.arc(0, -12, 1.5, 0, Math.PI * 2);
-    ctx.arc(-7, -12, 1.4, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Neck & Head (lowered smoothly when grazing!)
-  const neckTipX = grazing ? 15 : 11;
-  const neckTipY = grazing ? -5 : -22;
-  const headTipX = grazing ? 18 : 16.5;
-  const headTipY = grazing ? -1 : -19.5;
-
-  // Neck
-  ctx.strokeStyle = appearance.bodyHex;
-  ctx.lineWidth = 5.4;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(6.5, -14);
-  ctx.lineTo(neckTipX, neckTipY);
-  ctx.stroke();
-
-  // Mane along crest of neck
-  ctx.strokeStyle = appearance.maneHex;
-  ctx.lineWidth = 2.4;
-  ctx.beginPath();
-  ctx.moveTo(5.5, -16.5);
-  ctx.lineTo(neckTipX - 1.5, neckTipY - 1.5);
-  ctx.stroke();
-
-  // Head & muzzle
-  ctx.strokeStyle = appearance.bodyHex;
-  ctx.lineWidth = 4.2;
-  ctx.beginPath();
-  ctx.moveTo(neckTipX, neckTipY);
-  ctx.lineTo(headTipX, headTipY);
-  ctx.stroke();
-
-  // Facial blaze
-  if (appearance.hasBlaze) {
-    ctx.strokeStyle = '#ffffff';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(neckTipX + 1.2, neckTipY + 0.2);
-    ctx.lineTo(headTipX - 0.4, headTipY - 0.2);
-    ctx.stroke();
-  }
-
-  // Ears
-  ctx.fillStyle = appearance.bodyHex;
-  ctx.beginPath();
-  ctx.moveTo(neckTipX - 1.5, neckTipY - 1);
-  ctx.lineTo(neckTipX - 0.5, neckTipY - 5);
-  ctx.lineTo(neckTipX + 1.2, neckTipY - 1.5);
-  ctx.closePath();
-  ctx.fill();
-
-  // Eye dot
-  ctx.fillStyle = '#141210';
-  ctx.beginPath();
-  ctx.arc(neckTipX + 1.6, neckTipY - 0.3, 0.9, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Halter & brass snap ring when being led by a Stablehand or Trainer
-  if (horse.leadByStaffId) {
-    ctx.strokeStyle = '#9e2b2b';
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.moveTo(neckTipX + 0.5, neckTipY - 1.5);
-    ctx.lineTo(headTipX - 0.6, headTipY + 0.4);
-    ctx.moveTo(headTipX - 1.6, headTipY - 1.2);
-    ctx.lineTo(headTipX - 0.5, headTipY + 1.8);
-    ctx.stroke();
-
-    ctx.fillStyle = '#f2cc59';
-    ctx.beginPath();
-    ctx.arc(headTipX - 0.5, headTipY + 1.8, 1.2, 0, Math.PI * 2);
-    ctx.fill();
-  }
 
   ctx.restore();
 
@@ -251,7 +1903,7 @@ export function drawHorseSprite(
       ctx.save();
       ctx.font = '12px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText(alertIcon, sx, sy - 29);
+      ctx.fillText(alertIcon, sx, sy - 31);
       ctx.restore();
     }
   }
@@ -267,6 +1919,8 @@ export function drawLeadRope(
   horse: Horse,
   rot: Rotation
 ): void {
+  // Only render the lead rope once the handler is actually beside the horse
+  if (Math.hypot(staff.x - horse.x, staff.y - horse.y) > 2.6) return;
   const sPt = entityPosToIso(staff.x, staff.y, world, rot);
   const hPt = entityPosToIso(horse.x, horse.y, world, rot);
 
@@ -309,8 +1963,580 @@ export function drawLeadRope(
   ctx.restore();
 }
 
+/* ---------------- Style A: Articulated Staff & Guest Characters ---------------- */
+
+const SKIN_TONES = ['#f3caa6', '#e6b38a', '#c98e63', '#9d6642', '#f7d8bc'];
+const HAIR_TONES = ['#3b2416', '#6b4226', '#c28b42', '#1f1c1c', '#8f4726'];
+
+function hashStringId(id: string): number {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) {
+    h = (h * 31 + id.charCodeAt(i)) | 0;
+  }
+  return Math.abs(h);
+}
+
+function getScreenWalkDir(
+  curX: number,
+  curY: number,
+  path: { x: number; y: number }[],
+  rot: Rotation
+): { flipX: number; facingAway: boolean } {
+  if (!path || path.length === 0) return { flipX: 1, facingAway: false };
+  const wp = path[0];
+  const dx = wp.x + 0.5 - curX;
+  const dy = wp.y + 0.5 - curY;
+  let facing: Rotation = 1;
+  if (Math.abs(dx) >= Math.abs(dy)) {
+    facing = dx >= 0 ? 1 : 3;
+  } else {
+    facing = dy >= 0 ? 2 : 0;
+  }
+  const viewFacing = (((facing - rot) % 4) + 4) % 4;
+  return {
+    flipX: viewFacing === 0 || viewFacing === 1 ? 1 : -1,
+    facingAway: viewFacing === 0 || viewFacing === 3,
+  };
+}
+
+interface StyleAPersonOptions {
+  id: string;
+  shirtHex: string;
+  pantsHex: string;
+  bootHex: string;
+  walking: boolean;
+  animPhase: number;
+  flipX: number;
+  facingAway: boolean;
+  headwear: 'cap' | 'helmet' | 'trail_hat' | 'none';
+  hatHex: string;
+  accent?: 'vet_cross' | 'farrier_apron' | 'trainer_collar' | 'vest' | 'none';
+  seated?: boolean;
+}
+
+function drawStyleAPerson(ctx: CanvasRenderingContext2D, opts: StyleAPersonOptions): void {
+  const {
+    id,
+    shirtHex,
+    pantsHex,
+    bootHex,
+    walking,
+    animPhase,
+    flipX,
+    facingAway,
+    headwear,
+    hatHex,
+    accent = 'none',
+    seated = false,
+  } = opts;
+
+  const h = hashStringId(id);
+  const skinHex = SKIN_TONES[h % SKIN_TONES.length];
+  const hairHex = HAIR_TONES[(h >> 3) % HAIR_TONES.length];
+
+  const stride = walking && !seated ? Math.sin(animPhase) * 2.9 : 0;
+  const armSwing = walking && !seated ? Math.sin(animPhase) * 2.4 : 0;
+  const bob = walking && !seated ? Math.abs(Math.sin(animPhase)) * -0.9 : 0;
+
+  ctx.save();
+  ctx.scale(flipX, 1);
+  ctx.translate(0, bob);
+
+  // 1. Far arm (behind torso, shaded darker)
+  ctx.strokeStyle = shadeHex(shirtHex, -26);
+  ctx.lineWidth = 2.0;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(1.8, -14.2);
+  ctx.lineTo(2.4 + (seated ? 2.4 : -armSwing), seated ? -11.5 : -9.4);
+  ctx.stroke();
+  ctx.fillStyle = shadeHex(skinHex, -16);
+  ctx.beginPath();
+  ctx.arc(2.4 + (seated ? 2.4 : -armSwing), seated ? -11.5 : -9.4, 0.95, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 2. Articulated legs + boots (2-tone near/far depth!)
+  if (!seated) {
+    const drawLeg = (hipX: number, swing: number, isNear: boolean) => {
+      const footX = hipX + swing;
+      const footY = isNear ? -0.6 : -1.4;
+      const kneeX = hipX + swing * 0.55 + (swing > 0 ? 0.6 : 0.1);
+      const kneeY = -4.2;
+
+      // Trousers (upper leg)
+      ctx.strokeStyle = isNear ? pantsHex : shadeHex(pantsHex, -22);
+      ctx.lineWidth = 2.5;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(hipX, -7.8);
+      ctx.lineTo(kneeX, kneeY);
+      ctx.lineTo(footX, footY - 1.8);
+      ctx.stroke();
+
+      // Riding / work boot
+      ctx.strokeStyle = isNear ? bootHex : shadeHex(bootHex, -18);
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(kneeX * 0.35 + footX * 0.65, kneeY * 0.35 + (footY - 1.8) * 0.65);
+      ctx.lineTo(footX, footY);
+      ctx.lineTo(footX + 1.4, footY);
+      ctx.stroke();
+    };
+    drawLeg(1.2, -stride, false);
+    drawLeg(-1.1, stride, true);
+  } else {
+    // Seated trouser knee (when driving utility tractor)
+    ctx.strokeStyle = pantsHex;
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-0.5, -7.8);
+    ctx.lineTo(3.4, -7.0);
+    ctx.lineTo(3.6, -4.0);
+    ctx.stroke();
+  }
+
+  // 3. Volumetric shaded torso / jacket
+  const torsoGrad = ctx.createLinearGradient(-4.5, -16.5, 4.5, -7.5);
+  torsoGrad.addColorStop(0, shadeHex(shirtHex, 22));
+  torsoGrad.addColorStop(0.55, shirtHex);
+  torsoGrad.addColorStop(1, shadeHex(shirtHex, -26));
+
+  ctx.fillStyle = torsoGrad;
+  ctx.strokeStyle = OUTLINE_HEX;
+  ctx.lineWidth = 0.65;
+  ctx.beginPath();
+  ctx.roundRect(-4.1, -16.2, 8.2, 9.2, 2.5);
+  ctx.fill();
+  ctx.stroke();
+
+  // Dark belt line at waist
+  ctx.fillStyle = '#2c2119';
+  ctx.fillRect(-3.8, -8.5, 7.6, 1.2);
+
+  // Role / archetype accents
+  if (accent === 'vet_cross') {
+    ctx.fillStyle = '#d93838';
+    ctx.fillRect(-0.8, -14.2, 1.8, 4.4);
+    ctx.fillRect(-2.1, -12.9, 4.4, 1.8);
+    // Stethoscope loop around collar
+    ctx.strokeStyle = '#334155';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.arc(0.3, -15.4, 2.2, 0.2, Math.PI - 0.2);
+    ctx.stroke();
+  } else if (accent === 'farrier_apron') {
+    ctx.fillStyle = '#8c5a32';
+    ctx.strokeStyle = OUTLINE_HEX;
+    ctx.lineWidth = 0.65;
+    ctx.beginPath();
+    ctx.roundRect(-3.2, -12.6, 6.4, 6.2, 1.2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#e5be54';
+    ctx.fillRect(-0.8, -8.8, 1.6, 1.2);
+  } else if (accent === 'trainer_collar') {
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(-0.5, -16.0);
+    ctx.lineTo(1.8, -16.0);
+    ctx.lineTo(0.8, -13.4);
+    ctx.closePath();
+    ctx.fill();
+  } else if (accent === 'vest') {
+    ctx.fillStyle = shadeHex(shirtHex, -28);
+    ctx.fillRect(-3.6, -15.4, 2.1, 7.0);
+    ctx.fillRect(1.5, -15.4, 2.1, 7.0);
+  }
+
+  // 4. Near swinging arm + hand
+  const handX = -1.6 + (seated ? 4.4 : armSwing);
+  const handY = seated ? -11.4 : -9.2;
+  ctx.strokeStyle = shadeHex(shirtHex, 14);
+  ctx.lineWidth = 2.1;
+  ctx.lineCap = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-2.4, -14.4);
+  ctx.lineTo(-2.2 + (seated ? 1.8 : armSwing * 0.5), -11.6);
+  ctx.lineTo(handX, handY);
+  ctx.stroke();
+  ctx.fillStyle = skinHex;
+  ctx.strokeStyle = OUTLINE_HEX;
+  ctx.lineWidth = 0.5;
+  ctx.beginPath();
+  ctx.arc(handX, handY, 1.05, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // 5. Head, Hair & Headwear
+  const headY = -19.5;
+  // Hair back volume
+  ctx.fillStyle = hairHex;
+  ctx.beginPath();
+  ctx.arc(-0.9, headY + 0.1, 3.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Warm shaded face
+  const faceGrad = ctx.createRadialGradient(0.8, headY - 0.8, 0.5, 0.2, headY, 3.6);
+  faceGrad.addColorStop(0, shadeHex(skinHex, 14));
+  faceGrad.addColorStop(1, shadeHex(skinHex, -12));
+  ctx.fillStyle = faceGrad;
+  ctx.strokeStyle = OUTLINE_HEX;
+  ctx.lineWidth = 0.75;
+  ctx.beginPath();
+  ctx.arc(0.2, headY, 3.3, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  if (facingAway) {
+    // Full hair covering back of head when walking away
+    ctx.fillStyle = hairHex;
+    ctx.beginPath();
+    ctx.arc(0, headY, 3.25, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // Subtle eyes when facing forward
+    ctx.fillStyle = '#1f1712';
+    ctx.beginPath();
+    ctx.arc(1.7, headY - 0.2, 0.5, 0, Math.PI * 2);
+    ctx.arc(0.3, headY - 0.1, 0.45, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Headwear
+  if (headwear === 'helmet') {
+    ctx.fillStyle = hatHex;
+    ctx.strokeStyle = OUTLINE_HEX;
+    ctx.lineWidth = 0.75;
+    ctx.beginPath();
+    ctx.arc(0.1, headY - 0.6, 3.55, Math.PI * 0.94, Math.PI * 2.08);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Visor brim
+    ctx.strokeStyle = hatHex;
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(2.4, headY - 0.5);
+    ctx.lineTo(4.7, headY - 0.1);
+    ctx.stroke();
+    // Helmet sheen
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
+    ctx.beginPath();
+    ctx.ellipse(-0.6, headY - 2.3, 1.3, 0.6, -0.3, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (headwear === 'cap') {
+    ctx.fillStyle = hatHex;
+    ctx.strokeStyle = OUTLINE_HEX;
+    ctx.lineWidth = 0.75;
+    ctx.beginPath();
+    ctx.arc(0, headY - 0.7, 3.5, Math.PI * 0.96, Math.PI * 2.05);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Baseball / work cap peak
+    ctx.fillStyle = shadeHex(hatHex, -18);
+    ctx.beginPath();
+    ctx.ellipse(2.6, headY - 0.6, 2.4, 0.95, 0.08, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  } else if (headwear === 'trail_hat') {
+    // Wide-brimmed western / trail sun hat
+    ctx.fillStyle = hatHex;
+    ctx.strokeStyle = OUTLINE_HEX;
+    ctx.lineWidth = 0.75;
+    ctx.beginPath();
+    ctx.ellipse(0.1, headY - 1.2, 5.5, 1.7, -0.05, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.roundRect(-2.6, headY - 4.4, 5.2, 3.4, 1.4);
+    ctx.fill();
+    ctx.stroke();
+    // Dark leather hatband
+    ctx.fillStyle = '#4a2e1a';
+    ctx.fillRect(-2.5, headY - 1.9, 5.0, 0.9);
+  } else {
+    // Natural styled hair crown
+    ctx.fillStyle = hairHex;
+    ctx.strokeStyle = OUTLINE_HEX;
+    ctx.lineWidth = 0.65;
+    ctx.beginPath();
+    ctx.arc(-0.1, headY - 0.8, 3.35, Math.PI * 0.9, Math.PI * 2.1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
 /**
- * Draw an isometric staff worker with role uniform and live task progress bar.
+ * Draw a true 3D isometric utility tractor / ride-on mower (with sunlit top hood,
+ * yellow side stripe, front radiator grille & headlights, underslung mower deck,
+ * 3D extruded rubber tires with yellow rims, steering wheel, and molded seat)
+ * properly layered around the seated Groundskeeper on all 4 isometric headings!
+ */
+function drawIsometricUtilityTractor(
+  ctx: CanvasRenderingContext2D,
+  dir: { flipX: number; facingAway: boolean },
+  drawDriver: (seatSx: number, seatSy: number) => void
+): void {
+  const { flipX, facingAway } = dir;
+  // Exact 2:1 isometric axes in local space (after flipX):
+  // +u = forward (nose), +v = near side (toward camera), +z = straight up
+  const ux = 0.894;
+  const uy = facingAway ? -0.447 : 0.447;
+  const vx = facingAway ? 0.894 : -0.894;
+  const vy = 0.447;
+
+  const pt = (u: number, v: number, z: number): [number, number] => [
+    (u * ux + v * vx) * flipX,
+    u * uy + v * vy - z,
+  ];
+
+  const drawQuad = (
+    p0: [number, number],
+    p1: [number, number],
+    p2: [number, number],
+    p3: [number, number],
+    fill: string,
+    stroke: string | null = OUTLINE_HEX,
+    lw = 0.65
+  ) => {
+    ctx.fillStyle = fill;
+    ctx.beginPath();
+    ctx.moveTo(p0[0], p0[1]);
+    ctx.lineTo(p1[0], p1[1]);
+    ctx.lineTo(p2[0], p2[1]);
+    ctx.lineTo(p3[0], p3[1]);
+    ctx.closePath();
+    ctx.fill();
+    if (stroke) {
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = lw;
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+    }
+  };
+
+  const drawIsoBox = (
+    u0: number,
+    u1: number,
+    v0: number,
+    v1: number,
+    z0: number,
+    z1: number,
+    topCol: string,
+    sideCol: string,
+    endCol: string
+  ) => {
+    // End face (front u1 when facing camera, rear u0 when facing away)
+    if (!facingAway) {
+      drawQuad(pt(u1, v0, z0), pt(u1, v1, z0), pt(u1, v1, z1), pt(u1, v0, z1), endCol);
+    } else {
+      drawQuad(pt(u0, v0, z0), pt(u0, v1, z0), pt(u0, v1, z1), pt(u0, v0, z1), endCol);
+    }
+    // Near side face (v = v1)
+    drawQuad(pt(u0, v1, z0), pt(u1, v1, z0), pt(u1, v1, z1), pt(u0, v1, z1), sideCol);
+    // Sunlit top face (z = z1)
+    drawQuad(pt(u0, v0, z1), pt(u1, v0, z1), pt(u1, v1, z1), pt(u0, v1, z1), topCol);
+  };
+
+  // True 3D extruded isometric tire (rubber tread thickness + sidewall + yellow hubcap!)
+  const drawIsoWheel = (uCenter: number, vInner: number, vOuter: number, r: number) => {
+    const zCenter = r;
+    const segs = 12;
+    const innerPts: [number, number][] = [];
+    const outerPts: [number, number][] = [];
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      const du = Math.cos(a) * r;
+      const dz = Math.sin(a) * r;
+      innerPts.push(pt(uCenter + du, vInner, zCenter + dz));
+      outerPts.push(pt(uCenter + du, vOuter, zCenter + dz));
+    }
+
+    // Back/tread cylinder shell
+    ctx.fillStyle = '#1d2024';
+    ctx.strokeStyle = OUTLINE_HEX;
+    ctx.lineWidth = 0.6;
+    for (let i = 0; i < segs; i++) {
+      const j = (i + 1) % segs;
+      ctx.beginPath();
+      ctx.moveTo(innerPts[i][0], innerPts[i][1]);
+      ctx.lineTo(innerPts[j][0], innerPts[j][1]);
+      ctx.lineTo(outerPts[j][0], outerPts[j][1]);
+      ctx.lineTo(outerPts[i][0], outerPts[i][1]);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // Outer tire rubber face
+    ctx.fillStyle = '#292d33';
+    ctx.beginPath();
+    outerPts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
+    ctx.closePath();
+    ctx.fill();
+    ctx.strokeStyle = OUTLINE_HEX;
+    ctx.lineWidth = 0.7;
+    ctx.stroke();
+
+    // Bright yellow 3D wheel rim
+    ctx.fillStyle = '#f2c938';
+    ctx.strokeStyle = '#8c6b12';
+    ctx.lineWidth = 0.55;
+    ctx.beginPath();
+    for (let i = 0; i < segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      const [x, y] = pt(uCenter + Math.cos(a) * r * 0.54, vOuter + 0.05, zCenter + Math.sin(a) * r * 0.54);
+      if (i === 0) ctx.moveTo(x, y);
+      else ctx.lineTo(x, y);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Dark center lug hub
+    const [hx, hy] = pt(uCenter, vOuter + 0.1, zCenter);
+    ctx.fillStyle = '#383d45';
+    ctx.beginPath();
+    ctx.arc(hx, hy, Math.max(0.9, r * 0.2), 0, Math.PI * 2);
+    ctx.fill();
+  };
+
+  const drawEngineHoodAndSteering = () => {
+    // Steering column & angled isometric steering wheel
+    const [stBotX, stBotY] = pt(1.5, 0, 7.6);
+    const [stTopX, stTopY] = pt(-0.6, 0, 12.6);
+    ctx.strokeStyle = '#22262b';
+    ctx.lineWidth = 1.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(stBotX, stBotY);
+    ctx.lineTo(stTopX, stTopY);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#1b1f24';
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.ellipse(stTopX, stTopY, 2.7, 1.35, (facingAway ? 0.2 : -0.2) * flipX, 0, Math.PI * 2);
+    ctx.stroke();
+
+    // Raised 3D Green Engine Hood
+    drawIsoBox(1.4, 10.6, -3.5, 3.5, 5.2, 10.4, '#4ab854', '#2e8a38', '#22692a');
+
+    // Iconic bright yellow stripe along near side of hood
+    drawQuad(
+      pt(2.0, 3.55, 6.9),
+      pt(10.0, 3.55, 6.9),
+      pt(10.0, 3.55, 8.2),
+      pt(2.0, 3.55, 8.2),
+      '#f5ce3e',
+      null
+    );
+
+    // Front dark slatted radiator grille & twin glowing warm headlights (visible when facing camera!)
+    if (!facingAway) {
+      drawQuad(
+        pt(10.66, -2.6, 5.8),
+        pt(10.66, 2.6, 5.8),
+        pt(10.66, 2.6, 9.7),
+        pt(10.66, -2.6, 9.7),
+        '#20252b',
+        '#14171a',
+        0.5
+      );
+      // Metallic grille bars
+      ctx.strokeStyle = '#525d69';
+      ctx.lineWidth = 0.6;
+      ctx.beginPath();
+      for (const gz of [6.8, 7.8, 8.8]) {
+        const [a, b] = pt(10.7, -2.2, gz);
+        const [c, d] = pt(10.7, 2.2, gz);
+        ctx.moveTo(a, b);
+        ctx.lineTo(c, d);
+      }
+      ctx.stroke();
+      // Warm yellow headlights
+      for (const hv of [-2.4, 2.4]) {
+        const [lx, ly] = pt(10.72, hv, 9.3);
+        ctx.fillStyle = '#fff0a6';
+        ctx.strokeStyle = '#5c4b18';
+        ctx.lineWidth = 0.5;
+        ctx.beginPath();
+        ctx.arc(lx, ly, 1.05, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+
+    // Small vertical dark exhaust stack beside hood
+    const [exBotX, exBotY] = pt(6.5, -3.5, 9.8);
+    const [exTopX, exTopY] = pt(6.5, -3.5, 13.4);
+    ctx.strokeStyle = '#2e3338';
+    ctx.lineWidth = 1.3;
+    ctx.beginPath();
+    ctx.moveTo(exBotX, exBotY);
+    ctx.lineTo(exTopX, exTopY);
+    ctx.stroke();
+  };
+
+  // 1. True 3D Isometric Ground Shadow directly under tractor & mower deck
+  drawQuad(
+    pt(-10.8, -6.4, 0),
+    pt(11.6, -6.4, 0),
+    pt(11.6, 6.4, 0),
+    pt(-10.8, 6.4, 0),
+    'rgba(14, 26, 10, 0.28)',
+    null
+  );
+
+  // 2. Far-side 3D Wheels (behind chassis)
+  drawIsoWheel(-6.2, -3.8, -6.0, 4.1);
+  drawIsoWheel(7.4, -3.6, -5.4, 2.8);
+
+  // 3. Underslung 3D Yellow Mower Deck (wider than chassis so blades peek cleanly on both sides!)
+  drawIsoBox(-2.8, 4.2, -5.8, 5.8, 1.2, 3.6, '#f2cc3d', '#d4a61e', '#b08612');
+
+  // 4. If facing AWAY (NE/NW), engine hood & steering wheel are farther back -> draw BEFORE driver!
+  if (facingAway) {
+    drawEngineHoodAndSteering();
+  }
+
+  // 5. Lower 3D Green Chassis Floorboard + Rear Fenders + Molded Black Seat
+  drawIsoBox(-9.2, 9.8, -4.1, 4.1, 3.2, 5.6, '#399944', '#26732f', '#1e5c26');
+  // Rear wheel fenders
+  drawIsoBox(-9.4, -3.0, -4.4, -2.4, 5.6, 7.6, '#4ab854', '#2e8a38', '#22692a');
+  drawIsoBox(-9.4, -3.0, 2.4, 4.4, 5.6, 7.6, '#4ab854', '#2e8a38', '#22692a');
+  // Molded black tractor bucket seat
+  drawIsoBox(-7.4, -2.8, -2.5, 2.5, 5.6, 7.4, '#363b42', '#23272c', '#1a1d21');
+  if (!facingAway) {
+    // Seat backrest behind driver when facing camera
+    drawIsoBox(-7.6, -6.2, -2.4, 2.4, 7.4, 10.6, '#3e444d', '#23272c', '#1a1d21');
+  }
+
+  // 6. Seated Groundskeeper placed squarely INSIDE the tractor seat!
+  const [seatSx, seatSy] = pt(-4.5, 0, 6.2);
+  drawDriver(seatSx, seatSy + 7.4);
+
+  if (facingAway) {
+    // Seat backrest overlaps cleanly behind driver's lower back when facing away
+    drawIsoBox(-7.6, -6.2, -2.4, 2.4, 7.4, 10.2, '#3e444d', '#23272c', '#1a1d21');
+  }
+
+  // 7. If facing CAMERA (SE/SW), engine hood & steering wheel sit cleanly IN FRONT of driver's knees!
+  if (!facingAway) {
+    drawEngineHoodAndSteering();
+  }
+
+  // 8. Near-side 3D Chunky Rear & Front Tires (with thick rubber tread & yellow rims!)
+  drawIsoWheel(-6.2, 3.8, 6.0, 4.1);
+  drawIsoWheel(7.4, 3.6, 5.4, 2.8);
+}
+
+/**
+ * Draw an isometric Style A staff worker with role uniform, true 3D isometric tractor (when mowing), and live task bar.
  */
 export function drawStaffSprite(
   ctx: CanvasRenderingContext2D,
@@ -318,11 +2544,12 @@ export function drawStaffSprite(
   sy: number,
   member: StaffMember,
   isSelected: boolean,
-  hasTractor = false
+  hasTractor = false,
+  rot: Rotation = 0
 ): void {
   const def = STAFF_ROLE_DEFS[member.role];
   const walking = member.path.length > 0;
-  const stride = walking ? Math.sin(member.animPhase) * 2.6 : 0;
+  const dir = getScreenWalkDir(member.x, member.y, member.path, rot);
   const ridingMower =
     hasTractor &&
     member.role === 'groundskeeper' &&
@@ -338,86 +2565,70 @@ export function drawStaffSprite(
     ctx.strokeStyle = member.zoneColor;
     ctx.lineWidth = 2.2;
     ctx.beginPath();
-    ctx.ellipse(0, 1, 10, 5, 0, 0, Math.PI * 2);
+    ctx.ellipse(0, 1, ridingMower ? 15 : 10, ridingMower ? 7.5 : 4.8, 0, 0, Math.PI * 2);
     ctx.stroke();
   }
 
-  // Ground shadow
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
-  ctx.beginPath();
-  ctx.ellipse(0, 1, ridingMower ? 11 : 7, ridingMower ? 5 : 3.5, 0, 0, Math.PI * 2);
-  ctx.fill();
+  const pantsHex =
+    member.role === 'trainer'
+      ? '#f4f1e6'
+      : member.role === 'vet'
+        ? '#394b59'
+        : '#3d4c5c';
+  const bootHex =
+    member.role === 'trainer'
+      ? '#1b1b1f'
+      : '#573620';
+  const headwear: StyleAPersonOptions['headwear'] =
+    member.role === 'trainer' ? 'helmet' : 'cap';
+  const accent: StyleAPersonOptions['accent'] =
+    member.role === 'vet'
+      ? 'vet_cross'
+      : member.role === 'farrier'
+        ? 'farrier_apron'
+        : member.role === 'trainer'
+          ? 'trainer_collar'
+          : member.role === 'groundskeeper'
+            ? 'vest'
+            : 'none';
+
+  const personOpts: StyleAPersonOptions = {
+    id: member.id,
+    shirtHex: def.shirtHex,
+    pantsHex,
+    bootHex,
+    walking,
+    animPhase: member.animPhase,
+    flipX: dir.flipX,
+    facingAway: dir.facingAway,
+    headwear,
+    hatHex: member.role === 'trainer' ? '#1e2028' : def.hatHex,
+    accent,
+    seated: Boolean(ridingMower),
+  };
 
   if (ridingMower) {
-    // Mini green utility tractor / mower chassis underneath groundskeeper!
-    ctx.fillStyle = '#2f8a39';
-    ctx.strokeStyle = '#19451e';
-    ctx.lineWidth = 1;
+    drawIsometricUtilityTractor(ctx, dir, (seatSx, seatSy) => {
+      ctx.save();
+      ctx.translate(seatSx, seatSy);
+      drawStyleAPerson(ctx, personOpts);
+      ctx.restore();
+    });
+  } else {
+    // Soft isometric ground shadow for standing/walking staff
+    ctx.fillStyle = 'rgba(15, 25, 10, 0.28)';
     ctx.beginPath();
-    ctx.roundRect(-9, -9, 18, 8, 2);
+    ctx.ellipse(0, 1, 7.2, 3.4, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#f2c938';
-    ctx.beginPath();
-    ctx.arc(-6, -1, 3, 0, Math.PI * 2);
-    ctx.arc(6, -1, 2.5, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.translate(0, -5);
+
+    drawStyleAPerson(ctx, personOpts);
   }
-
-  // Legs
-  ctx.strokeStyle = '#333b45';
-  ctx.lineWidth = 2.4;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(-2, -7);
-  ctx.lineTo(-2 - stride, -1);
-  ctx.moveTo(2, -7);
-  ctx.lineTo(2 + stride, -1);
-  ctx.stroke();
-
-  // Torso / role uniform
-  ctx.fillStyle = def.shirtHex;
-  ctx.strokeStyle = '#1f1f1f';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.roundRect(-4.5, -16, 9, 9.5, 2);
-  ctx.fill();
-  ctx.stroke();
-
-  // Role emblem accent (vet cross / farrier apron)
-  if (member.role === 'vet') {
-    ctx.fillStyle = '#d93838';
-    ctx.fillRect(-1, -14, 2, 5);
-    ctx.fillRect(-2.5, -12.5, 5, 2);
-  } else if (member.role === 'farrier') {
-    ctx.fillStyle = '#8c5a32';
-    ctx.fillRect(-3.5, -11, 7, 5);
-  }
-
-  // Head
-  ctx.fillStyle = '#f2caa7';
-  ctx.beginPath();
-  ctx.arc(0, -19.5, 3.6, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = '#3d2a1c';
-  ctx.lineWidth = 0.7;
-  ctx.stroke();
-
-  // Cap / Hat
-  ctx.fillStyle = def.hatHex;
-  ctx.beginPath();
-  ctx.ellipse(0, -22, 4.8, 1.8, 0, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.beginPath();
-  ctx.arc(0, -22, 3.3, Math.PI, 0);
-  ctx.fill();
 
   // Resting / injury recovery icon above staffer recovering from a riding tumble
   if ((member.restDaysRemaining ?? 0) > 0) {
     ctx.font = '11px sans-serif';
     ctx.textAlign = 'center';
-    ctx.fillText('🩹', 0, -28);
+    ctx.fillText('🩹', 0, -29);
   } else if (
     member.currentTask &&
     member.currentTask.kind !== 'patrol' &&
@@ -426,10 +2637,11 @@ export function drawStaffSprite(
   ) {
     const pct =
       1 - Math.max(0, member.currentTask.workRemaining / member.currentTask.workTotal);
-    ctx.fillStyle = 'rgba(20, 20, 20, 0.75)';
-    ctx.fillRect(-10, -30, 20, 4);
+    const barY = ridingMower ? -34 : -31;
+    ctx.fillStyle = 'rgba(20, 20, 20, 0.78)';
+    ctx.fillRect(-10, barY, 20, 4);
     ctx.fillStyle = '#68e882';
-    ctx.fillRect(-9, -29, Math.round(18 * pct), 2);
+    ctx.fillRect(-9, barY + 1, Math.round(18 * pct), 2);
   }
 
   ctx.restore();
@@ -440,10 +2652,11 @@ export function drawGuestSprite(
   sx: number,
   sy: number,
   guest: Guest,
-  isSelected: boolean
+  isSelected: boolean,
+  rot: Rotation = 0
 ): void {
   const walking = guest.path.length > 0;
-  const stride = walking ? Math.sin(guest.animPhase) * 2.4 : 0;
+  const dir = getScreenWalkDir(guest.x, guest.y, guest.path, rot);
 
   ctx.save();
   ctx.translate(sx, sy);
@@ -457,49 +2670,32 @@ export function drawGuestSprite(
   }
 
   // Ground shadow
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
+  ctx.fillStyle = 'rgba(15, 25, 10, 0.25)';
   ctx.beginPath();
-  ctx.ellipse(0, 1, 6, 3, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 1, 6.4, 3.1, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  // Legs
-  ctx.strokeStyle = '#384452';
-  ctx.lineWidth = 2.2;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(-1.8, -7);
-  ctx.lineTo(-1.8 - stride, -1);
-  ctx.moveTo(1.8, -7);
-  ctx.lineTo(1.8 + stride, -1);
-  ctx.stroke();
+  const isEquestrianGuest =
+    guest.archetype === 'lesson_student' || guest.archetype === 'boarder_visitor';
+  const headwear: StyleAPersonOptions['headwear'] = isEquestrianGuest
+    ? 'helmet'
+    : guest.archetype === 'trail_rider'
+      ? 'trail_hat'
+      : 'none';
 
-  // Jacket / Shirt
-  ctx.fillStyle = guest.shirtHex;
-  ctx.strokeStyle = '#1f1f1f';
-  ctx.lineWidth = 0.9;
-  ctx.beginPath();
-  ctx.roundRect(-4, -15.5, 8, 9, 2);
-  ctx.fill();
-  ctx.stroke();
-
-  // Head
-  ctx.fillStyle = '#f2caa7';
-  ctx.beginPath();
-  ctx.arc(0, -18.5, 3.2, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Archetype headwear (helmet for students/boarders, sun hat for trail riders)
-  if (guest.archetype === 'lesson_student' || guest.archetype === 'boarder_visitor') {
-    ctx.fillStyle = '#1d1f24';
-    ctx.beginPath();
-    ctx.arc(0, -19.5, 3.3, Math.PI, 0);
-    ctx.fill();
-  } else if (guest.archetype === 'trail_rider') {
-    ctx.fillStyle = '#a87d48';
-    ctx.beginPath();
-    ctx.ellipse(0, -20.5, 5, 1.5, 0, 0, Math.PI * 2);
-    ctx.fill();
-  }
+  drawStyleAPerson(ctx, {
+    id: guest.id,
+    shirtHex: guest.shirtHex,
+    pantsHex: isEquestrianGuest ? '#ece7d8' : guest.archetype === 'trail_rider' ? '#435b7a' : '#3a4654',
+    bootHex: isEquestrianGuest ? '#1d1e22' : '#5c3b24',
+    walking,
+    animPhase: guest.animPhase,
+    flipX: dir.flipX,
+    facingAway: dir.facingAway,
+    headwear,
+    hatHex: isEquestrianGuest ? '#1d1f26' : '#b58852',
+    accent: guest.archetype === 'boarder_visitor' ? 'vest' : isEquestrianGuest ? 'trainer_collar' : 'none',
+  });
 
   ctx.restore();
 }
@@ -553,7 +2749,8 @@ export function pickEntityAtIso(
 }
 
 /**
- * Draw an animated mounted equestrian / jockey riding an arena, trail, XC course, or race track!
+ * Draw an animated Style A (Sculpted Cozy Vector) mounted equestrian / jockey
+ * with discipline-specific saddle, bridle/reins, posture, and dynamic jump pitch!
  */
 export function drawTestRiderSprite(
   ctx: CanvasRenderingContext2D,
@@ -563,83 +2760,70 @@ export function drawTestRiderSprite(
   cameraRotation: Rotation
 ): void {
   const viewFacing = (((rider.facing - cameraRotation) % 4) + 4) % 4;
-  const flipX = viewFacing === 3 || viewFacing === 0 ? -1 : 1;
-  const stride = Math.sin(rider.animPhase) * 5;
-  const leapY = rider.jumpArc > 0 ? Math.sin(rider.jumpArc * Math.PI) * -14 : 0;
-  const bounce = Math.abs(Math.sin(rider.animPhase)) * -2.2 + leapY;
+  const flipX = viewFacing === 0 || viewFacing === 1 ? 1 : -1;
+  const facingAway = viewFacing === 0 || viewFacing === 3;
+
+  const discipline: 'dressage' | 'jumping' | 'racing' | 'trail' =
+    rider.courseKind === 'track'
+      ? 'racing'
+      : rider.courseKind === 'xc' ||
+          (rider.courseKind === 'arena' && rider.waypoints.some((w) => w.isJump))
+        ? 'jumping'
+        : rider.courseKind === 'arena'
+          ? 'dressage'
+          : 'trail';
+
+  const profile =
+    discipline === 'racing'
+      ? BREED_VISUAL_PROFILES.thoroughbred
+      : discipline === 'trail'
+        ? BREED_VISUAL_PROFILES.quarter_horse
+        : BREED_VISUAL_PROFILES.warmblood;
+
+  const isGrayCoat = rider.coatHex.toLowerCase() === '#c5c9cc';
+  const gait =
+    discipline === 'racing' || discipline === 'jumping'
+      ? 'gallop'
+      : discipline === 'dressage'
+        ? 'trot'
+        : 'walk';
+
+  const shadowAngle = facingAway ? -0.38 : 0.38;
 
   ctx.save();
   ctx.translate(sx, sy);
-
-  // Ground shadow (stays grounded while horse leaps over jumps!)
-  ctx.fillStyle = 'rgba(15, 25, 10, 0.28)';
-  ctx.beginPath();
-  ctx.ellipse(0, 1, 12, 5, 0, 0, Math.PI * 2);
-  ctx.fill();
-
+  ctx.scale(1.22, 1.22);
   ctx.scale(flipX, 1);
-  ctx.translate(0, bounce);
 
-  // Galloping legs
-  ctx.strokeStyle = rider.coatHex;
-  ctx.lineWidth = 2.6;
-  ctx.lineCap = 'round';
-  for (const [lx, sw] of [
-    [-7, -stride],
-    [6, stride],
-    [-4, stride],
-    [8, -stride],
-  ] as [number, number][]) {
-    ctx.beginPath();
-    ctx.moveTo(lx, -10);
-    ctx.lineTo(lx + sw * 0.7, -1);
-    ctx.stroke();
-  }
-
-  // Tail
-  ctx.strokeStyle = rider.maneHex;
-  ctx.lineWidth = 3;
+  // Directional 2:1 ground shadow (stays grounded & subtly shrinks while horse leaps over jumps!)
+  const shadowScale = rider.jumpArc > 0 ? 1 - Math.sin(rider.jumpArc * Math.PI) * 0.22 : 1;
+  ctx.fillStyle = 'rgba(14, 24, 10, 0.25)';
   ctx.beginPath();
-  ctx.moveTo(-10, -14);
-  ctx.quadraticCurveTo(-16, -13, -16, -6);
-  ctx.stroke();
-
-  // Body
-  ctx.fillStyle = rider.coatHex;
-  ctx.beginPath();
-  ctx.ellipse(0, -13, 11, 5.5, 0, 0, Math.PI * 2);
+  ctx.ellipse(1.6, 1.2, 13.4 * shadowScale, 5.0 * shadowScale, shadowAngle, 0, Math.PI * 2);
   ctx.fill();
 
-  // Neck & Head
-  ctx.strokeStyle = rider.coatHex;
-  ctx.lineWidth = 5;
-  ctx.beginPath();
-  ctx.moveTo(7, -14);
-  ctx.lineTo(13, -21);
-  ctx.lineTo(18, -19);
-  ctx.stroke();
-  ctx.strokeStyle = rider.maneHex;
-  ctx.lineWidth = 2.2;
-  ctx.beginPath();
-  ctx.moveTo(6, -16.5);
-  ctx.lineTo(12, -22.5);
-  ctx.stroke();
-
-  // Saddle pad & Mounted Rider (colored silks + riding helmet!)
-  ctx.fillStyle = '#ffffff';
-  ctx.fillRect(-4, -18, 8, 4);
-  ctx.fillStyle = rider.jerseyHex;
-  ctx.beginPath();
-  ctx.roundRect(-3.5, -26, 7, 9, 2);
-  ctx.fill();
-  ctx.strokeStyle = '#1f1f1f';
-  ctx.lineWidth = 0.8;
-  ctx.stroke();
-  // Rider helmet
-  ctx.fillStyle = '#1c1d21';
-  ctx.beginPath();
-  ctx.arc(1, -28.5, 3.2, 0, Math.PI * 2);
-  ctx.fill();
+  drawSculptedHorseAndRider(ctx, {
+    bodyHex: rider.coatHex,
+    maneHex: rider.maneHex,
+    muzzleHex: shadeHex(rider.coatHex, -28),
+    hasBlaze: true,
+    hasPinto: false,
+    hasDapples: isGrayCoat,
+    socks: 2,
+    profile,
+    isFoal: false,
+    gait,
+    animPhase: rider.animPhase,
+    facingAway,
+    jumpArc: rider.jumpArc,
+    hasHalter: false,
+    hasBridle: true,
+    isoDepth: 1.0,
+    riderOverlay: {
+      discipline,
+      jerseyHex: rider.jerseyHex,
+    },
+  });
 
   ctx.restore();
 }

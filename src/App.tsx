@@ -94,8 +94,10 @@ import {
   applyTileTool,
   canApplyEdgeTool,
   canApplyTileTool,
+  isRotatableObject,
   planRectBuild,
   pushNews,
+  rotateTileObject,
 } from './sim/world/buildActions';
 import { findPastureAtTile } from './sim/world/pastureBuilder';
 import {
@@ -172,6 +174,8 @@ export function App() {
   const [touchPaintLock, setTouchPaintLock] = useState(false);
   const [quickPastureFence, setQuickPastureFence] = useState<QuickPastureFence>('fence_wood');
   const [terrainCliffMode, setTerrainCliffMode] = useState(false);
+  const [placementFacing, setPlacementFacing] = useState<Rotation>(0);
+  const [inspectedObjectTile, setInspectedObjectTile] = useState<TileCoord | null>(null);
   const [rectAnchorTile, setRectAnchorTile] = useState<TileCoord | null>(null);
   const [mobileDrawer, setMobileDrawer] = useState<MobileDrawerKind>('none');
   const [showGrid, setShowGrid] = useState(true);
@@ -246,6 +250,10 @@ export function App() {
   quickPastureFenceRef.current = quickPastureFence;
   const terrainCliffModeRef = useRef(terrainCliffMode);
   terrainCliffModeRef.current = terrainCliffMode;
+  const placementFacingRef = useRef<Rotation>(placementFacing);
+  placementFacingRef.current = placementFacing;
+  const inspectedObjectTileRef = useRef<TileCoord | null>(inspectedObjectTile);
+  inspectedObjectTileRef.current = inspectedObjectTile;
   const rectAnchorRef = useRef<TileCoord | null>(rectAnchorTile);
   rectAnchorRef.current = rectAnchorTile;
   const rectDragStartRef = useRef<TileCoord | null>(null);
@@ -578,8 +586,14 @@ export function App() {
         }
         const tile = hoverTileRef.current;
         if (!tile) return;
+        const clickedTileData = world.tiles[tile.y]?.[tile.x];
+        const clickedRotatable =
+          clickedTileData?.object && isRotatableObject(clickedTileData.object.type)
+            ? { x: tile.x, y: tile.y }
+            : null;
         const selectTarget = (sel: SelectionTarget) => {
           setSelection(sel);
+          setInspectedObjectTile(clickedRotatable);
           setShowOverview(false);
           if (isCompactRef.current) setMobileDrawer('none');
         };
@@ -702,7 +716,7 @@ export function App() {
         tool,
         tile.x,
         tile.y,
-        camRef.current.rotation,
+        placementFacingRef.current,
         terrainCliffModeRef.current ? 3 : 1
       );
       if (res.ok) {
@@ -871,6 +885,7 @@ export function App() {
             showFacilityOverlay: overlayRef.current,
             showMaintenanceOverlay: maintOverlayRef.current,
             activeTool: toolRef.current,
+            placementFacing: placementFacingRef.current,
             zonePaintStaffId: zoneStaffRef.current,
             activeTrackBuildId: activeTrackRef.current,
             hoverTile: hoverTileRef.current,
@@ -893,6 +908,26 @@ export function App() {
     return () => cancelAnimationFrame(rafId);
   }, [bumpHud]);
 
+  const handleRotatePlacement = useCallback(() => {
+    setPlacementFacing((f) => (((f + 1) & 3) as Rotation));
+    playSfx('place');
+  }, []);
+
+  const handleRotateTileObject = useCallback(
+    (x: number, y: number) => {
+      const world = worldRef.current;
+      const obj = world.tiles[y]?.[x]?.object;
+      if (!obj || !isRotatableObject(obj.type)) return;
+      pushUndoSnapshot();
+      const res = rotateTileObject(world, x, y, 1);
+      if (res.ok) {
+        playSfx('place');
+        bumpHud();
+      }
+    },
+    [bumpHud, pushUndoSnapshot]
+  );
+
   // Global keyboard shortcuts
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -910,6 +945,25 @@ export function App() {
         camRef.current = rotateCamera(camRef.current, 1, worldRef.current.size);
       } else if (e.code === 'KeyE') {
         camRef.current = rotateCamera(camRef.current, -1, worldRef.current.size);
+      } else if (e.code === 'KeyT') {
+        const curToolDef = TOOL_DEFS[toolRef.current];
+        if (isRotatableObject(curToolDef.object)) {
+          handleRotatePlacement();
+        } else {
+          // Rotate hovered rotatable object first, else currently inspected rotatable object
+          const ht = hoverTileRef.current;
+          const hObj = ht ? worldRef.current.tiles[ht.y]?.[ht.x]?.object : null;
+          if (ht && hObj && isRotatableObject(hObj.type)) {
+            handleRotateTileObject(ht.x, ht.y);
+          } else {
+            const it = inspectedObjectTileRef.current;
+            if (it) {
+              handleRotateTileObject(it.x, it.y);
+            } else if (selectionRef.current?.kind === 'tile') {
+              handleRotateTileObject(selectionRef.current.x, selectionRef.current.y);
+            }
+          }
+        }
       } else if (e.code === 'KeyR') {
         setCutawayRoofs((v) => !v);
       } else if (e.code === 'KeyG') {
@@ -944,7 +998,7 @@ export function App() {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
     };
-  }, [handleUndo]);
+  }, [handleRotatePlacement, handleRotateTileObject, handleUndo]);
 
   const clearTouchPaintTimer = () => {
     const sess = touchSessionRef.current;
@@ -1470,6 +1524,7 @@ export function App() {
             <BuildToolbar
               activeCategory={activeCategory}
               activeTool={activeTool}
+              placementFacing={placementFacing}
               quickPastureFence={quickPastureFence}
               terrainCliffMode={terrainCliffMode}
               isCompact={isCompact}
@@ -1485,6 +1540,7 @@ export function App() {
                   setShowOverview(false);
                 }
               }}
+              onRotatePlacement={handleRotatePlacement}
               onChangeQuickPastureFence={setQuickPastureFence}
               onChangeTerrainCliffMode={setTerrainCliffMode}
               onOpenTrackBuilder={() => {
@@ -1507,12 +1563,15 @@ export function App() {
           <InspectorWindow
             world={world}
             selection={selection}
+            inspectedObjectTile={inspectedObjectTile}
             showOverview={showOverview}
             isCompact={isCompact}
             onSelect={(sel) => {
               setSelection(sel);
+              setInspectedObjectTile(null);
               setShowOverview(false);
             }}
+            onRotateTileObject={handleRotateTileObject}
             onRenameBarn={(id, name) => {
               const b = world.barns.find((x) => x.id === id);
               if (b) {

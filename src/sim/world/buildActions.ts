@@ -682,3 +682,56 @@ export function applyRectBuild(
 
   return { ok: true, cost: plan.cost, plan };
 }
+
+export const ROTATABLE_OBJECTS: Set<TileObjectType> = new Set([
+  'jump_crossrail',
+  'jump_vertical',
+  'jump_oxer',
+  'jump_water_tray',
+  'xc_start',
+  'xc_log',
+  'xc_brush',
+  'xc_water_splash',
+  'xc_bank',
+  'grandstand',
+  'run_in_shed',
+  'maintenance_shed',
+  'hay_feeder',
+  'treat_stand',
+  'trailhead',
+  'stall',
+  'hay_bin',
+  'tack_rack',
+  'wash_bay',
+  'bench',
+  'hitching_post',
+  'rock_boulder',
+  'rock_outcrop',
+]);
+
+export function isRotatableObject(type: TileObjectType | undefined | null): boolean {
+  return Boolean(type && ROTATABLE_OBJECTS.has(type));
+}
+
+/**
+ * Rotate an already-placed directional tile object by 90° clockwise (delta = 1) or counter-clockwise (delta = -1).
+ */
+export function rotateTileObject(
+  world: WorldState,
+  x: number,
+  y: number,
+  delta: 1 | -1 = 1
+): ActionResult {
+  if (!isInBounds(x, y, world.size)) {
+    return { ok: false, cost: 0, reason: 'Out of bounds' };
+  }
+  const obj = world.tiles[y][x].object;
+  if (!obj) {
+    return { ok: false, cost: 0, reason: 'No object on this tile' };
+  }
+  if (!isRotatableObject(obj.type)) {
+    return { ok: false, cost: 0, reason: 'This object cannot be rotated' };
+  }
+  obj.facing = (((obj.facing ?? 0) + delta + 4) & 3) as Rotation;
+  return { ok: true, cost: 0 };
+}

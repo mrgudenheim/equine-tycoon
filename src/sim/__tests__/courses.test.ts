@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { deserializeWorld, serializeWorld } from '../persistence/serializer';
 import { stepSimulation } from '../systems/simulation';
-import { applyEdgeTool, applyTileTool } from '../world/buildActions';
+import { buildWaypointsForCourse, stepTestRiders } from '../systems/testRiders';
+import { applyEdgeTool, applyTileTool, rotateTileObject } from '../world/buildActions';
 import {
   addTrackPiece,
   createRaceTrack,
@@ -140,5 +141,76 @@ describe('Phase 3: Dressage/Jumping Arenas, Trails, Cross-Country & RCT Race Tra
     // Undo last piece re-opens circuit
     expect(undoLastTrackPiece(world, id).ok).toBe(true);
     expect(track.isClosedCircuit).toBe(false);
+  });
+
+  it('routes jumping riders perpendicular to each jump orientation and peaks jumpArc directly over the obstacle', () => {
+    const world = createInitialWorld(24);
+    world.cash = 50000;
+    // Flatten vertices & clear starter props before laying a 6x5 Fiber-Sand Show Jumping Arena at x=8..13, y=8..12
+    for (let vy = 8; vy <= 13; vy++) {
+      for (let vx = 8; vx <= 14; vx++) {
+        world.heights[vy][vx] = 0;
+      }
+    }
+    for (let y = 8; y <= 12; y++) {
+      for (let x = 8; x <= 13; x++) {
+        world.tiles[y][x].object = null;
+        world.tiles[y][x].surface = 'grass';
+        expect(applyTileTool(world, 'surface_fiber_sand', x, y).ok).toBe(true);
+      }
+    }
+    for (let x = 8; x <= 13; x++) {
+      expect(applyEdgeTool(world, 'arena_rail', { orientation: 'h', x, y: 8 }).ok).toBe(true);
+      expect(applyEdgeTool(world, x === 9 ? 'arena_gate' : 'arena_rail', { orientation: 'h', x, y: 13 }).ok).toBe(true);
+    }
+    for (let y = 8; y <= 12; y++) {
+      expect(applyEdgeTool(world, 'arena_rail', { orientation: 'v', x: 8, y }).ok).toBe(true);
+      expect(applyEdgeTool(world, 'arena_rail', { orientation: 'v', x: 14, y }).ok).toBe(true);
+    }
+
+    // Place a vertical jump at (10, 10) with facing 0 (rails E-W -> jump axis N-S)
+    expect(applyTileTool(world, 'obj_jump_vertical', 10, 10, 0).ok).toBe(true);
+    const arena = world.arenas[0];
+    arena.testRideActive = true;
+
+    const wpsNS = buildWaypointsForCourse(world, 'arena', arena.id);
+    const jumpIdxNS = wpsNS.findIndex((w) => w.isJump);
+    expect(jumpIdxNS).toBeGreaterThan(0);
+    const takeNS = wpsNS[jumpIdxNS - 1];
+    const landNS = wpsNS[jumpIdxNS];
+    // Takeoff & Landing straddle (10.5, 10.5) strictly along Y (N-S, dx === 0)
+    expect(takeNS.x).toBeCloseTo(10.5, 5);
+    expect(landNS.x).toBeCloseTo(10.5, 5);
+    expect((takeNS.y + landNS.y) * 0.5).toBeCloseTo(10.5, 5);
+    expect(Math.abs(landNS.y - takeNS.y)).toBeGreaterThan(1.2);
+
+    // Step the rider across the jump and verify apex (peak Math.sin(jumpArc * Math.PI)) occurs over the jump center!
+    stepTestRiders(world, 1);
+    const rider = world.testRiders[0];
+    expect(rider).toBeDefined();
+    let bestLift = 0;
+    let distAtPeak = Infinity;
+    for (let i = 0; i < 30; i++) {
+      stepTestRiders(world, 1);
+      const lift = rider.jumpArc > 0 ? Math.sin(rider.jumpArc * Math.PI) : 0;
+      if (lift > bestLift) {
+        bestLift = lift;
+        distAtPeak = Math.hypot(rider.x - 10.5, rider.y - 10.5);
+      }
+    }
+    expect(bestLift).toBeGreaterThan(0.95);
+    expect(distAtPeak).toBeLessThan(0.25);
+
+    // Rotate the jump 90° -> facing 1 (rails N-S -> jump axis must switch to E-W, dy === 0!)
+    expect(rotateTileObject(world, 10, 10, 1).ok).toBe(true);
+    const wpsEW = buildWaypointsForCourse(world, 'arena', arena.id);
+    const jumpIdxEW = wpsEW.findIndex((w) => w.isJump);
+    expect(jumpIdxEW).toBeGreaterThan(0);
+    const takeEW = wpsEW[jumpIdxEW - 1];
+    const landEW = wpsEW[jumpIdxEW];
+    expect(takeEW.y).toBeCloseTo(10.5, 5);
+    expect(landEW.y).toBeCloseTo(10.5, 5);
+    expect((takeEW.x + landEW.x) * 0.5).toBeCloseTo(10.5, 5);
+    expect(Math.abs(landEW.x - takeEW.x)).toBeGreaterThan(1.2);
   });
 });

@@ -176,11 +176,11 @@ export function createShowcaseEstate(): ShowcaseBundle {
     applyEdgeTool(world, 'arena_rail', { orientation: 'v', x: 17, y });
     applyEdgeTool(world, 'arena_rail', { orientation: 'v', x: 23, y });
   }
-  applyTileTool(world, 'obj_jump_crossrail', 18, 17);
-  applyTileTool(world, 'obj_jump_vertical', 21, 17);
-  applyTileTool(world, 'obj_jump_oxer', 21, 19);
-  applyTileTool(world, 'obj_jump_water_tray', 18, 19);
-  applyTileTool(world, 'obj_grandstand', 23, 18);
+  applyTileTool(world, 'obj_jump_crossrail', 18, 17, 1);
+  applyTileTool(world, 'obj_jump_vertical', 21, 17, 0);
+  applyTileTool(world, 'obj_jump_oxer', 21, 19, 1);
+  applyTileTool(world, 'obj_jump_water_tray', 18, 19, 0);
+  applyTileTool(world, 'obj_grandstand', 23, 18, 1);
 
   // 6. DRESSAGE ARENA (x: 10..14, y: 17..20) — Sand + Dressage Letters
   for (let y = 17; y <= 20; y++) {

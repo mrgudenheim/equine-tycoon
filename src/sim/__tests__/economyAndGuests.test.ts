@@ -76,10 +76,13 @@ function setupFullFacilityEstate(world: ReturnType<typeof createInitialWorld>) {
   expect(applyTileTool(world, 'obj_dressage_letters', 12, 15).ok).toBe(true);
 
   // Trailhead + 6-tile Bridle Trail + Treat Stand
+  world.tiles[14][19].object = null;
   expect(applyTileTool(world, 'obj_trailhead', 19, 14).ok).toBe(true);
   for (let x = 20; x <= 24; x++) {
+    world.tiles[14][x].object = null;
     expect(applyTileTool(world, 'surface_bridle_trail', x, 14).ok).toBe(true);
   }
+  world.tiles[15][18].object = null;
   expect(applyTileTool(world, 'obj_treat_stand', 18, 15).ok).toBe(true);
 }
 

@@ -17,6 +17,11 @@ import type {
 } from '../types';
 import { isStallAccessible } from '../world/barnBuilder';
 import { pushNews, recomputeEstateRating } from '../world/buildActions';
+import {
+  getPastureHayFeederCoverage,
+  getPastureShelterCoverage,
+  recomputePastures,
+} from '../world/pastureBuilder';
 import { computeHorseMarketValue, createGeneratedHorse } from './genetics';
 
 export const MARKET_REFRESH_COST = 150;
@@ -180,6 +185,7 @@ export function buyMarketHorse(
 
   world.horses.push(horse);
   world.market.splice(idx, 1);
+  recomputePastures(world);
   recomputeEstateRating(world);
 
   const breedName = BREED_DEFS[horse.breed].label;
@@ -210,6 +216,7 @@ export function sellHorse(world: WorldState, horseId: string): ActionResult {
   world.cash += price;
   recordIncome(world, 'horseSales', price);
   world.horses.splice(idx, 1);
+  recomputePastures(world);
   recomputeEstateRating(world);
   pushNews(
     world,
@@ -310,6 +317,8 @@ export function assignHorsePasture(
       }
     }
   }
+  recomputePastures(world);
+  recomputeEstateRating(world);
   return { ok: true, cost: 0 };
 }
 
@@ -356,6 +365,15 @@ function clamp100(v: number): number {
 export function stepHorses(world: WorldState, stepFactor: number): void {
   const dayFrac = world.clock.tickInDay / TICKS_PER_DAY;
   const isTurnoutHours = dayFrac >= 0.14 && dayFrac <= 0.78;
+  const pastureHorseCounts = new Map<string, number>();
+  for (const h of world.horses) {
+    if (h.assignedPastureId) {
+      pastureHorseCounts.set(
+        h.assignedPastureId,
+        (pastureHorseCounts.get(h.assignedPastureId) ?? 0) + 1
+      );
+    }
+  }
 
   for (const horse of world.horses) {
     const plan = resolveHorseFeedPlan(world, horse);
@@ -369,6 +387,13 @@ export function stepHorses(world: WorldState, stepFactor: number): void {
     const pasture = horse.assignedPastureId
       ? world.pastures.find((p) => p.id === horse.assignedPastureId) ?? null
       : null;
+    const pastureHerdSize = pasture ? (pastureHorseCounts.get(pasture.id) ?? 1) : 0;
+    const shelterCoverage = pasture
+      ? getPastureShelterCoverage(pasture.shelterCount, pastureHerdSize)
+      : 0;
+    const feederCoverage = pasture
+      ? getPastureHayFeederCoverage(pasture.hayFeederCount, pastureHerdSize)
+      : 0;
     const stall = horse.assignedStall;
 
     // Validate active lead-rope handler (if any)
@@ -532,11 +557,11 @@ export function stepHorses(world: WorldState, stepFactor: number): void {
           }
         }
 
-        // Pasture self-care bonuses (scales with tile grazing health & live trough water level)
+        // Pasture self-care bonuses (scales with tile grazing health, herd feeder coverage & trough water)
         const curTileObj = world.tiles[curTileY]?.[curTileX];
         const turfQuality = (curTileObj?.grazingHealth ?? 100) / 100;
         const grassBonus =
-          pasture.grassRatio * turfQuality * 0.14 + (pasture.hayFeederCount > 0 ? 0.12 : 0);
+          pasture.grassRatio * turfQuality * 0.14 + 0.12 * feederCoverage;
         if (horse.gait === 'graze' && horse.needs.hunger < 84) {
           horse.needs.hunger = clamp100(horse.needs.hunger + grassBonus * stepFactor);
         }
@@ -551,7 +576,7 @@ export function stepHorses(world: WorldState, stepFactor: number): void {
         }
         // Field-boarded / pasture-turned-out horses naturally recover energy while idling or grazing
         if ((horse.gait === 'idle' || horse.gait === 'graze') && horse.needs.energy < 92) {
-          const shelterRestBonus = pasture.shelterCount > 0 ? 0.18 : 0.12;
+          const shelterRestBonus = 0.12 + 0.06 * shelterCoverage;
           horse.needs.energy = clamp100(
             horse.needs.energy + shelterRestBonus * energyDietMult * stepFactor
           );
@@ -656,13 +681,13 @@ export function stepHorses(world: WorldState, stepFactor: number): void {
     );
 
     const turnoutBonus = pasture ? 10 : -8;
-    const stallBonus = stall ? 6 : pasture && pasture.shelterCount > 0 ? 2 : -4;
+    const stallBonus = stall ? 6 : pasture ? -4 + 6 * shelterCoverage : -4;
     const bondBonus = (horse.bond ?? 0) * 0.08;
-    // In winter snow, Run-In Shelters or Barn Stalls keep horses comfortable
+    // In winter snow, Run-In Shelters (scaled by herd size) or Barn Stalls keep horses comfortable
     const snowComfortAdj =
       world.weather === 'snowy' && pasture
-        ? pasture.shelterCount > 0
-          ? 3
+        ? shelterCoverage > 0
+          ? -2 + 5 * shelterCoverage
           : stall
             ? 0
             : -5

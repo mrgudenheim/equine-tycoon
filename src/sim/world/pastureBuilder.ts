@@ -16,6 +16,30 @@ const DIRS: [number, number, number][] = [
 
 const MIN_PASTURE_TILES = 4;
 
+/** Each Run-In Shelter comfortably covers up to 3 pastured horses. */
+export const HORSES_PER_SHELTER = 3;
+
+/** Each Hay Feeder comfortably serves up to 4 pastured horses without crowding. */
+export const HORSES_PER_HAY_FEEDER = 4;
+
+export function getRequiredPastureShelters(horseCount: number): number {
+  return Math.max(1, Math.ceil(Math.max(1, horseCount) / HORSES_PER_SHELTER));
+}
+
+export function getRequiredPastureHayFeeders(horseCount: number): number {
+  return Math.max(1, Math.ceil(Math.max(1, horseCount) / HORSES_PER_HAY_FEEDER));
+}
+
+export function getPastureShelterCoverage(shelterCount: number, horseCount: number): number {
+  if (shelterCount <= 0) return 0;
+  return Math.min(1, shelterCount / getRequiredPastureShelters(horseCount));
+}
+
+export function getPastureHayFeederCoverage(hayFeederCount: number, horseCount: number): number {
+  if (hayFeederCount <= 0) return 0;
+  return Math.min(1, hayFeederCount / getRequiredPastureHayFeeders(horseCount));
+}
+
 function isGrazableSurface(surface: string): boolean {
   return surface === 'grass' || surface === 'dirt';
 }
@@ -158,13 +182,36 @@ export function recomputePastures(world: WorldState): PastureFacility[] {
       const fenceBonus =
         totalFenceEdges > 0 && premiumFenceEdges / totalFenceEdges >= 0.5 ? 10 : 5;
 
+      let matchedPrev: PastureFacility | undefined;
+      for (const prev of prevPastures) {
+        if (usedPrevIds.has(prev.id)) continue;
+        if (prev.tiles.some((pt) => compSet.has(`${pt.x},${pt.y}`))) {
+          matchedPrev = prev;
+          usedPrevIds.add(prev.id);
+          break;
+        }
+      }
+
+      const id = matchedPrev ? matchedPrev.id : `pasture_${world.nextId++}`;
+      const name = matchedPrev
+        ? matchedPrev.name
+        : `Meadow Pasture #${detected.length + 1}`;
+
+      const assignedHorses = (world.horses ?? []).filter(
+        (h) => h.assignedPastureId === id
+      ).length;
+      const requiredShelters = getRequiredPastureShelters(assignedHorses);
+      const requiredFeeders = getRequiredPastureHayFeeders(assignedHorses);
+      const shelterCoverage = getPastureShelterCoverage(shelterCount, assignedHorses);
+      const feederCoverage = getPastureHayFeederCoverage(hayFeederCount, assignedHorses);
+
       const grassQuality = Math.max(
         5,
         Math.min(
           100,
           Math.round(
             grassRatio * (avgGrazingHealth * 0.85) +
-              (hayFeederCount > 0 ? 15 : 0) -
+              Math.round(15 * feederCoverage) -
               avgManure * 0.35
           )
         )
@@ -178,7 +225,7 @@ export function recomputePastures(world: WorldState): PastureFacility[] {
             fenceBonus +
             (waterTroughCount > 0 ? 15 : 0) +
             (autoWatererCount > 0 ? 5 : 0) +
-            (shelterCount > 0 ? 10 : 0) -
+            Math.round(10 * shelterCoverage) -
             (gateCount === 0 ? 20 : 0) -
             brokenFenceCount * 28 -
             (avgFenceIntegrity < 50 ? 12 : 0)
@@ -206,23 +253,23 @@ export function recomputePastures(world: WorldState): PastureFacility[] {
         warnings.push('Heavily grazed turf — rest this pasture or harrow to regrow grass.');
       }
       if (shelterCount === 0) {
-        warnings.push('Tip: Add a Run-In Shelter for shade and rain protection.');
+        warnings.push(
+          `Tip: Add a Run-In Shelter for shade and rain protection (1 per ${HORSES_PER_SHELTER} horses).`
+        );
+      } else if (assignedHorses > 0 && shelterCount < requiredShelters) {
+        const missing = requiredShelters - shelterCount;
+        warnings.push(
+          `Crowded shelter (${assignedHorses} horses): add ${missing} more Run-In Shelter${missing === 1 ? '' : 's'} (1 per ${HORSES_PER_SHELTER} horses).`
+        );
       }
-
-      let matchedPrev: PastureFacility | undefined;
-      for (const prev of prevPastures) {
-        if (usedPrevIds.has(prev.id)) continue;
-        if (prev.tiles.some((pt) => compSet.has(`${pt.x},${pt.y}`))) {
-          matchedPrev = prev;
-          usedPrevIds.add(prev.id);
-          break;
-        }
+      if (assignedHorses > HORSES_PER_HAY_FEEDER && hayFeederCount < requiredFeeders) {
+        const missing = requiredFeeders - hayFeederCount;
+        warnings.push(
+          hayFeederCount === 0
+            ? `Large herd (${assignedHorses} horses): add ${requiredFeeders} Hay Feeders (1 per ${HORSES_PER_HAY_FEEDER} horses) for full forage coverage.`
+            : `Crowded hay feeder (${assignedHorses} horses): add ${missing} more Hay Feeder${missing === 1 ? '' : 's'} (1 per ${HORSES_PER_HAY_FEEDER} horses).`
+        );
       }
-
-      const id = matchedPrev ? matchedPrev.id : `pasture_${world.nextId++}`;
-      const name = matchedPrev
-        ? matchedPrev.name
-        : `Meadow Pasture #${detected.length + 1}`;
 
       detected.push({
         id,

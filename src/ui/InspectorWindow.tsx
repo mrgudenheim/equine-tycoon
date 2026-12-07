@@ -35,6 +35,11 @@ import type {
 } from '../sim/types';
 import { getTileAvgHeight, isTileCliff, isTileFlat } from '../sim/world/tileGrid';
 import { getStallFacingLabel, isStallAccessible } from '../sim/world/barnBuilder';
+import {
+  HORSES_PER_HAY_FEEDER,
+  getRequiredPastureHayFeeders,
+  getRequiredPastureShelters,
+} from '../sim/world/pastureBuilder';
 import { isRotatableObject } from '../sim/world/buildActions';
 import { isFlowingStreamTile } from '../sim/world/waterFlow';
 import { FeedPlanEditor } from './FeedPlanEditor';
@@ -481,6 +486,8 @@ function PastureInspector({
   onQuickRepair: () => void;
 }) {
   const occupancy = getPastureHorseCount(world, pasture.id);
+  const reqShelters = getRequiredPastureShelters(occupancy);
+  const reqFeeders = getRequiredPastureHayFeeders(occupancy);
   return (
     <>
       <input
@@ -500,9 +507,33 @@ function PastureInspector({
         <span className="kv-value">{pasture.gateCount}</span>
         <span className="kv-label">Water Sources</span>
         <span className="kv-value">{pasture.waterTroughCount}</span>
-        <span className="kv-label">Shelters / Feeders</span>
-        <span className="kv-value">
-          {pasture.shelterCount} / {pasture.hayFeederCount}
+        <span className="kv-label">Shelters</span>
+        <span
+          className="kv-value"
+          style={{
+            color:
+              pasture.shelterCount === 0
+                ? '#b86c1c'
+                : pasture.shelterCount < reqShelters
+                  ? '#b86c1c'
+                  : '#246b34',
+          }}
+        >
+          {pasture.shelterCount} / {reqShelters} needed
+        </span>
+        <span className="kv-label">Hay Feeders</span>
+        <span
+          className="kv-value"
+          style={{
+            color:
+              pasture.hayFeederCount < reqFeeders
+                ? occupancy > HORSES_PER_HAY_FEEDER
+                  ? '#b86c1c'
+                  : '#5a4e3f'
+                : '#246b34',
+          }}
+        >
+          {pasture.hayFeederCount} / {reqFeeders} needed
         </span>
         <span className="kv-label">Fence Integrity</span>
         <span

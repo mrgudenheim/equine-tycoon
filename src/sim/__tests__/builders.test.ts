@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { deserializeWorld, serializeWorld } from '../persistence/serializer';
 import { findPath } from '../systems/pathfinding';
 import { isStallAccessible } from '../world/barnBuilder';
+import { recomputePastures } from '../world/pastureBuilder';
 import {
   applyEdgeTool,
   applyRectBuild,
@@ -298,5 +299,80 @@ describe('terrain, barn & pasture tile-by-tile builders', () => {
     expect(applyTileTool(world, 'path_gravel', 8, 6).ok).toBe(false);
     expect(applyTileTool(world, 'obj_rock_boulder', 9, 6).ok).toBe(true);
     expect(applyTileTool(world, 'surface_bridle_trail', 9, 6).ok).toBe(false);
+  });
+
+  it('scales pasture Run-In Shelter (1 per 3) and Hay Feeder (1 per 4) ratings & warnings with herd size', () => {
+    const world = createInitialWorld(24, 'meadow', 505);
+    world.cash = 100000;
+    // Build a 6x4 (24-tile, capacity 6) enclosed grass pasture with 1 gate, 1 waterer, 1 shelter, 1 hay feeder
+    for (let y = 8; y <= 11; y++) {
+      for (let x = 8; x <= 13; x++) {
+        world.tiles[y][x].object = null;
+        world.tiles[y][x].surface = 'grass';
+        world.tiles[y][x].grazingHealth = 100;
+        world.tiles[y][x].manure = 0;
+        world.heights[y][x] = 1;
+        world.heights[y][x + 1] = 1;
+        world.heights[y + 1][x] = 1;
+        world.heights[y + 1][x + 1] = 1;
+      }
+    }
+    for (let x = 8; x <= 13; x++) {
+      applyEdgeTool(world, 'fence_white', { orientation: 'h', x, y: 8 });
+      applyEdgeTool(world, x === 10 ? 'pasture_gate' : 'fence_white', { orientation: 'h', x, y: 12 });
+    }
+    for (let y = 8; y <= 11; y++) {
+      applyEdgeTool(world, 'fence_white', { orientation: 'v', x: 8, y });
+      applyEdgeTool(world, 'fence_white', { orientation: 'v', x: 14, y });
+    }
+    expect(applyTileTool(world, 'obj_auto_waterer', 8, 8).ok).toBe(true);
+    expect(applyTileTool(world, 'obj_run_in_shed', 9, 8).ok).toBe(true);
+    expect(applyTileTool(world, 'obj_hay_feeder', 10, 8).ok).toBe(true);
+
+    const pasture = world.pastures[0];
+    expect(pasture).toBeDefined();
+    expect(pasture.capacity).toBe(6);
+
+    // Helper to populate N horses assigned to this pasture
+    const assignHerdSize = (n: number) => {
+      world.horses = Array.from({ length: n }, (_, i) => ({
+        id: `h_${i}`,
+        assignedPastureId: pasture.id,
+        assignedStall: null,
+        needs: { happiness: 85, health: 90 },
+      })) as typeof world.horses;
+      recomputePastures(world);
+    };
+
+    // 3 horses -> 1 shelter & 1 feeder provide 100% coverage (no crowding warnings)
+    assignHerdSize(3);
+    const p3 = world.pastures[0];
+    expect(p3.ratings.safety).toBe(100);
+    expect(p3.ratings.grassQuality).toBe(100);
+    expect(p3.warnings.some((w) => w.includes('Crowded'))).toBe(false);
+
+    // 4 horses -> shelter becomes crowded (1 per 3), while 1 hay feeder still covers all 4!
+    assignHerdSize(4);
+    const p4 = world.pastures[0];
+    expect(p4.ratings.safety).toBeLessThan(p3.ratings.safety);
+    expect(p4.ratings.grassQuality).toBe(100);
+    expect(p4.warnings.some((w) => w.includes('Crowded shelter'))).toBe(true);
+    expect(p4.warnings.some((w) => w.includes('Crowded hay feeder'))).toBe(false);
+
+    // 5 horses -> exceeds 4-horse hay feeder threshold too -> both crowded!
+    assignHerdSize(5);
+    const p5Crowded = world.pastures[0];
+    expect(p5Crowded.ratings.safety).toBeLessThan(p3.ratings.safety);
+    expect(p5Crowded.ratings.grassQuality).toBeLessThan(p3.ratings.grassQuality);
+    expect(p5Crowded.warnings.some((w) => w.includes('Crowded shelter'))).toBe(true);
+    expect(p5Crowded.warnings.some((w) => w.includes('Crowded hay feeder'))).toBe(true);
+
+    // Add 2nd Run-In Shelter + 2nd Hay Feeder -> restores 100% ratings & clears both crowding warnings!
+    expect(applyTileTool(world, 'obj_run_in_shed', 11, 8).ok).toBe(true);
+    expect(applyTileTool(world, 'obj_hay_feeder', 12, 8).ok).toBe(true);
+    const p5Full = world.pastures[0];
+    expect(p5Full.ratings.safety).toBe(100);
+    expect(p5Full.ratings.grassQuality).toBe(100);
+    expect(p5Full.warnings.some((w) => w.includes('Crowded'))).toBe(false);
   });
 });

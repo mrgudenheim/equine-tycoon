@@ -11,6 +11,7 @@ import type {
   WorldState,
 } from '../types';
 import { pushNews, recomputeEstateRating } from '../world/buildActions';
+import { recomputePastures } from '../world/pastureBuilder';
 import {
   breedGenetics,
   computeHorseMarketValue,
@@ -354,6 +355,7 @@ export function stepBreedingAndAgingDaily(world: WorldState): { foalBorn: Horse 
         world.horses.push(foal);
         world.foalsBredCount = (world.foalsBredCount ?? 0) + 1;
         foalBorn = foal;
+        recomputePastures(world);
         recomputeEstateRating(world);
 
         const breedLbl = BREED_DEFS[foal.breed].label;

@@ -23,6 +23,7 @@ import type {
   WorldState,
 } from '../types';
 import { pushNews, recomputeEstateRating } from '../world/buildActions';
+import { recomputePastures } from '../world/pastureBuilder';
 import { countMaintenanceSheds, getMaintenanceShedMonthlyUpkeep } from './maintenance';
 import { estimateEstateDailyFeedCost, getSeasonInfo } from './nutrition';
 
@@ -325,6 +326,7 @@ export function acceptBoardingInquiry(
   const deposit = Math.round(inq.monthlyFee * 0.5);
   world.cash += deposit;
   recordIncome(world, 'boardingIncome', deposit);
+  recomputePastures(world);
   recomputeEstateRating(world);
 
   pushNews(
@@ -345,6 +347,7 @@ export function cancelBoardingContract(
   const [contract] = world.boardingContracts.splice(idx, 1);
   // Owner takes their boarded horse home
   world.horses = world.horses.filter((h) => h.id !== contract.horseId);
+  recomputePastures(world);
   recomputeEstateRating(world);
   pushNews(
     world,

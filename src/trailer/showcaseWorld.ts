@@ -145,7 +145,9 @@ export function createShowcaseEstate(): ShowcaseBundle {
   }
   applyTileTool(world, 'obj_auto_waterer', 17, 10);
   applyTileTool(world, 'obj_hay_feeder', 19, 10);
+  applyTileTool(world, 'obj_hay_feeder', 18, 13);
   applyTileTool(world, 'obj_run_in_shed', 22, 10);
+  applyTileTool(world, 'obj_run_in_shed', 22, 13);
   applyTileTool(world, 'obj_treat_stand', 20, 15);
   applyTileTool(world, 'obj_flowers', 23, 16);
 

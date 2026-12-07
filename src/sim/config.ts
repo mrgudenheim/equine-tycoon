@@ -413,7 +413,8 @@ export const TOOL_DEFS: Record<BuildTool, ToolDefinition> = {
     category: 'pasture',
     cost: 110,
     target: 'tile',
-    description: 'Supplemental hay rack for turnout pastures.',
+    description:
+      'Supplemental hay rack for turnout pastures (+15 Grass Quality & faster grazing; 1 covers up to 4 horses).',
     icon: '🌿',
     object: 'hay_feeder',
   },
@@ -424,7 +425,8 @@ export const TOOL_DEFS: Record<BuildTool, ToolDefinition> = {
     category: 'pasture',
     cost: 260,
     target: 'tile',
-    description: 'Three-sided shelter protecting pastured horses from sun & rain.',
+    description:
+      'Three-sided shelter protecting pastured horses from sun, rain & snow (+10 Safety & faster rest; 1 covers up to 3 horses).',
     icon: '🏚️',
     object: 'run_in_shed',
   },

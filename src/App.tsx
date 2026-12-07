@@ -1524,6 +1524,7 @@ export function App() {
             <BuildToolbar
               activeCategory={activeCategory}
               activeTool={activeTool}
+              biome={world.biome}
               placementFacing={placementFacing}
               quickPastureFence={quickPastureFence}
               terrainCliffMode={terrainCliffMode}

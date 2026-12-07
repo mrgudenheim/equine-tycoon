@@ -170,7 +170,7 @@ export const TOOL_DEFS: Record<BuildTool, ToolDefinition> = {
     icon: '💧',
     surface: 'water',
   },
-  // Paths
+  // Paths & Trails
   path_gravel: {
     id: 'path_gravel',
     label: 'Gravel Footpath',
@@ -214,6 +214,17 @@ export const TOOL_DEFS: Record<BuildTool, ToolDefinition> = {
     description: 'Place over Water tiles so riding trails can cross ponds and streams!',
     icon: '🌉',
     surface: 'wood_bridge',
+  },
+  obj_trailhead: {
+    id: 'obj_trailhead',
+    label: 'Trailhead Mount Block',
+    shortLabel: 'Trailhead',
+    category: 'paths',
+    cost: 150,
+    target: 'tile',
+    description: 'Place on a Bridle Trail to anchor a rated Casual Trail Ride route!',
+    icon: '🪧',
+    object: 'trailhead',
   },
   // Barn
   barn_rect: {
@@ -289,7 +300,8 @@ export const TOOL_DEFS: Record<BuildTool, ToolDefinition> = {
     category: 'barn',
     cost: 90,
     target: 'tile',
-    description: 'Stores fresh hay inside a barn for faster feeding & comfort.',
+    description:
+      'Stores fresh hay inside a barn (+120 estate feed storage capacity per bin, plus +12 Barn Comfort & 30% faster feeding).',
     icon: '🌾',
     object: 'hay_bin',
   },
@@ -606,17 +618,6 @@ export const TOOL_DEFS: Record<BuildTool, ToolDefinition> = {
     icon: '💦',
     object: 'jump_water_tray',
   },
-  obj_trailhead: {
-    id: 'obj_trailhead',
-    label: 'Trailhead Mount Block',
-    shortLabel: 'Trailhead',
-    category: 'courses',
-    cost: 150,
-    target: 'tile',
-    description: 'Place on a Bridle Trail to anchor a rated Casual Trail Ride route!',
-    icon: '🪧',
-    object: 'trailhead',
-  },
   obj_xc_start: {
     id: 'obj_xc_start',
     label: 'XC Start / Finish Box',
@@ -687,7 +688,7 @@ export const TOOL_DEFS: Record<BuildTool, ToolDefinition> = {
 
 export const TOOL_CATEGORIES: { id: ToolCategory; label: string; icon: string }[] = [
   { id: 'terrain', label: 'Terrain', icon: '⛰️' },
-  { id: 'paths', label: 'Paths', icon: '🛤️' },
+  { id: 'paths', label: 'Paths & Trails', icon: '🛤️' },
   { id: 'barn', label: 'Barns & Stables', icon: '🏠' },
   { id: 'pasture', label: 'Pastures', icon: '🌾' },
   { id: 'courses', label: 'Arenas & Tracks', icon: '🏇' },

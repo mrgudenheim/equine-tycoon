@@ -42,6 +42,12 @@ import {
   type PortalAnimStore,
 } from './portalAnim';
 import {
+  getStallDoorOpenAmount,
+  sampleWindField,
+  updateWorldRenderAnimations,
+} from './animSystem';
+import { renderWorldParticles, stepWorldParticles } from './particleFx';
+import {
   drawGuestSprite,
   drawHorseSprite,
   drawLeadRope,
@@ -803,11 +809,17 @@ export function renderWorld(
     }
   }
 
-  // Group test riders & guests by integer tile index (ty * size + tx) for clean depth sorting
+  // Advance 60 FPS sub-tick entity interpolation, wind field & Dutch stall door animations
+  const { store: animStore, dtSec: animDtSec } = updateWorldRenderAnimations(world, opts.timeSec);
+
+  // Group test riders & guests by smoothed integer tile index (ty * size + tx) for clean depth sorting
   ridersByTile.clear();
   for (const r of world.testRiders ?? []) {
-    const tx = Math.max(0, Math.min(size - 1, Math.floor(r.x)));
-    const ty = Math.max(0, Math.min(size - 1, Math.floor(r.y)));
+    const sm = animStore.entities.get(r.id);
+    const rxPos = sm ? sm.renderX : r.x;
+    const ryPos = sm ? sm.renderY : r.y;
+    const tx = Math.max(0, Math.min(size - 1, Math.floor(rxPos)));
+    const ty = Math.max(0, Math.min(size - 1, Math.floor(ryPos)));
     const k = ty * size + tx;
     const arr = ridersByTile.get(k);
     if (arr) arr.push(r);
@@ -815,8 +827,11 @@ export function renderWorld(
   }
   guestsByTile.clear();
   for (const g of world.guests ?? []) {
-    const tx = Math.max(0, Math.min(size - 1, Math.floor(g.x)));
-    const ty = Math.max(0, Math.min(size - 1, Math.floor(g.y)));
+    const sm = animStore.entities.get(g.id);
+    const gxPos = sm ? sm.renderX : g.x;
+    const gyPos = sm ? sm.renderY : g.y;
+    const tx = Math.max(0, Math.min(size - 1, Math.floor(gxPos)));
+    const ty = Math.max(0, Math.min(size - 1, Math.floor(gyPos)));
     const k = ty * size + tx;
     const arr = guestsByTile.get(k);
     if (arr) arr.push(g);
@@ -844,11 +859,14 @@ export function renderWorld(
     }
   }
 
-  // Group horses and staff by their current integer tile index for clean isometric depth sorting
+  // Group horses and staff by their current smoothed integer tile index for clean isometric depth sorting
   horsesByTile.clear();
   for (const h of world.horses) {
-    const tx = Math.max(0, Math.min(size - 1, Math.floor(h.x)));
-    const ty = Math.max(0, Math.min(size - 1, Math.floor(h.y)));
+    const sm = animStore.entities.get(h.id);
+    const hxPos = sm ? sm.renderX : h.x;
+    const hyPos = sm ? sm.renderY : h.y;
+    const tx = Math.max(0, Math.min(size - 1, Math.floor(hxPos)));
+    const ty = Math.max(0, Math.min(size - 1, Math.floor(hyPos)));
     const k = ty * size + tx;
     const arr = horsesByTile.get(k);
     if (arr) arr.push(h);
@@ -856,8 +874,11 @@ export function renderWorld(
   }
   staffByTile.clear();
   for (const s of world.staff) {
-    const tx = Math.max(0, Math.min(size - 1, Math.floor(s.x)));
-    const ty = Math.max(0, Math.min(size - 1, Math.floor(s.y)));
+    const sm = animStore.entities.get(s.id);
+    const sxPos = sm ? sm.renderX : s.x;
+    const syPos = sm ? sm.renderY : s.y;
+    const tx = Math.max(0, Math.min(size - 1, Math.floor(sxPos)));
+    const ty = Math.max(0, Math.min(size - 1, Math.floor(syPos)));
     const k = ty * size + tx;
     const arr = staffByTile.get(k);
     if (arr) arr.push(s);
@@ -870,6 +891,7 @@ export function renderWorld(
     Boolean(opts.showMaintenanceOverlay) ||
     INTERIOR_BARN_TOOLS.has(opts.activeTool);
   const tractorStaffIds = getGroundskeeperTractorSet(world);
+  const particlePool = stepWorldParticles(world, animStore, animDtSec, tractorStaffIds);
   const hayStock = computeHayVisualState(
     world.feedInventory?.grass_hay ?? 0,
     world.feedInventory?.alfalfa ?? 0,
@@ -942,6 +964,7 @@ export function renderWorld(
             stallCenterY = cy;
             hasStallFront = true;
           }
+          const windSway = sampleWindField(wx, wy, animStore.simTimeSec, world.weather);
           drawTileObject(ctx, cx, cy, tile.object.type, 1, {
             troughLevel: tile.object.troughLevel,
             tackCondition: tile.object.tackCondition,
@@ -953,41 +976,47 @@ export function renderWorld(
             facing: (((tile.object.facing ?? 0) - rot + 4) & 3) as Rotation,
             pathEdgeSide: edgeSide,
             stallLayer: isStall ? 'back' : undefined,
+            stallDoorOpen: isStall ? getStallDoorOpenAmount(animStore, wx, wy, size) : undefined,
+            windSway,
           });
         }
       }
 
-      // Horses & Staff standing on this tile (occluded cleanly behind front fences/walls!)
+      // Horses & Staff standing on this tile (60 FPS smoothed, occluded cleanly behind front fences/walls!)
       const cellKey = wy * size + wx;
       const cellHorses = horsesByTile.get(cellKey);
       if (cellHorses) {
         for (const h of cellHorses) {
-          const pt = entityPosToIso(h.x, h.y, world, rot);
+          const sm = animStore.entities.get(h.id);
+          const pt = entityPosToIso(sm ? sm.renderX : h.x, sm ? sm.renderY : h.y, world, rot);
           const isSel = opts.selection?.kind === 'horse' && opts.selection.id === h.id;
-          drawHorseSprite(ctx, pt.sx, pt.sy, h, rot, isSel);
+          drawHorseSprite(ctx, pt.sx, pt.sy, h, rot, isSel, 1, sm?.renderPhase);
         }
       }
       const cellStaff = staffByTile.get(cellKey);
       if (cellStaff) {
         for (const s of cellStaff) {
-          const pt = entityPosToIso(s.x, s.y, world, rot);
+          const sm = animStore.entities.get(s.id);
+          const pt = entityPosToIso(sm ? sm.renderX : s.x, sm ? sm.renderY : s.y, world, rot);
           const isSel = opts.selection?.kind === 'staff' && opts.selection.id === s.id;
-          drawStaffSprite(ctx, pt.sx, pt.sy, s, isSel, tractorStaffIds.has(s.id), rot);
+          drawStaffSprite(ctx, pt.sx, pt.sy, s, isSel, tractorStaffIds.has(s.id), rot, sm?.renderPhase);
         }
       }
       const cellRiders = ridersByTile.get(cellKey);
       if (cellRiders) {
         for (const r of cellRiders) {
-          const pt = entityPosToIso(r.x, r.y, world, rot);
-          drawTestRiderSprite(ctx, pt.sx, pt.sy, r, rot);
+          const sm = animStore.entities.get(r.id);
+          const pt = entityPosToIso(sm ? sm.renderX : r.x, sm ? sm.renderY : r.y, world, rot);
+          drawTestRiderSprite(ctx, pt.sx, pt.sy, r, rot, sm?.renderPhase);
         }
       }
       const cellGuests = guestsByTile.get(cellKey);
       if (cellGuests) {
         for (const g of cellGuests) {
-          const pt = entityPosToIso(g.x, g.y, world, rot);
+          const sm = animStore.entities.get(g.id);
+          const pt = entityPosToIso(sm ? sm.renderX : g.x, sm ? sm.renderY : g.y, world, rot);
           const isSel = opts.selection?.kind === 'guest' && opts.selection.id === g.id;
-          drawGuestSprite(ctx, pt.sx, pt.sy, g, isSel, rot);
+          drawGuestSprite(ctx, pt.sx, pt.sy, g, isSel, rot, sm?.renderPhase);
         }
       }
 
@@ -998,6 +1027,7 @@ export function renderWorld(
           tileSeed: wx * 13 + wy * 7,
           facing: (((tile.object.facing ?? 0) - rot + 4) & 3) as Rotation,
           stallLayer: 'front',
+          stallDoorOpen: getStallDoorOpenAmount(animStore, wx, wy, size),
         });
       }
 
@@ -1039,9 +1069,22 @@ export function renderWorld(
     if (!h.leadByStaffId) continue;
     const handler = world.staff.find((s) => s.id === h.leadByStaffId);
     if (handler) {
-      drawLeadRope(ctx, world, handler, h, rot);
+      const sSm = animStore.entities.get(handler.id);
+      const hSm = animStore.entities.get(h.id);
+      drawLeadRope(
+        ctx,
+        world,
+        handler,
+        h,
+        rot,
+        sSm ? { x: sSm.renderX, y: sSm.renderY } : undefined,
+        hSm ? { x: hSm.renderX, y: hSm.renderY } : undefined
+      );
     }
   }
+
+  // PASS 2.5: Style A Micro-Particles (hoof dust, jump puffs, water splashes, straw flecks, sparkles & rain rings)
+  renderWorldParticles(ctx, world, particlePool, rot);
 
   // PASS 3: Auto-generated 3D Pitched/Shingled Barn Roofs (drawn cleanly over enclosed barns unless Cutaway is active)
   if (!autoCutaway) {
@@ -1057,7 +1100,8 @@ export function renderWorld(
         viewMinX,
         viewMaxX,
         viewMinY,
-        viewMaxY
+        viewMaxY,
+        animStore.simTimeSec
       );
     }
   }

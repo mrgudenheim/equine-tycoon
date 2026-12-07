@@ -1,0 +1,140 @@
+import { describe, expect, it } from 'vitest';
+import {
+  collectTriggeredStallDoors,
+  getStallDoorOpenAmount,
+  sampleWindField,
+  updateWorldRenderAnimations,
+} from '../../render/animSystem';
+import {
+  createParticlePool,
+  emitMicroParticle,
+  MAX_MICRO_PARTICLES,
+  stepWorldParticles,
+} from '../../render/particleFx';
+import { celShiftHex, styleACelRamp, styleAInnerAlpha } from '../../render/styleA';
+import { createGeneratedHorse } from '../entities/genetics';
+import { applyRectBuild, applyTileTool } from '../world/buildActions';
+import { createInitialWorld } from '../world/tileGrid';
+
+describe('Phase 1: Style A toolkit, 60 FPS animation interpolation & micro-particles', () => {
+  it('computes hue-shifted cel ramps and zoom-adaptive inner crease alpha cleanly', () => {
+    const ramp = styleACelRamp('#8c5e34');
+    expect(ramp.base).toBe('#8c5e34');
+    expect(ramp.hi).not.toBe(ramp.base);
+    expect(ramp.shadow).not.toBe(ramp.base);
+    expect(ramp.deep).not.toBe(ramp.shadow);
+    expect(celShiftHex('#8c5e34', 24)).toBe(ramp.hi);
+
+    expect(styleAInnerAlpha(1.2)).toBe(1);
+    expect(styleAInnerAlpha(0.5)).toBeCloseTo(0.35, 3);
+    expect(styleAInnerAlpha(0.75)).toBeGreaterThan(0.35);
+    expect(styleAInnerAlpha(0.75)).toBeLessThan(1);
+  });
+
+  it('smoothly interpolates entity movement at 60 FPS, snaps teleports, and freezes on pause', () => {
+    const world = createInitialWorld(20);
+    const horse = createGeneratedHorse('h_smooth', 'warmblood');
+    horse.x = 10.5;
+    horse.y = 10.5;
+    horse.gait = 'walk';
+    horse.animPhase = 0;
+    world.horses = [horse];
+    world.staff = [];
+    world.guests = [];
+    world.clock.speed = 1;
+
+    // Initial frame registers position at (10.5, 10.5)
+    let { store } = updateWorldRenderAnimations(world, 1.0);
+    expect(store.entities.get('h_smooth')?.renderX).toBeCloseTo(10.5, 4);
+
+    // Sim advances 1 tile East on next 10Hz tick -> 16ms later renderX interpolates smoothly partway!
+    horse.x = 11.5;
+    horse.animPhase = 0.6;
+    ({ store } = updateWorldRenderAnimations(world, 1.016));
+    const midX = store.entities.get('h_smooth')!.renderX;
+    expect(midX).toBeGreaterThan(10.55);
+    expect(midX).toBeLessThan(11.45);
+
+    // Pausing freezes renderX and simTimeSec right in place
+    world.clock.speed = 0;
+    const pausedSimTime = store.simTimeSec;
+    ({ store } = updateWorldRenderAnimations(world, 1.5));
+    expect(store.entities.get('h_smooth')!.renderX).toBeCloseTo(midX, 5);
+    expect(store.simTimeSec).toBeCloseTo(pausedSimTime, 5);
+
+    // Large teleport (> 2.2 tiles) snaps cleanly instead of gliding across the estate
+    world.clock.speed = 1;
+    horse.x = 16.5;
+    horse.y = 16.5;
+    ({ store } = updateWorldRenderAnimations(world, 1.516));
+    expect(store.entities.get('h_smooth')!.renderX).toBeCloseTo(16.5, 4);
+    expect(store.entities.get('h_smooth')!.renderY).toBeCloseTo(16.5, 4);
+  });
+
+  it('triggers Dutch stall half-doors when entering/exiting and closes smoothly afterward', () => {
+    const world = createInitialWorld(20);
+    world.cash = 50000;
+    for (let vy = 7; vy <= 12; vy++) {
+      for (let vx = 8; vx <= 13; vx++) world.heights[vy][vx] = 0;
+    }
+    for (let y = 7; y <= 11; y++) {
+      for (let x = 8; x <= 12; x++) {
+        world.tiles[y][x].surface = 'grass';
+        world.tiles[y][x].object = null;
+      }
+    }
+    expect(applyRectBuild(world, 'barn_rect', { x: 9, y: 8 }, { x: 11, y: 10 }, 'fence_wood', 0).ok).toBe(
+      true
+    );
+    expect(applyTileTool(world, 'obj_stall', 9, 8, 0).ok).toBe(true); // opens South into (9, 9)
+
+    const horse = createGeneratedHorse('h_stall', 'arabian');
+    horse.x = 9.5;
+    horse.y = 8.95; // straddling the South Dutch door threshold at y = 8.96
+    horse.gait = 'walk';
+    world.horses = [horse];
+    world.staff = [];
+    world.clock.speed = 1;
+
+    const triggered = collectTriggeredStallDoors(world);
+    expect(triggered.has(8 * world.size + 9)).toBe(true);
+
+    // Advance 0.5s -> Dutch door opens fully
+    let t = 0;
+    let store;
+    for (let i = 0; i < 10; i++) {
+      t += 0.05;
+      ({ store } = updateWorldRenderAnimations(world, t));
+    }
+    expect(getStallDoorOpenAmount(store, 9, 8, world.size)).toBe(1);
+
+    // Horse settles inside stall center resting -> door holds briefly then closes cleanly to 0
+    horse.y = 8.45;
+    horse.gait = 'rest';
+    for (let i = 0; i < 20; i++) {
+      t += 0.06;
+      ({ store } = updateWorldRenderAnimations(world, t));
+    }
+    expect(getStallDoorOpenAmount(store, 9, 8, world.size)).toBe(0);
+  });
+
+  it('wraps fixed-capacity particle ring buffer cleanly and scales wind by weather', () => {
+    const pool = createParticlePool();
+    for (let i = 0; i < MAX_MICRO_PARTICLES + 20; i++) {
+      emitMicroParticle(pool, 'dust', 5, 5, 1, 0.1, 0, 2, 0.5, 2, '#ebd8b2');
+    }
+    expect(pool.items.length).toBe(MAX_MICRO_PARTICLES);
+    expect(pool.cursor).toBe(20);
+
+    const world = createInitialWorld(16);
+    world.clock.speed = 1;
+    const { store } = updateWorldRenderAnimations(world, 0.1);
+    const updated = stepWorldParticles(world, store, 0.05, new Set());
+    expect(updated.items.length).toBe(MAX_MICRO_PARTICLES);
+
+    // Rainy wind amplitude exceeds sunny wind amplitude at same phase
+    const sunnyPeak = Math.abs(sampleWindField(4, 4, 1.0, 'sunny'));
+    const rainyPeak = Math.abs(sampleWindField(4, 4, 1.0, 'rainy'));
+    expect(rainyPeak).toBeGreaterThan(sunnyPeak);
+  });
+});

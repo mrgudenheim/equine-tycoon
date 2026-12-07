@@ -55,6 +55,8 @@ export function FeedRoomModal({
   const season = getSeasonInfo(world.clock.month);
   const cap = getFeedStorageCapacity(world);
   const used = getUsedFeedStorage(world);
+  const freeSpace = Math.max(0, cap - used);
+  const fillPct = cap > 0 ? Math.min(100, Math.round((used / cap) * 100)) : 0;
   const hayBins = countBarnHayBins(world);
   const dailyEst = estimateEstateDailyFeedCost(world);
 
@@ -79,11 +81,11 @@ export function FeedRoomModal({
           </div>
           <div className="top-group" style={{ fontSize: 12 }}>
             <span>
-              Storage:{' '}
+              Total Capacity:{' '}
               <strong>
                 {used} / {cap}
               </strong>{' '}
-              ({hayBins} Hay Bins)
+              units
             </span>
             <span>·</span>
             <span>
@@ -93,6 +95,55 @@ export function FeedRoomModal({
         </div>
 
         <div className="modal-body">
+          <div
+            className="feed-restock-bar"
+            style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6, marginBottom: 8 }}
+          >
+            <div
+              style={{
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'baseline',
+                gap: 8,
+                flexWrap: 'wrap',
+                fontSize: 12,
+              }}
+            >
+              <span>
+                <strong>📦 Feed Storage Capacity:</strong>{' '}
+                <strong>
+                  {used} / {cap} units
+                </strong>{' '}
+                <span style={{ color: freeSpace === 0 ? '#a82f25' : '#2f6d3b', fontWeight: 600 }}>
+                  ({freeSpace === 0 ? 'Full' : `${freeSpace} free`})
+                </span>
+              </span>
+              <span style={{ fontSize: 11, color: '#5a4e3f' }}>
+                100 base + {hayBins * 120} from {hayBins} {hayBins === 1 ? 'Hay Bin' : 'Hay Bins'}{' '}
+                (+120 each)
+              </span>
+            </div>
+            <div
+              style={{
+                height: 8,
+                background: '#d6ccb8',
+                border: '1px solid #8a7c65',
+                borderRadius: 4,
+                overflow: 'hidden',
+              }}
+              aria-label={`Feed storage ${used} of ${cap} units (${fillPct}%)`}
+            >
+              <div
+                style={{
+                  width: `${fillPct}%`,
+                  height: '100%',
+                  background: fillPct >= 95 ? '#c74636' : fillPct >= 75 ? '#d49a2a' : '#4d8b47',
+                  transition: 'width 0.2s ease',
+                }}
+              />
+            </div>
+          </div>
+
           <div className="feed-restock-bar">
             <label style={{ display: 'flex', alignItems: 'center', gap: 6, cursor: 'pointer' }}>
               <input

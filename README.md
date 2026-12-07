@@ -11,8 +11,9 @@
 ### Custom Isometric Construction & 6 Playable Biomes
 - **6 Playable Biomes & Randomized Terrain**: Start any scenario or sandbox in **Countryside Meadow**, **Kentucky Bluegrass** (+40% pasture regrowth), **Red Rock Ranch** (sunny skies, higher thirst), **Alpine Highlands** (scenic mountain peaks, rockier hooves), **Coastal Cliffs** (mild winters, salty wood fence wear), or **Autumn Maple Hollow** (+0.9 scenic trails & harvest discounts)—each generating fresh seeded terrain, biome-styled rock cliffs, natural streams, and gameplay modifiers.
 - **4-Way Rotatable Terrain, Rotatable Objects (`T`), Sheer Cliffs, Waterfalls & 3D Bridges**: Sculpt hills up to 12 elevation tiers with **Smooth** or **Sheer Cliff** raise/lower slope modes, paint custom **Waterfalls & Flowing Streams** (complete with curved bends, T-splits/merges, and scenic bonuses for nearby Bridle Trails & Cross-Country courses), span ponds and gentle streams with auto-orienting **3D Timber Bridges**, rotate stalls, jumps, obstacles, grandstands, shelters, boulders, and props 90° (`T`), and tuck benches, trash bins, and hitching posts neatly along curbed gravel, cobblestone, and twin-track bridle paths.
-- **Piece-by-Piece Timber Barns & Aisleway Rules**: Lay barn foundations, walls, windows, and **animated bi-parting sliding barn doors**—enclosed rooms automatically generate shingled roofs with a **Roof Cutaway (`R`)** toggle to place 4-walled Dutch V-yoke stalls (with wrought-iron grilles, hay mangers, water buckets & salt licks), hay bins, tack racks, and wash bays inside. Horses and staff route along clear barn aisleways and enter stalls through their rotated front door (with directional placement arrows and Inspector warnings).
-- **Dynamic Fenced Pastures & Animated Gates**: Enclose any 4+ tile meadow with Wood, White Estate, or **3D Dry-Stack Stone Walls** plus **animated swinging Pasture Gates**, Water Troughs, Heated Auto-Waterers, Hay Feeders, Run-In Shelters, and Carrot Treat Stands.
+- **Piece-by-Piece Timber Barns & Aisleway Rules**: Lay barn foundations, board-and-batten walls, sky-reflecting windows, and **animated bi-parting sliding barn doors**—enclosed rooms automatically generate shingled roofs (with a wind-turning golden cupola weathervane) and a **Roof Cutaway (`R`)** toggle to place 4-walled Dutch V-yoke stalls (with wrought-iron grilles, **animated swinging Dutch stall half-doors**, hay mangers, water buckets & salt licks), hay bins, tack racks, and wash bays inside. Horses and staff route along clear barn aisleways and enter stalls through their rotated front door (with directional placement arrows and Inspector warnings).
+- **Dynamic Fenced Pastures & Animated Gates**: Enclose any 4+ tile meadow with Style A cast-shadowed Wood, White Estate, or **3D Dry-Stack Stone Walls** plus **animated swinging Pasture Gates**, galvanized Water Troughs, Heated Auto-Waterers, Hay Feeders, Run-In Shelters, and Carrot Treat Stands.
+- **Unified Style A Art, 60 FPS Smooth Animations & Vector Toolbar Icons**: Cohesive warm-espresso-inked cel-shaded isometric art across horses, riders, staff (with animated handheld role tools), guests, spinning-wheel utility tractors, X-foot show jumps, foliage, and miniature 1:1 Style A Build Toolbar thumbnails—backed by 60 FPS sub-tick interpolation, unified wind sway, and zero-GC hoof-dust, water-splash, straw, exhaust & sparkle micro-particles.
 - **Bulldoze (`X`) & 40-Step Undo (`Ctrl+Z`)**: Full-height wall/fence removal and snapshot undo.
 
 ### Horses, Coat Genetics & Breeding Barn
@@ -74,7 +75,7 @@ npm run dev
 # Run TypeScript typechecking
 npm run typecheck
 
-# Run the Vitest unit & integration test suite (67 tests across 11 suites)
+# Run the Vitest unit & integration test suite (71 tests across 12 suites)
 npm run test
 
 # Build the static production bundle into dist/

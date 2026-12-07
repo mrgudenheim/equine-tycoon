@@ -9,6 +9,12 @@ import type {
   WorldState,
 } from '../sim/types';
 import { vertexToIso, type ScreenPoint } from './isoMath';
+import {
+  STYLE_A_INK_INNER,
+  STYLE_A_INK_OUTER,
+  drawStyleAEllipseShadow,
+  styleACelRamp,
+} from './styleA';
 
 /* ---------------- Style A: Sculpted Cozy Vector Helpers ---------------- */
 
@@ -1830,9 +1836,11 @@ export function drawHorseSprite(
   horse: Horse,
   cameraRotation: Rotation,
   isSelected: boolean,
-  scale = 1
+  scale = 1,
+  renderAnimPhase?: number
 ): void {
-  const { appearance, gait, animPhase } = horse;
+  const { appearance, gait } = horse;
+  const animPhase = renderAnimPhase ?? horse.animPhase;
   // Accurate 4-way isometric view facing:
   // 0 = NE (up-right, away), 1 = SE (down-right, front), 2 = SW (down-left, front), 3 = NW (up-left, away)
   const viewFacing = (((horse.facing - cameraRotation) % 4) + 4) % 4;
@@ -1917,12 +1925,18 @@ export function drawLeadRope(
   world: WorldState,
   staff: StaffMember,
   horse: Horse,
-  rot: Rotation
+  rot: Rotation,
+  staffPos?: { x: number; y: number },
+  horsePos?: { x: number; y: number }
 ): void {
+  const sxWorld = staffPos ? staffPos.x : staff.x;
+  const syWorld = staffPos ? staffPos.y : staff.y;
+  const hxWorld = horsePos ? horsePos.x : horse.x;
+  const hyWorld = horsePos ? horsePos.y : horse.y;
   // Only render the lead rope once the handler is actually beside the horse
-  if (Math.hypot(staff.x - horse.x, staff.y - horse.y) > 2.6) return;
-  const sPt = entityPosToIso(staff.x, staff.y, world, rot);
-  const hPt = entityPosToIso(horse.x, horse.y, world, rot);
+  if (Math.hypot(sxWorld - hxWorld, syWorld - hyWorld) > 2.6) return;
+  const sPt = entityPosToIso(sxWorld, syWorld, world, rot);
+  const hPt = entityPosToIso(hxWorld, hyWorld, world, rot);
 
   const handX = sPt.sx;
   const handY = sPt.sy - 10;
@@ -1999,18 +2013,31 @@ function getScreenWalkDir(
   };
 }
 
+type StyleAPersonTool =
+  | 'none'
+  | 'pitchfork'
+  | 'brush'
+  | 'vet_kit'
+  | 'hammer'
+  | 'watering_can'
+  | 'crop'
+  | 'treat_bag'
+  | 'camera';
+
 interface StyleAPersonOptions {
   id: string;
   shirtHex: string;
   pantsHex: string;
   bootHex: string;
   walking: boolean;
+  working?: boolean;
   animPhase: number;
   flipX: number;
   facingAway: boolean;
   headwear: 'cap' | 'helmet' | 'trail_hat' | 'none';
   hatHex: string;
   accent?: 'vet_cross' | 'farrier_apron' | 'trainer_collar' | 'vest' | 'none';
+  tool?: StyleAPersonTool;
   seated?: boolean;
 }
 
@@ -2021,248 +2048,553 @@ function drawStyleAPerson(ctx: CanvasRenderingContext2D, opts: StyleAPersonOptio
     pantsHex,
     bootHex,
     walking,
+    working = false,
     animPhase,
     flipX,
     facingAway,
     headwear,
     hatHex,
     accent = 'none',
+    tool = 'none',
     seated = false,
   } = opts;
 
   const h = hashStringId(id);
   const skinHex = SKIN_TONES[h % SKIN_TONES.length];
   const hairHex = HAIR_TONES[(h >> 3) % HAIR_TONES.length];
+  const shirtRamp = styleACelRamp(shirtHex);
+  const pantsRamp = styleACelRamp(pantsHex);
+  const bootRamp = styleACelRamp(bootHex);
+  const hatRamp = styleACelRamp(hatHex);
 
-  const stride = walking && !seated ? Math.sin(animPhase) * 2.9 : 0;
-  const armSwing = walking && !seated ? Math.sin(animPhase) * 2.4 : 0;
-  const bob = walking && !seated ? Math.abs(Math.sin(animPhase)) * -0.9 : 0;
+  const stride = walking && !seated ? Math.sin(animPhase) * 3.1 : 0;
+  const kneeLiftNear = walking && !seated ? Math.max(0, Math.cos(animPhase)) * 1.1 : 0;
+  const kneeLiftFar = walking && !seated ? Math.max(0, -Math.cos(animPhase)) * 1.1 : 0;
+  const workWave = working && !seated ? Math.sin(animPhase * 2.2) : 0;
+  const armSwing =
+    seated
+      ? 3.4
+      : working
+        ? 2.2 + workWave * 2.3
+        : walking
+          ? Math.sin(animPhase) * 2.5
+          : Math.sin(animPhase * 0.5) * 0.25;
+  const bob =
+    seated
+      ? 0
+      : walking
+        ? Math.abs(Math.sin(animPhase)) * -1.0
+        : working
+          ? Math.abs(workWave) * -0.55
+          : Math.sin(animPhase * 0.55) * 0.16;
 
   ctx.save();
   ctx.scale(flipX, 1);
   ctx.translate(0, bob);
 
-  // 1. Far arm (behind torso, shaded darker)
-  ctx.strokeStyle = shadeHex(shirtHex, -26);
-  ctx.lineWidth = 2.0;
-  ctx.lineCap = 'round';
-  ctx.beginPath();
-  ctx.moveTo(1.8, -14.2);
-  ctx.lineTo(2.4 + (seated ? 2.4 : -armSwing), seated ? -11.5 : -9.4);
-  ctx.stroke();
-  ctx.fillStyle = shadeHex(skinHex, -16);
-  ctx.beginPath();
-  ctx.arc(2.4 + (seated ? 2.4 : -armSwing), seated ? -11.5 : -9.4, 0.95, 0, Math.PI * 2);
-  ctx.fill();
-
-  // 2. Articulated legs + boots (2-tone near/far depth!)
-  if (!seated) {
-    const drawLeg = (hipX: number, swing: number, isNear: boolean) => {
-      const footX = hipX + swing;
-      const footY = isNear ? -0.6 : -1.4;
-      const kneeX = hipX + swing * 0.55 + (swing > 0 ? 0.6 : 0.1);
-      const kneeY = -4.2;
-
-      // Trousers (upper leg)
-      ctx.strokeStyle = isNear ? pantsHex : shadeHex(pantsHex, -22);
-      ctx.lineWidth = 2.5;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(hipX, -7.8);
-      ctx.lineTo(kneeX, kneeY);
-      ctx.lineTo(footX, footY - 1.8);
-      ctx.stroke();
-
-      // Riding / work boot
-      ctx.strokeStyle = isNear ? bootHex : shadeHex(bootHex, -18);
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.moveTo(kneeX * 0.35 + footX * 0.65, kneeY * 0.35 + (footY - 1.8) * 0.65);
-      ctx.lineTo(footX, footY);
-      ctx.lineTo(footX + 1.4, footY);
-      ctx.stroke();
-    };
-    drawLeg(1.2, -stride, false);
-    drawLeg(-1.1, stride, true);
-  } else {
-    // Seated trouser knee (when driving utility tractor)
-    ctx.strokeStyle = pantsHex;
-    ctx.lineWidth = 2.6;
+  // Seamless 2-pass continuous arm helper (single outer contour + inner sleeve fill, zero elbow ring!)
+  const drawContinuousArm = (
+    sx: number,
+    sy: number,
+    ex: number,
+    ey: number,
+    hx: number,
+    hy: number,
+    innerWidth: number,
+    sleeveCol: string,
+    sleeveHiCol: string | null,
+    handCol: string
+  ) => {
     ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+    // Pass 1: single unified espresso ink silhouette (~0.55px border per side)
+    ctx.strokeStyle = STYLE_A_INK_OUTER;
+    ctx.lineWidth = innerWidth + 1.1;
     ctx.beginPath();
-    ctx.moveTo(-0.5, -7.8);
-    ctx.lineTo(3.4, -7.0);
-    ctx.lineTo(3.6, -4.0);
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(ex, ey);
+    ctx.lineTo(hx, hy);
     ctx.stroke();
+    // Pass 2: continuous inner sleeve fill
+    ctx.strokeStyle = sleeveCol;
+    ctx.lineWidth = innerWidth;
+    ctx.beginPath();
+    ctx.moveTo(sx, sy);
+    ctx.lineTo(ex, ey);
+    ctx.lineTo(hx, hy);
+    ctx.stroke();
+    // Subtle sunlit upper-sleeve highlight (no joint border)
+    if (sleeveHiCol) {
+      ctx.strokeStyle = sleeveHiCol;
+      ctx.lineWidth = innerWidth * 0.45;
+      ctx.beginPath();
+      ctx.moveTo(sx - 0.35, sy);
+      ctx.lineTo(ex - 0.25, ey);
+      ctx.stroke();
+    }
+    // Clean proportional hand
+    ctx.fillStyle = handCol;
+    ctx.strokeStyle = STYLE_A_INK_OUTER;
+    ctx.lineWidth = 0.55;
+    ctx.beginPath();
+    ctx.arc(hx, hy, 0.98, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  };
+
+  // Seamless 2-pass continuous leg + boot helper (zero knee or ankle border rings!)
+  const drawContinuousLeg = (
+    hipX: number,
+    hipY: number,
+    kneeX: number,
+    kneeY: number,
+    ankleX: number,
+    ankleY: number,
+    pantsCol: string,
+    bootCol: string,
+    isNear: boolean
+  ) => {
+    const toeX = ankleX + 1.65;
+    const toeY = ankleY + 0.18;
+    ctx.lineCap = 'round';
+    ctx.lineJoin = 'round';
+
+    // Pass 1: single unified outer silhouette from hip -> knee -> ankle -> toe
+    ctx.strokeStyle = STYLE_A_INK_OUTER;
+    ctx.lineWidth = 3.5;
+    ctx.beginPath();
+    ctx.moveTo(hipX, hipY);
+    ctx.lineTo(kneeX, kneeY);
+    ctx.lineTo(ankleX, ankleY);
+    ctx.lineTo(toeX, toeY);
+    ctx.stroke();
+
+    // Pass 2a: inner breeches / trousers fill (hip -> knee)
+    ctx.strokeStyle = pantsCol;
+    ctx.lineWidth = 2.45;
+    ctx.beginPath();
+    ctx.moveTo(hipX, hipY);
+    ctx.lineTo(kneeX, kneeY);
+    ctx.stroke();
+
+    // Pass 2b: inner riding/work boot shaft + foot fill (knee -> ankle -> toe)
+    const bootTopX = kneeX + (ankleX - kneeX) * 0.08;
+    const bootTopY = kneeY + (ankleY - kneeY) * 0.08;
+    ctx.strokeStyle = bootCol;
+    ctx.lineWidth = 2.3;
+    ctx.beginPath();
+    ctx.moveTo(bootTopX, bootTopY);
+    ctx.lineTo(ankleX, ankleY);
+    ctx.lineTo(toeX, toeY);
+    ctx.stroke();
+
+    // Subtle leather gloss glint on near boot
+    if (isNear) {
+      ctx.strokeStyle = 'rgba(255, 250, 240, 0.28)';
+      ctx.lineWidth = 0.55;
+      ctx.beginPath();
+      ctx.moveTo(bootTopX + 0.25, bootTopY + 0.45);
+      ctx.lineTo(ankleX + 0.2, ankleY - 0.45);
+      ctx.stroke();
+    }
+  };
+
+  // 1. Far arm (seamless 2-pass continuous arm, shaded deeper for 3D depth)
+  const farShoulderX = 2.0;
+  const farShoulderY = -15.3;
+  const farElbowX = seated ? 3.8 : 2.3 - armSwing * 0.4;
+  const farElbowY = seated ? -13.0 : -12.6;
+  const farHandX = seated ? 5.6 : 2.6 - armSwing * 0.85;
+  const farHandY = seated ? -12.0 : working ? -11.4 - workWave * 0.8 : -10.0;
+  drawContinuousArm(
+    farShoulderX,
+    farShoulderY,
+    farElbowX,
+    farElbowY,
+    farHandX,
+    farHandY,
+    1.95,
+    shirtRamp.shadow,
+    null,
+    shadeHex(skinHex, -16)
+  );
+
+  // 2. Seamless 2-pass Style A legs + tall riding/work boots
+  if (!seated) {
+    const drawStandingLeg = (hipX: number, swing: number, lift: number, isNear: boolean) => {
+      const hipY = -8.5;
+      const kneeX = hipX + swing * 0.52 + (swing > 0 ? 0.65 : 0.15);
+      const kneeY = -4.5 - lift * 0.5;
+      const ankleX = hipX + swing;
+      const ankleY = (isNear ? -0.9 : -1.55) - lift;
+      drawContinuousLeg(
+        hipX,
+        hipY,
+        kneeX,
+        kneeY,
+        ankleX,
+        ankleY,
+        isNear ? pantsRamp.base : pantsRamp.shadow,
+        isNear ? bootRamp.base : bootRamp.deep,
+        isNear
+      );
+    };
+    drawStandingLeg(1.2, -stride, kneeLiftFar, false);
+    drawStandingLeg(-1.15, stride, kneeLiftNear, true);
+  } else {
+    // Seated breeches + tall boot resting on tractor footplate
+    drawContinuousLeg(-0.6, -8.4, 3.3, -7.2, 3.8, -3.7, pantsRamp.base, bootRamp.base, true);
   }
 
-  // 3. Volumetric shaded torso / jacket
-  const torsoGrad = ctx.createLinearGradient(-4.5, -16.5, 4.5, -7.5);
-  torsoGrad.addColorStop(0, shadeHex(shirtHex, 22));
-  torsoGrad.addColorStop(0.55, shirtHex);
-  torsoGrad.addColorStop(1, shadeHex(shirtHex, -26));
-
-  ctx.fillStyle = torsoGrad;
-  ctx.strokeStyle = OUTLINE_HEX;
-  ctx.lineWidth = 0.65;
+  // 3. Sculpted tapered Style A jacket / shirt torso (bezier contour with waist taper)
   ctx.beginPath();
-  ctx.roundRect(-4.1, -16.2, 8.2, 9.2, 2.5);
+  ctx.moveTo(-3.8, -15.8);
+  ctx.quadraticCurveTo(0, -16.7, 3.6, -15.6);
+  ctx.quadraticCurveTo(4.1, -12.0, 3.4, -8.2);
+  ctx.quadraticCurveTo(0, -7.5, -3.6, -8.2);
+  ctx.quadraticCurveTo(-4.3, -12.0, -3.8, -15.8);
+  ctx.closePath();
+  ctx.fillStyle = shirtRamp.base;
   ctx.fill();
+
+  // Cel-shaded highlight & shadow bands clipped inside torso
+  ctx.save();
+  ctx.clip();
+  ctx.fillStyle = shirtRamp.hi;
+  ctx.beginPath();
+  ctx.ellipse(-2.0, -13.2, 2.8, 4.8, -0.1, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = shirtRamp.shadow;
+  ctx.beginPath();
+  ctx.ellipse(2.8, -11.4, 2.4, 5.2, 0.08, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.restore();
+
+  // Crisp proportional warm espresso outer torso contour (matches mounted Style A rider)
+  ctx.strokeStyle = STYLE_A_INK_OUTER;
+  ctx.lineWidth = 0.78;
+  ctx.lineJoin = 'round';
+  ctx.beginPath();
+  ctx.moveTo(-3.8, -15.8);
+  ctx.quadraticCurveTo(0, -16.7, 3.6, -15.6);
+  ctx.quadraticCurveTo(4.1, -12.0, 3.4, -8.2);
+  ctx.quadraticCurveTo(0, -7.5, -3.6, -8.2);
+  ctx.quadraticCurveTo(-4.3, -12.0, -3.8, -15.8);
+  ctx.closePath();
   ctx.stroke();
 
-  // Dark belt line at waist
-  ctx.fillStyle = '#2c2119';
-  ctx.fillRect(-3.8, -8.5, 7.6, 1.2);
+  // Leather belt & brass buckle at waist
+  ctx.fillStyle = '#332216';
+  ctx.fillRect(-3.3, -9.15, 6.6, 1.25);
+  ctx.fillStyle = '#e8c151';
+  ctx.fillRect(0.2, -9.05, 1.25, 1.05);
 
-  // Role / archetype accents
+  // Role / archetype tailored accents
   if (accent === 'vet_cross') {
     ctx.fillStyle = '#d93838';
-    ctx.fillRect(-0.8, -14.2, 1.8, 4.4);
-    ctx.fillRect(-2.1, -12.9, 4.4, 1.8);
-    // Stethoscope loop around collar
-    ctx.strokeStyle = '#334155';
-    ctx.lineWidth = 0.8;
+    ctx.fillRect(-0.5, -14.3, 1.7, 4.2);
+    ctx.fillRect(-1.75, -13.05, 4.2, 1.7);
+    ctx.strokeStyle = '#2d3a47';
+    ctx.lineWidth = 0.75;
     ctx.beginPath();
-    ctx.arc(0.3, -15.4, 2.2, 0.2, Math.PI - 0.2);
+    ctx.arc(0.4, -15.4, 2.15, 0.2, Math.PI - 0.2);
     ctx.stroke();
   } else if (accent === 'farrier_apron') {
     ctx.fillStyle = '#8c5a32';
-    ctx.strokeStyle = OUTLINE_HEX;
+    ctx.strokeStyle = STYLE_A_INK_OUTER;
     ctx.lineWidth = 0.65;
     ctx.beginPath();
-    ctx.roundRect(-3.2, -12.6, 6.4, 6.2, 1.2);
+    ctx.roundRect(-3.0, -13.0, 6.0, 6.5, 1.3);
     ctx.fill();
     ctx.stroke();
-    ctx.fillStyle = '#e5be54';
-    ctx.fillRect(-0.8, -8.8, 1.6, 1.2);
+    ctx.fillStyle = '#e8c151';
+    ctx.fillRect(-0.7, -9.15, 1.4, 1.15);
   } else if (accent === 'trainer_collar') {
-    ctx.fillStyle = '#ffffff';
+    // Crisp white show-coat stock tie & lapel crease (matching Style A reference rider)
+    ctx.fillStyle = '#fbf8f0';
+    ctx.strokeStyle = STYLE_A_INK_INNER;
+    ctx.lineWidth = 0.55;
     ctx.beginPath();
-    ctx.moveTo(-0.5, -16.0);
-    ctx.lineTo(1.8, -16.0);
-    ctx.lineTo(0.8, -13.4);
+    ctx.moveTo(-0.6, -16.0);
+    ctx.lineTo(1.85, -15.9);
+    ctx.lineTo(0.75, -12.9);
     ctx.closePath();
     ctx.fill();
+    ctx.stroke();
   } else if (accent === 'vest') {
-    ctx.fillStyle = shadeHex(shirtHex, -28);
-    ctx.fillRect(-3.6, -15.4, 2.1, 7.0);
-    ctx.fillRect(1.5, -15.4, 2.1, 7.0);
+    ctx.fillStyle = shirtRamp.deep;
+    ctx.strokeStyle = STYLE_A_INK_INNER;
+    ctx.lineWidth = 0.55;
+    ctx.fillRect(-3.3, -15.4, 1.95, 6.4);
+    ctx.fillRect(1.45, -15.4, 1.95, 6.4);
+    ctx.beginPath();
+    ctx.moveTo(-1.35, -15.4);
+    ctx.lineTo(-1.35, -9.0);
+    ctx.moveTo(1.45, -15.4);
+    ctx.lineTo(1.45, -9.0);
+    ctx.stroke();
   }
 
-  // 4. Near swinging arm + hand
-  const handX = -1.6 + (seated ? 4.4 : armSwing);
-  const handY = seated ? -11.4 : -9.2;
-  ctx.strokeStyle = shadeHex(shirtHex, 14);
-  ctx.lineWidth = 2.1;
+  // 4. Near seamless 2-pass arm + animated handheld role tool
+  const nearShoulderX = -2.25;
+  const nearShoulderY = -15.15;
+  const nearElbowX = seated ? 0.5 : -2.15 + armSwing * 0.5;
+  const nearElbowY = seated ? -12.2 : working ? -12.6 - workWave * 0.5 : -12.2;
+  const handX = seated ? 3.8 : -1.25 + armSwing;
+  const handY = seated ? -11.6 : working ? -11.4 + workWave * 1.4 : -9.6;
+
+  // Draw sleeve without hand yet if holding a tool behind hand, then tool, then hand cleanly on top
   ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  ctx.strokeStyle = STYLE_A_INK_OUTER;
+  ctx.lineWidth = 3.2;
   ctx.beginPath();
-  ctx.moveTo(-2.4, -14.4);
-  ctx.lineTo(-2.2 + (seated ? 1.8 : armSwing * 0.5), -11.6);
+  ctx.moveTo(nearShoulderX, nearShoulderY);
+  ctx.lineTo(nearElbowX, nearElbowY);
   ctx.lineTo(handX, handY);
   ctx.stroke();
-  ctx.fillStyle = skinHex;
-  ctx.strokeStyle = OUTLINE_HEX;
-  ctx.lineWidth = 0.5;
+  ctx.strokeStyle = shirtRamp.base;
+  ctx.lineWidth = 2.1;
   ctx.beginPath();
-  ctx.arc(handX, handY, 1.05, 0, Math.PI * 2);
+  ctx.moveTo(nearShoulderX, nearShoulderY);
+  ctx.lineTo(nearElbowX, nearElbowY);
+  ctx.lineTo(handX, handY);
+  ctx.stroke();
+  ctx.strokeStyle = shirtRamp.hi;
+  ctx.lineWidth = 0.95;
+  ctx.beginPath();
+  ctx.moveTo(nearShoulderX - 0.35, nearShoulderY);
+  ctx.lineTo(nearElbowX - 0.25, nearElbowY);
+  ctx.stroke();
+
+  // Handheld Role Tool attached directly to near hand socket
+  if (!seated && tool !== 'none') {
+    ctx.save();
+    ctx.translate(handX, handY);
+    const toolTilt = working ? workWave * 0.45 : walking ? Math.sin(animPhase) * 0.14 : 0;
+    ctx.rotate(toolTilt);
+
+    if (tool === 'pitchfork') {
+      // Wooden pitchfork shaft + 3 forged iron tines
+      ctx.strokeStyle = STYLE_A_INK_OUTER;
+      ctx.lineWidth = 1.9;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(-2.5, -5.5);
+      ctx.lineTo(4.2, 6.2);
+      ctx.stroke();
+      ctx.strokeStyle = '#a87743';
+      ctx.lineWidth = 1.05;
+      ctx.stroke();
+      // Iron tines
+      ctx.strokeStyle = '#2d3238';
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.moveTo(2.6, 5.4);
+      ctx.lineTo(5.8, 5.4);
+      ctx.moveTo(2.8, 5.4);
+      ctx.lineTo(3.4, 8.6);
+      ctx.moveTo(4.2, 5.4);
+      ctx.lineTo(4.8, 8.8);
+      ctx.moveTo(5.6, 5.4);
+      ctx.lineTo(6.2, 8.6);
+      ctx.stroke();
+    } else if (tool === 'brush') {
+      ctx.fillStyle = '#b57b42';
+      ctx.strokeStyle = STYLE_A_INK_OUTER;
+      ctx.lineWidth = 0.65;
+      ctx.beginPath();
+      ctx.ellipse(2.2, 0.2, 2.2, 1.15, 0.25, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else if (tool === 'vet_kit') {
+      ctx.fillStyle = '#f5f2ea';
+      ctx.strokeStyle = STYLE_A_INK_OUTER;
+      ctx.lineWidth = 0.65;
+      ctx.beginPath();
+      ctx.roundRect(-0.8, 0.2, 4.5, 3.5, 0.75);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#d93838';
+      ctx.fillRect(1.05, 0.85, 0.85, 2.15);
+      ctx.fillRect(0.4, 1.5, 2.15, 0.85);
+    } else if (tool === 'hammer') {
+      ctx.strokeStyle = '#8f5d32';
+      ctx.lineWidth = 1.15;
+      ctx.beginPath();
+      ctx.moveTo(0, 1.5);
+      ctx.lineTo(3.8, -3.5);
+      ctx.stroke();
+      ctx.fillStyle = '#3b424a';
+      ctx.strokeStyle = STYLE_A_INK_OUTER;
+      ctx.lineWidth = 0.6;
+      ctx.beginPath();
+      ctx.roundRect(2.1, -5.0, 3.3, 1.8, 0.45);
+      ctx.fill();
+      ctx.stroke();
+    } else if (tool === 'watering_can') {
+      ctx.fillStyle = '#4f9c5b';
+      ctx.strokeStyle = STYLE_A_INK_OUTER;
+      ctx.lineWidth = 0.65;
+      ctx.beginPath();
+      ctx.roundRect(-0.5, 0, 4.1, 3.3, 0.75);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = '#4f9c5b';
+      ctx.lineWidth = 1.05;
+      ctx.beginPath();
+      ctx.moveTo(3.4, 2.3);
+      ctx.lineTo(6.0, 0.6);
+      ctx.stroke();
+    } else if (tool === 'crop') {
+      ctx.strokeStyle = STYLE_A_INK_OUTER;
+      ctx.lineWidth = 0.95;
+      ctx.beginPath();
+      ctx.moveTo(-0.5, 0.5);
+      ctx.lineTo(6.0, -3.8);
+      ctx.stroke();
+    } else if (tool === 'treat_bag') {
+      ctx.fillStyle = '#d6a465';
+      ctx.strokeStyle = STYLE_A_INK_OUTER;
+      ctx.lineWidth = 0.65;
+      ctx.beginPath();
+      ctx.roundRect(-0.8, 0.2, 3.3, 3.7, 0.65);
+      ctx.fill();
+      ctx.stroke();
+      // Carrot top peeking out
+      ctx.fillStyle = '#4e963d';
+      ctx.fillRect(0.3, -0.95, 1.25, 1.15);
+    } else if (tool === 'camera') {
+      ctx.fillStyle = '#2d3138';
+      ctx.strokeStyle = STYLE_A_INK_OUTER;
+      ctx.lineWidth = 0.6;
+      ctx.beginPath();
+      ctx.roundRect(-0.2, -0.8, 3.5, 2.3, 0.55);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#92c7e0';
+      ctx.beginPath();
+      ctx.arc(1.65, 0.35, 0.8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
+  ctx.fillStyle = skinHex;
+  ctx.strokeStyle = STYLE_A_INK_OUTER;
+  ctx.lineWidth = 0.55;
+  ctx.beginPath();
+  ctx.arc(handX, handY, 1.0, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
-  // 5. Head, Hair & Headwear
-  const headY = -19.5;
-  // Hair back volume
+  // 5. Sleek Proportional Style A Head, Hair & Headwear
+  const headY = -19.8;
+  // Back hair bun / volume
   ctx.fillStyle = hairHex;
+  ctx.strokeStyle = STYLE_A_INK_OUTER;
+  ctx.lineWidth = 0.65;
   ctx.beginPath();
-  ctx.arc(-0.9, headY + 0.1, 3.2, 0, Math.PI * 2);
+  ctx.arc(-1.15, headY + 0.35, 2.55, 0, Math.PI * 2);
   ctx.fill();
+  ctx.stroke();
 
-  // Warm shaded face
-  const faceGrad = ctx.createRadialGradient(0.8, headY - 0.8, 0.5, 0.2, headY, 3.6);
-  faceGrad.addColorStop(0, shadeHex(skinHex, 14));
-  faceGrad.addColorStop(1, shadeHex(skinHex, -12));
+  // Warm cel-shaded face
+  const faceGrad = ctx.createRadialGradient(0.9, headY - 0.7, 0.4, 0.2, headY, 3.2);
+  faceGrad.addColorStop(0, shadeHex(skinHex, 15));
+  faceGrad.addColorStop(0.7, skinHex);
+  faceGrad.addColorStop(1, shadeHex(skinHex, -16));
   ctx.fillStyle = faceGrad;
-  ctx.strokeStyle = OUTLINE_HEX;
-  ctx.lineWidth = 0.75;
+  ctx.strokeStyle = STYLE_A_INK_OUTER;
+  ctx.lineWidth = 0.72;
   ctx.beginPath();
-  ctx.arc(0.2, headY, 3.3, 0, Math.PI * 2);
+  ctx.ellipse(0.25, headY, 2.95, 3.05, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
   if (facingAway) {
-    // Full hair covering back of head when walking away
     ctx.fillStyle = hairHex;
+    ctx.strokeStyle = STYLE_A_INK_OUTER;
+    ctx.lineWidth = 0.72;
     ctx.beginPath();
-    ctx.arc(0, headY, 3.25, 0, Math.PI * 2);
+    ctx.arc(0, headY, 2.95, 0, Math.PI * 2);
     ctx.fill();
+    ctx.stroke();
   } else {
-    // Subtle eyes when facing forward
-    ctx.fillStyle = '#1f1712';
+    // Crisp expressive eyes
+    ctx.fillStyle = STYLE_A_INK_OUTER;
     ctx.beginPath();
-    ctx.arc(1.7, headY - 0.2, 0.5, 0, Math.PI * 2);
-    ctx.arc(0.3, headY - 0.1, 0.45, 0, Math.PI * 2);
+    ctx.arc(1.7, headY - 0.05, 0.42, 0, Math.PI * 2);
+    ctx.arc(0.45, headY, 0.38, 0, Math.PI * 2);
     ctx.fill();
   }
 
-  // Headwear
+  // Style A Headwear with sleek proportional outer contour & highlight sheen
   if (headwear === 'helmet') {
-    ctx.fillStyle = hatHex;
-    ctx.strokeStyle = OUTLINE_HEX;
+    ctx.fillStyle = hatRamp.base;
+    ctx.strokeStyle = STYLE_A_INK_OUTER;
     ctx.lineWidth = 0.75;
     ctx.beginPath();
-    ctx.arc(0.1, headY - 0.6, 3.55, Math.PI * 0.94, Math.PI * 2.08);
+    ctx.arc(0.15, headY - 0.6, 3.25, Math.PI * 0.94, Math.PI * 2.08);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    // Visor brim
-    ctx.strokeStyle = hatHex;
-    ctx.lineWidth = 1.3;
+    // Sculpted visor peak
+    ctx.fillStyle = hatRamp.deep;
+    ctx.lineWidth = 0.62;
     ctx.beginPath();
-    ctx.moveTo(2.4, headY - 0.5);
-    ctx.lineTo(4.7, headY - 0.1);
+    ctx.moveTo(2.0, headY - 0.85);
+    ctx.quadraticCurveTo(3.9, headY - 0.6, 4.7, headY + 0.05);
+    ctx.lineTo(2.3, headY - 0.1);
+    ctx.closePath();
+    ctx.fill();
     ctx.stroke();
-    // Helmet sheen
-    ctx.fillStyle = 'rgba(255, 255, 255, 0.34)';
+    // Crisp glossy helmet specular crescent
+    ctx.fillStyle = 'rgba(255, 255, 255, 0.40)';
     ctx.beginPath();
-    ctx.ellipse(-0.6, headY - 2.3, 1.3, 0.6, -0.3, 0, Math.PI * 2);
+    ctx.ellipse(-0.6, headY - 2.3, 1.3, 0.55, -0.28, 0, Math.PI * 2);
     ctx.fill();
   } else if (headwear === 'cap') {
-    ctx.fillStyle = hatHex;
-    ctx.strokeStyle = OUTLINE_HEX;
-    ctx.lineWidth = 0.75;
+    ctx.fillStyle = hatRamp.base;
+    ctx.strokeStyle = STYLE_A_INK_OUTER;
+    ctx.lineWidth = 0.72;
     ctx.beginPath();
-    ctx.arc(0, headY - 0.7, 3.5, Math.PI * 0.96, Math.PI * 2.05);
+    ctx.arc(0.05, headY - 0.7, 3.15, Math.PI * 0.96, Math.PI * 2.05);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    // Baseball / work cap peak
-    ctx.fillStyle = shadeHex(hatHex, -18);
+    // Sleek sculpted cap brim (clean tapered peak, never obscures face)
+    ctx.fillStyle = hatRamp.shadow;
+    ctx.lineWidth = 0.62;
     ctx.beginPath();
-    ctx.ellipse(2.6, headY - 0.6, 2.4, 0.95, 0.08, 0, Math.PI * 2);
+    ctx.moveTo(1.75, headY - 0.95);
+    ctx.quadraticCurveTo(3.85, headY - 0.95, 4.65, headY - 0.35);
+    ctx.quadraticCurveTo(3.55, headY - 0.1, 1.95, headY - 0.3);
+    ctx.closePath();
     ctx.fill();
     ctx.stroke();
   } else if (headwear === 'trail_hat') {
-    // Wide-brimmed western / trail sun hat
-    ctx.fillStyle = hatHex;
-    ctx.strokeStyle = OUTLINE_HEX;
-    ctx.lineWidth = 0.75;
+    ctx.fillStyle = hatRamp.base;
+    ctx.strokeStyle = STYLE_A_INK_OUTER;
+    ctx.lineWidth = 0.72;
     ctx.beginPath();
-    ctx.ellipse(0.1, headY - 1.2, 5.5, 1.7, -0.05, 0, Math.PI * 2);
+    ctx.ellipse(0.1, headY - 1.25, 5.2, 1.55, -0.05, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+    ctx.fillStyle = hatRamp.hi;
+    ctx.lineWidth = 0.68;
     ctx.beginPath();
-    ctx.roundRect(-2.6, headY - 4.4, 5.2, 3.4, 1.4);
+    ctx.roundRect(-2.4, headY - 4.2, 4.8, 3.1, 1.35);
     ctx.fill();
     ctx.stroke();
-    // Dark leather hatband
     ctx.fillStyle = '#4a2e1a';
-    ctx.fillRect(-2.5, headY - 1.9, 5.0, 0.9);
+    ctx.fillRect(-2.35, headY - 1.9, 4.7, 0.85);
   } else {
-    // Natural styled hair crown
     ctx.fillStyle = hairHex;
-    ctx.strokeStyle = OUTLINE_HEX;
-    ctx.lineWidth = 0.65;
+    ctx.strokeStyle = STYLE_A_INK_OUTER;
+    ctx.lineWidth = 0.72;
     ctx.beginPath();
-    ctx.arc(-0.1, headY - 0.8, 3.35, Math.PI * 0.9, Math.PI * 2.1);
+    ctx.arc(-0.05, headY - 0.75, 3.05, Math.PI * 0.9, Math.PI * 2.1);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
@@ -2280,9 +2612,14 @@ function drawStyleAPerson(ctx: CanvasRenderingContext2D, opts: StyleAPersonOptio
 function drawIsometricUtilityTractor(
   ctx: CanvasRenderingContext2D,
   dir: { flipX: number; facingAway: boolean },
-  drawDriver: (seatSx: number, seatSy: number) => void
+  drawDriver: (seatSx: number, seatSy: number) => void,
+  animPhase = 0,
+  moving = false
 ): void {
   const { flipX, facingAway } = dir;
+  // Subtle engine idle / driving vibration on chassis & hood
+  const engineVib = Math.sin(animPhase * (moving ? 9 : 6)) * (moving ? 0.35 : 0.18);
+  const wheelSpin = moving ? animPhase * 2.2 : 0;
   // Exact 2:1 isometric axes in local space (after flipX):
   // +u = forward (nose), +v = near side (toward camera), +z = straight up
   const ux = 0.894;
@@ -2301,8 +2638,8 @@ function drawIsometricUtilityTractor(
     p2: [number, number],
     p3: [number, number],
     fill: string,
-    stroke: string | null = OUTLINE_HEX,
-    lw = 0.65
+    stroke: string | null = STYLE_A_INK_OUTER,
+    lw = 1.05
   ) => {
     ctx.fillStyle = fill;
     ctx.beginPath();
@@ -2382,10 +2719,10 @@ function drawIsometricUtilityTractor(
     ctx.lineWidth = 0.7;
     ctx.stroke();
 
-    // Bright yellow 3D wheel rim
+    // Bright yellow 3D wheel rim + animated rotating lug spokes
     ctx.fillStyle = '#f2c938';
-    ctx.strokeStyle = '#8c6b12';
-    ctx.lineWidth = 0.55;
+    ctx.strokeStyle = '#6e520e';
+    ctx.lineWidth = 0.85;
     ctx.beginPath();
     for (let i = 0; i < segs; i++) {
       const a = (i / segs) * Math.PI * 2;
@@ -2397,6 +2734,19 @@ function drawIsometricUtilityTractor(
     ctx.fill();
     ctx.stroke();
 
+    // Rotating wheel spokes for clear rolling tire animation!
+    ctx.strokeStyle = '#6e520e';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    for (let s = 0; s < 3; s++) {
+      const a = wheelSpin + (s * Math.PI) / 3;
+      const [sx0, sy0] = pt(uCenter + Math.cos(a) * r * 0.44, vOuter + 0.08, zCenter + Math.sin(a) * r * 0.44);
+      const [sx1, sy1] = pt(uCenter - Math.cos(a) * r * 0.44, vOuter + 0.08, zCenter - Math.sin(a) * r * 0.44);
+      ctx.moveTo(sx0, sy0);
+      ctx.lineTo(sx1, sy1);
+    }
+    ctx.stroke();
+
     // Dark center lug hub
     const [hx, hy] = pt(uCenter, vOuter + 0.1, zCenter);
     ctx.fillStyle = '#383d45';
@@ -2406,6 +2756,8 @@ function drawIsometricUtilityTractor(
   };
 
   const drawEngineHoodAndSteering = () => {
+    ctx.save();
+    ctx.translate(0, engineVib);
     // Steering column & angled isometric steering wheel
     const [stBotX, stBotY] = pt(1.5, 0, 7.6);
     const [stTopX, stTopY] = pt(-0.6, 0, 12.6);
@@ -2474,12 +2826,13 @@ function drawIsometricUtilityTractor(
     // Small vertical dark exhaust stack beside hood
     const [exBotX, exBotY] = pt(6.5, -3.5, 9.8);
     const [exTopX, exTopY] = pt(6.5, -3.5, 13.4);
-    ctx.strokeStyle = '#2e3338';
-    ctx.lineWidth = 1.3;
+    ctx.strokeStyle = STYLE_A_INK_OUTER;
+    ctx.lineWidth = 1.65;
     ctx.beginPath();
     ctx.moveTo(exBotX, exBotY);
     ctx.lineTo(exTopX, exTopY);
     ctx.stroke();
+    ctx.restore();
   };
 
   // 1. True 3D Isometric Ground Shadow directly under tractor & mower deck
@@ -2545,7 +2898,8 @@ export function drawStaffSprite(
   member: StaffMember,
   isSelected: boolean,
   hasTractor = false,
-  rot: Rotation = 0
+  rot: Rotation = 0,
+  renderAnimPhase?: number
 ): void {
   const def = STAFF_ROLE_DEFS[member.role];
   const walking = member.path.length > 0;
@@ -2592,35 +2946,61 @@ export function drawStaffSprite(
             ? 'vest'
             : 'none';
 
+  const isWorking =
+    Boolean(member.currentTask) &&
+    member.currentTask?.kind !== 'patrol' &&
+    member.path.length === 0;
+  const staffTool: StyleAPersonTool =
+    member.currentTask?.kind === 'muck_stall'
+      ? 'pitchfork'
+      : member.currentTask?.kind === 'groom_horse' ||
+          member.currentTask?.kind === 'clean_tack'
+        ? 'brush'
+        : member.currentTask?.kind === 'water_flowers'
+          ? 'watering_can'
+          : member.currentTask?.kind === 'repair_edge' || member.role === 'farrier'
+            ? 'hammer'
+            : member.role === 'vet'
+              ? 'vet_kit'
+              : member.role === 'trainer'
+                ? 'crop'
+                : member.role === 'stablehand'
+                  ? 'pitchfork'
+                  : 'none';
+
   const personOpts: StyleAPersonOptions = {
     id: member.id,
     shirtHex: def.shirtHex,
     pantsHex,
     bootHex,
     walking,
-    animPhase: member.animPhase,
+    working: isWorking,
+    animPhase: renderAnimPhase ?? member.animPhase,
     flipX: dir.flipX,
     facingAway: dir.facingAway,
     headwear,
     hatHex: member.role === 'trainer' ? '#1e2028' : def.hatHex,
     accent,
+    tool: staffTool,
     seated: Boolean(ridingMower),
   };
 
   if (ridingMower) {
-    drawIsometricUtilityTractor(ctx, dir, (seatSx, seatSy) => {
-      ctx.save();
-      ctx.translate(seatSx, seatSy);
-      drawStyleAPerson(ctx, personOpts);
-      ctx.restore();
-    });
+    drawIsometricUtilityTractor(
+      ctx,
+      dir,
+      (seatSx, seatSy) => {
+        ctx.save();
+        ctx.translate(seatSx, seatSy);
+        drawStyleAPerson(ctx, personOpts);
+        ctx.restore();
+      },
+      personOpts.animPhase,
+      walking
+    );
   } else {
-    // Soft isometric ground shadow for standing/walking staff
-    ctx.fillStyle = 'rgba(15, 25, 10, 0.28)';
-    ctx.beginPath();
-    ctx.ellipse(0, 1, 7.2, 3.4, 0, 0, Math.PI * 2);
-    ctx.fill();
-
+    // Grounded Style A lower-right cast shadow
+    drawStyleAEllipseShadow(ctx, 0, 0.5, 7.2, 3.3, true, 1.8, 0.9);
     drawStyleAPerson(ctx, personOpts);
   }
 
@@ -2653,7 +3033,8 @@ export function drawGuestSprite(
   sy: number,
   guest: Guest,
   isSelected: boolean,
-  rot: Rotation = 0
+  rot: Rotation = 0,
+  renderAnimPhase?: number
 ): void {
   const walking = guest.path.length > 0;
   const dir = getScreenWalkDir(guest.x, guest.y, guest.path, rot);
@@ -2669,11 +3050,8 @@ export function drawGuestSprite(
     ctx.stroke();
   }
 
-  // Ground shadow
-  ctx.fillStyle = 'rgba(15, 25, 10, 0.25)';
-  ctx.beginPath();
-  ctx.ellipse(0, 1, 6.4, 3.1, 0, 0, Math.PI * 2);
-  ctx.fill();
+  // Grounded Style A cast shadow
+  drawStyleAEllipseShadow(ctx, 0, 0.5, 6.4, 3.0, true, 1.6, 0.8);
 
   const isEquestrianGuest =
     guest.archetype === 'lesson_student' || guest.archetype === 'boarder_visitor';
@@ -2682,6 +3060,12 @@ export function drawGuestSprite(
     : guest.archetype === 'trail_rider'
       ? 'trail_hat'
       : 'none';
+  const guestTool: StyleAPersonTool =
+    guest.archetype === 'spectator'
+      ? 'camera'
+      : guest.archetype === 'boarder_visitor'
+        ? 'treat_bag'
+        : 'none';
 
   drawStyleAPerson(ctx, {
     id: guest.id,
@@ -2689,12 +3073,13 @@ export function drawGuestSprite(
     pantsHex: isEquestrianGuest ? '#ece7d8' : guest.archetype === 'trail_rider' ? '#435b7a' : '#3a4654',
     bootHex: isEquestrianGuest ? '#1d1e22' : '#5c3b24',
     walking,
-    animPhase: guest.animPhase,
+    animPhase: renderAnimPhase ?? guest.animPhase,
     flipX: dir.flipX,
     facingAway: dir.facingAway,
     headwear,
     hatHex: isEquestrianGuest ? '#1d1f26' : '#b58852',
     accent: guest.archetype === 'boarder_visitor' ? 'vest' : isEquestrianGuest ? 'trainer_collar' : 'none',
+    tool: guestTool,
   });
 
   ctx.restore();
@@ -2757,7 +3142,8 @@ export function drawTestRiderSprite(
   sx: number,
   sy: number,
   rider: TestRider,
-  cameraRotation: Rotation
+  cameraRotation: Rotation,
+  renderAnimPhase?: number
 ): void {
   const viewFacing = (((rider.facing - cameraRotation) % 4) + 4) % 4;
   const flipX = viewFacing === 0 || viewFacing === 1 ? 1 : -1;
@@ -2813,7 +3199,7 @@ export function drawTestRiderSprite(
     profile,
     isFoal: false,
     gait,
-    animPhase: rider.animPhase,
+    animPhase: renderAnimPhase ?? rider.animPhase,
     facingAway,
     jumpArc: rider.jumpArc,
     hasHalter: false,

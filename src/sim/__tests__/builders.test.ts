@@ -265,4 +265,38 @@ describe('terrain, barn & pasture tile-by-tile builders', () => {
     expect(world.barns[0].blockedFixtureCount).toBe(1);
     expect(findPath(world, outsideDoor, { x: 12, y: 8 })).toBeNull();
   });
+
+  it('prevents natural scenery on paths, auto-clears wildflowers under new paths, and keeps curb props allowed', () => {
+    const world = createInitialWorld(20, 'meadow', 404);
+    for (let y = 5; y <= 8; y++) {
+      for (let x = 5; x <= 9; x++) {
+        world.tiles[y][x].object = null;
+        world.tiles[y][x].surface = 'grass';
+        world.heights[y][x] = 1;
+        world.heights[y][x + 1] = 1;
+        world.heights[y + 1][x] = 1;
+        world.heights[y + 1][x + 1] = 1;
+      }
+    }
+
+    // Lay a cobblestone path and confirm flowers/trees/boulders are rejected, while benches are allowed
+    expect(applyTileTool(world, 'path_cobble', 6, 6).ok).toBe(true);
+    expect(applyTileTool(world, 'obj_flowers', 6, 6).ok).toBe(false);
+    expect(applyTileTool(world, 'obj_tree_oak', 6, 6).ok).toBe(false);
+    expect(applyTileTool(world, 'obj_rock_boulder', 6, 6).ok).toBe(false);
+    expect(applyTileTool(world, 'obj_bench', 6, 6).ok).toBe(true);
+
+    // Painting a path over wildflowers automatically clears the flowers
+    expect(applyTileTool(world, 'obj_flowers', 7, 6).ok).toBe(true);
+    expect(world.tiles[6][7].object?.type).toBe('flowers');
+    expect(applyTileTool(world, 'path_gravel', 7, 6).ok).toBe(true);
+    expect(world.tiles[6][7].surface).toBe('path_gravel');
+    expect(world.tiles[6][7].object).toBeNull();
+
+    // Painting a path over trees or boulders is blocked until cleared
+    expect(applyTileTool(world, 'obj_tree_oak', 8, 6).ok).toBe(true);
+    expect(applyTileTool(world, 'path_gravel', 8, 6).ok).toBe(false);
+    expect(applyTileTool(world, 'obj_rock_boulder', 9, 6).ok).toBe(true);
+    expect(applyTileTool(world, 'surface_bridle_trail', 9, 6).ok).toBe(false);
+  });
 });

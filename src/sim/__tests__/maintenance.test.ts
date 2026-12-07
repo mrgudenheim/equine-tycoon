@@ -71,7 +71,7 @@ describe('Groundskeeping & Estate Maintenance', () => {
     expect(applyTileTool(world, 'obj_maintenance_shed', 11, 14).ok).toBe(true);
     expect(hasMaintenanceShed(world)).toBe(true);
     expect(applyTileTool(world, 'surface_sand', 12, 15).ok).toBe(true);
-    expect(applyTileTool(world, 'obj_flowers', 12, 16).ok).toBe(true);
+    expect(applyTileTool(world, 'obj_flowers', 11, 16).ok).toBe(true);
     expect(applyTileTool(world, 'obj_water_trough', 15, 13).ok).toBe(true);
 
     expect(hireStaff(world, 'groundskeeper', 4).ok).toBe(true);
@@ -86,7 +86,7 @@ describe('Groundskeeping & Estate Maintenance', () => {
     world.tiles[12][15].grazingHealth = 30;
     world.tiles[13][15].object!.troughLevel = 20;
     world.tiles[15][12].footingQuality = 30;
-    world.tiles[16][12].flowerWater = 20;
+    world.tiles[16][11].flowerWater = 20;
     world.tiles[15][13].grassHeight = 90;
 
     // Disable mowing first -> verify Groundskeeper skips mowing while fixing other tasks
@@ -99,7 +99,7 @@ describe('Groundskeeping & Estate Maintenance', () => {
     expect(getEdgeDurability(world, { orientation: 'h', x: 14, y: 12 })).toBeGreaterThan(80);
     expect(world.tiles[12][15].manure).toBeLessThan(20);
     expect(world.tiles[15][12].footingQuality).toBe(100);
-    expect(world.tiles[16][12].flowerWater).toBeGreaterThan(70);
+    expect(world.tiles[16][11].flowerWater).toBeGreaterThan(70);
     // Grass remained tall while mowGrass duty was unchecked!
     expect(world.tiles[15][13].grassHeight).toBeGreaterThan(80);
 

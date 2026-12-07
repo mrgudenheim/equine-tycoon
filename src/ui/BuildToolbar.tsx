@@ -1,6 +1,7 @@
 import { TOOL_CATEGORIES, TOOL_DEFS } from '../sim/config';
-import type { BuildTool, QuickPastureFence, Rotation, ToolCategory } from '../sim/types';
+import type { BiomeId, BuildTool, QuickPastureFence, Rotation, ToolCategory } from '../sim/types';
 import { isRotatableObject } from '../sim/world/buildActions';
+import { ToolThumbnail } from './ToolThumbnail';
 
 const FACING_LABELS: Record<Rotation, string> = {
   0: '0° (SE)',
@@ -12,6 +13,7 @@ const FACING_LABELS: Record<Rotation, string> = {
 interface BuildToolbarProps {
   activeCategory: ToolCategory;
   activeTool: BuildTool;
+  biome?: BiomeId;
   placementFacing: Rotation;
   quickPastureFence: QuickPastureFence;
   terrainCliffMode: boolean;
@@ -34,6 +36,7 @@ const FENCE_STYLES: { id: QuickPastureFence; label: string; icon: string; cost: 
 export function BuildToolbar({
   activeCategory,
   activeTool,
+  biome = 'meadow',
   placementFacing,
   quickPastureFence,
   terrainCliffMode,
@@ -78,7 +81,7 @@ export function BuildToolbar({
             className={`category-tab ${activeCategory === cat.id ? 'active' : ''}`}
             onClick={() => onSelectCategory(cat.id)}
           >
-            <span style={{ fontSize: 14 }}>{cat.icon}</span>
+            <ToolThumbnail categoryId={cat.id} biome={biome} fallback={cat.icon} size="cat" />
             <span>{cat.label}</span>
           </button>
         ))}
@@ -102,7 +105,7 @@ export function BuildToolbar({
             title={t.description}
           >
             <div className="tool-card-top">
-              <span>{t.icon}</span>
+              <ToolThumbnail toolId={t.id} biome={biome} fallback={t.icon} size="tool" />
               <span className="tool-cost">
                 {t.target === 'rect' ? 'Drag' : t.cost > 0 ? `$${t.cost}` : 'Free'}
               </span>

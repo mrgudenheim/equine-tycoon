@@ -7,6 +7,7 @@ import type {
   QuickPastureFence,
   RectBuildPlan,
   Rotation,
+  SurfaceType,
   TileCoord,
   TileObjectType,
   WorldState,
@@ -44,6 +45,28 @@ const PASTURE_OBJECTS: Set<TileObjectType> = new Set([
   'auto_waterer',
   'hay_feeder',
   'run_in_shed',
+]);
+
+const NATURAL_SCENERY_OBJECTS: Set<TileObjectType> = new Set([
+  'flowers',
+  'tree_oak',
+  'tree_pine',
+  'rock_boulder',
+  'rock_outcrop',
+]);
+
+const BLOCKING_NATURAL_OBJECTS: Set<TileObjectType> = new Set([
+  'tree_oak',
+  'tree_pine',
+  'rock_boulder',
+  'rock_outcrop',
+]);
+
+const PATH_SURFACES: Set<SurfaceType> = new Set([
+  'path_gravel',
+  'path_cobble',
+  'bridle_trail',
+  'wood_bridge',
 ]);
 
 export function formatDayStamp(world: WorldState): string {
@@ -215,6 +238,13 @@ export function canApplyTileTool(
     if (tile.surface === 'barn_floor' && tile.object !== null) {
       return { ok: false, cost: def.cost, reason: 'Clear barn interior objects first' };
     }
+    if (
+      PATH_SURFACES.has(def.surface) &&
+      tile.object !== null &&
+      BLOCKING_NATURAL_OBJECTS.has(tile.object.type)
+    ) {
+      return { ok: false, cost: def.cost, reason: 'Clear trees or rocks before laying a path' };
+    }
     if (world.cash < def.cost) {
       return { ok: false, cost: def.cost, reason: 'Insufficient funds' };
     }
@@ -260,6 +290,13 @@ export function canApplyTileTool(
       // Scenery / Trailhead / XC obstacles
       if (tile.surface === 'barn_floor') {
         return { ok: false, cost: def.cost, reason: 'Cannot place outdoor prop on barn floor' };
+      }
+      if (NATURAL_SCENERY_OBJECTS.has(def.object) && PATH_SURFACES.has(tile.surface)) {
+        return {
+          ok: false,
+          cost: def.cost,
+          reason: 'Cannot place flowers, trees, or rocks on paths or bridges',
+        };
       }
     }
     if (world.cash < def.cost) {
@@ -409,6 +446,11 @@ export function applyTileTool(
 
   if (def.surface) {
     tile.surface = def.surface;
+    // Automatically clear wildflowers when laying a path or bridge over them
+    if (PATH_SURFACES.has(def.surface) && tile.object?.type === 'flowers') {
+      tile.object = null;
+      tile.flowerWater = undefined;
+    }
     // Preserve sloped & cliff elevations when painting Water so players can craft custom streams & waterfalls!
     world.cash -= check.cost;
     recordExpense(world, 'constructionAndRepairs', check.cost);

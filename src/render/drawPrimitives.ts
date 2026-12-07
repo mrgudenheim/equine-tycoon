@@ -1,6 +1,16 @@
 import { BIOME_DEFS } from '../sim/config';
 import type { BiomeId, EdgeType, Rotation, SurfaceType, TileCoord, TileObjectType } from '../sim/types';
 import { getTilePolygon, vertexToIso, type ScreenPoint } from './isoMath';
+import {
+  STYLE_A_INK_INNER,
+  STYLE_A_INK_OUTER,
+  STYLE_A_SHADOW_GRASS,
+  STYLE_A_SHADOW_NEUTRAL,
+  celShiftHex,
+  drawStyleACylinder,
+  drawStyleAEllipseShadow,
+  drawStyleAFoliagePuff,
+} from './styleA';
 
 const SHADE_HEX_CACHE = new Map<string, Map<number, string>>();
 
@@ -1801,30 +1811,41 @@ export function drawEdgeStructure(
   };
 
   if (type === 'fence_wood' || type === 'fence_white') {
-    const h = 13;
+    const h = 13.5;
     const isWhite = type === 'fence_white';
-    const postColor = isWhite ? (isWorn ? '#d6d4c9' : '#f5f6f2') : isWorn ? '#593d24' : '#6e4928';
-    const railColor = isWhite ? (isWorn ? '#e0ded3' : '#ffffff') : isWorn ? '#704d2c' : '#8c5e34';
-    const stroke = isWhite ? '#8b9487' : '#422914';
+    const postColor = isWhite ? (isWorn ? '#d6d4c9' : '#f7f7f2') : isWorn ? '#5e4126' : '#7a502c';
+    const railColor = isWhite ? (isWorn ? '#e2e0d5' : '#ffffff') : isWorn ? '#7a5430' : '#9c683a';
+    const railHi = isWhite ? '#ffffff' : celShiftHex(railColor, 20);
+    const stroke = isWhite ? '#4a473e' : STYLE_A_INK_OUTER;
+
+    // Grounded lower-right Style A cast shadow along fence base & post feet
+    ctx.save();
+    ctx.strokeStyle = STYLE_A_SHADOW_GRASS;
+    ctx.lineWidth = 4.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(p1.sx + 2.5, p1.sy + 1.1);
+    ctx.lineTo(p2.sx + 2.5, p2.sy + 1.1);
+    ctx.stroke();
+    ctx.restore();
 
     // Horizontal rails (if broken, omit middle section to clearly show a gap!)
-    const railFracs = isWhite ? [0.25, 0.5, 0.74, 0.94] : [0.32, 0.62, 0.9];
+    const railFracs = isWhite ? [0.24, 0.5, 0.74, 0.94] : [0.3, 0.61, 0.9];
     ctx.lineCap = 'round';
     for (let ri = 0; ri < railFracs.length; ri++) {
       const f = railFracs[ri];
       const yOff = h * f;
       if (isBroken) {
-        // Broken snapped rail stubs leaning down
         const mx = p1.sx + (p2.sx - p1.sx) * 0.34;
         const my = p1.sy + (p2.sy - p1.sy) * 0.34;
         ctx.beginPath();
         ctx.moveTo(p1.sx, p1.sy - yOff);
         ctx.lineTo(mx, my - yOff + 5);
         ctx.strokeStyle = stroke;
-        ctx.lineWidth = 3;
+        ctx.lineWidth = 3.6;
         ctx.stroke();
         ctx.strokeStyle = railColor;
-        ctx.lineWidth = 1.6;
+        ctx.lineWidth = 1.9;
         ctx.stroke();
         continue;
       }
@@ -1835,34 +1856,56 @@ export function drawEdgeStructure(
       ctx.moveTo(p1.sx, p1.sy - yOff);
       ctx.quadraticCurveTo(mx, my - yOff + sag, p2.sx, p2.sy - yOff);
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = 3.2;
+      ctx.lineWidth = 3.8;
       ctx.stroke();
-      ctx.strokeStyle = railColor;
-      ctx.lineWidth = 1.8;
+      ctx.strokeStyle = isRightFacing ? celShiftHex(railColor, -12) : railColor;
+      ctx.lineWidth = 2.1;
+      ctx.stroke();
+      // Crisp sunlit upper rail edge highlight
+      ctx.strokeStyle = railHi;
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      ctx.moveTo(p1.sx, p1.sy - yOff - 0.55);
+      ctx.quadraticCurveTo(mx, my - yOff + sag - 0.55, p2.sx, p2.sy - yOff - 0.55);
       ctx.stroke();
     }
 
-    // Vertical posts
+    // Sculpted 3D vertical fence posts with chamfered post caps
     for (const t of isBroken ? [0, 1] : [0, 0.5, 1]) {
       const px = p1.sx + (p2.sx - p1.sx) * t;
       const py = p1.sy + (p2.sy - p1.sy) * t;
       ctx.beginPath();
       ctx.moveTo(px, py);
-      ctx.lineTo(px, py - h - 2);
+      ctx.lineTo(px, py - h - 2.2);
       ctx.strokeStyle = stroke;
-      ctx.lineWidth = 4.2;
+      ctx.lineWidth = 4.8;
       ctx.stroke();
-      ctx.strokeStyle = postColor;
-      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = isRightFacing ? celShiftHex(postColor, -10) : postColor;
+      ctx.lineWidth = 2.7;
+      ctx.stroke();
+      // Crisp sunlit top post cap diamond
+      ctx.fillStyle = isWhite ? '#ffffff' : celShiftHex(postColor, 26);
+      ctx.strokeStyle = stroke;
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      ctx.moveTo(px, py - h - 4.0);
+      ctx.lineTo(px + 2.2, py - h - 2.8);
+      ctx.lineTo(px, py - h - 1.6);
+      ctx.lineTo(px - 2.2, py - h - 2.8);
+      ctx.closePath();
+      ctx.fill();
       ctx.stroke();
     }
     if (isBroken) {
       const mx = (p1.sx + p2.sx) * 0.5;
       const my = (p1.sy + p2.sy) * 0.5 - h - 6;
       ctx.fillStyle = '#d93838';
+      ctx.strokeStyle = STYLE_A_INK_OUTER;
+      ctx.lineWidth = 1.1;
       ctx.beginPath();
       ctx.arc(mx, my, 6, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
       ctx.fillStyle = '#fff';
       ctx.font = 'bold 9px sans-serif';
       ctx.textAlign = 'center';
@@ -2385,8 +2428,18 @@ export function drawEdgeStructure(
     for (const part of parts) part.draw();
   } else if (type === 'barn_wall' || type === 'barn_window') {
     const h = 30;
-    const wallFill = isRightFacing ? '#8c2d24' : '#a6382d';
-    const trimColor = '#f4efe6';
+    const wallFill = isRightFacing ? '#8c2d24' : '#ab3a2f';
+    const trimColor = '#f6f1e7';
+
+    // Grounded foundation base shadow strip
+    ctx.save();
+    ctx.strokeStyle = STYLE_A_SHADOW_NEUTRAL;
+    ctx.lineWidth = 3.4;
+    ctx.beginPath();
+    ctx.moveTo(p1.sx, p1.sy + 0.8);
+    ctx.lineTo(p2.sx, p2.sy + 0.8);
+    ctx.stroke();
+    ctx.restore();
 
     // Main wall quad
     ctx.beginPath();
@@ -2397,54 +2450,106 @@ export function drawEdgeStructure(
     ctx.closePath();
     ctx.fillStyle = wallFill;
     ctx.fill();
-    ctx.strokeStyle = '#4f1812';
-    ctx.lineWidth = 1.2;
+
+    // Vertical board-and-batten timber barn siding seams
+    ctx.strokeStyle = isRightFacing ? 'rgba(42, 12, 8, 0.34)' : 'rgba(54, 16, 12, 0.26)';
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    for (let i = 1; i <= 4; i++) {
+      const t = i / 5;
+      const bx = p1.sx + ux * t;
+      const by = p1.sy + uy * t;
+      ctx.moveTo(bx, by - 5);
+      ctx.lineTo(bx, by - h + 3);
+    }
     ctx.stroke();
 
-    // Stone base plinth
+    // Crisp espresso outer wall contour
+    ctx.strokeStyle = STYLE_A_INK_OUTER;
+    ctx.lineWidth = 1.25;
     ctx.beginPath();
     ctx.moveTo(p1.sx, p1.sy);
     ctx.lineTo(p2.sx, p2.sy);
-    ctx.lineTo(p2.sx, p2.sy - 5);
-    ctx.lineTo(p1.sx, p1.sy - 5);
+    ctx.lineTo(p2.sx, p2.sy - h);
+    ctx.lineTo(p1.sx, p1.sy - h);
     ctx.closePath();
-    ctx.fillStyle = isRightFacing ? '#6b6760' : '#7f7b73';
-    ctx.fill();
+    ctx.stroke();
 
-    // White top frieze trim
+    // Dressed stone base plinth with block seams & top cap highlight
+    ctx.beginPath();
+    ctx.moveTo(p1.sx, p1.sy);
+    ctx.lineTo(p2.sx, p2.sy);
+    ctx.lineTo(p2.sx, p2.sy - 5.2);
+    ctx.lineTo(p1.sx, p1.sy - 5.2);
+    ctx.closePath();
+    ctx.fillStyle = isRightFacing ? '#6f6b63' : '#858077';
+    ctx.fill();
+    ctx.strokeStyle = STYLE_A_INK_INNER;
+    ctx.lineWidth = 0.85;
+    ctx.beginPath();
+    ctx.moveTo(p1.sx, p1.sy - 5.2);
+    ctx.lineTo(p2.sx, p2.sy - 5.2);
+    for (const bt of [0.33, 0.67]) {
+      ctx.moveTo(p1.sx + ux * bt, p1.sy + uy * bt);
+      ctx.lineTo(p1.sx + ux * bt, p1.sy + uy * bt - 5.2);
+    }
+    ctx.stroke();
+
+    // White top frieze trim with crisp underside shadow line
+    ctx.beginPath();
+    ctx.moveTo(p1.sx, p1.sy - h + 3.4);
+    ctx.lineTo(p2.sx, p2.sy - h + 3.4);
+    ctx.strokeStyle = 'rgba(38, 16, 12, 0.35)';
+    ctx.lineWidth = 1.2;
+    ctx.stroke();
     ctx.beginPath();
     ctx.moveTo(p1.sx, p1.sy - h + 2);
     ctx.lineTo(p2.sx, p2.sy - h + 2);
     ctx.strokeStyle = trimColor;
-    ctx.lineWidth = 2.4;
+    ctx.lineWidth = 2.5;
     ctx.stroke();
 
     if (type === 'barn_window') {
-      // 4-pane framed barn window in center
-      const lx1 = p1.sx + ux * 0.25;
-      const ly1 = p1.sy + uy * 0.25;
-      const lx2 = p1.sx + ux * 0.75;
-      const ly2 = p1.sy + uy * 0.75;
+      // 4-pane framed Style A barn window with crisp mullions & sill ledge
+      const lx1 = p1.sx + ux * 0.24;
+      const ly1 = p1.sy + uy * 0.24;
+      const lx2 = p1.sx + ux * 0.76;
+      const ly2 = p1.sy + uy * 0.76;
+
       ctx.beginPath();
       ctx.moveTo(lx1, ly1 - 11);
       ctx.lineTo(lx2, ly2 - 11);
       ctx.lineTo(lx2, ly2 - 23);
       ctx.lineTo(lx1, ly1 - 23);
       ctx.closePath();
-      ctx.fillStyle = '#9dd5e8';
+      ctx.fillStyle = isRightFacing ? '#7eb8cf' : '#9ad6eb';
       ctx.fill();
       ctx.strokeStyle = trimColor;
-      ctx.lineWidth = 2;
+      ctx.lineWidth = 2.0;
+      ctx.lineJoin = 'round';
       ctx.stroke();
+
       // Window mullions
       const mx = (lx1 + lx2) * 0.5;
       const my = (ly1 + ly2) * 0.5;
+      ctx.strokeStyle = trimColor;
+      ctx.lineWidth = 1.25;
       ctx.beginPath();
       ctx.moveTo(mx, my - 11);
       ctx.lineTo(mx, my - 23);
       ctx.moveTo(lx1, ly1 - 17);
       ctx.lineTo(lx2, ly2 - 17);
-      ctx.lineWidth = 1.2;
+      ctx.stroke();
+
+      // Protruding white wooden window sill + subtle under-sill shadow
+      ctx.strokeStyle = STYLE_A_INK_OUTER;
+      ctx.lineWidth = 2.6;
+      ctx.beginPath();
+      ctx.moveTo(lx1 - ux * 0.04, ly1 - uy * 0.04 - 10.3);
+      ctx.lineTo(lx2 + ux * 0.04, ly2 + uy * 0.04 - 10.3);
+      ctx.stroke();
+      ctx.strokeStyle = trimColor;
+      ctx.lineWidth = 1.5;
       ctx.stroke();
     }
   } else if (type === 'barn_door') {
@@ -2775,7 +2880,8 @@ export function drawBarnRoof(
   viewMinX: number,
   viewMaxX: number,
   viewMinY: number,
-  viewMaxY: number
+  viewMaxY: number,
+  simTimeSec = 0
 ): void {
   if (barnTiles.length === 0) return;
 
@@ -3151,19 +3257,30 @@ export function drawBarnRoof(
       ctx.closePath();
       ctx.stroke();
 
-      // Golden finial spire & weathervane arrow
-      ctx.strokeStyle = '#d9a834';
-      ctx.lineWidth = 1.25;
+      // Animated golden finial spire & gently turning weathervane arrow!
+      const vaneYaw = Math.sin(simTimeSec * 0.75 + cx * 0.03) * 0.55;
+      const vaneHalfX = Math.cos(vaneYaw) * 5.2;
+      const vaneHalfY = Math.sin(vaneYaw) * 1.4;
+      ctx.strokeStyle = STYLE_A_INK_OUTER;
+      ctx.lineWidth = 2.4;
+      ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(cx, cy - 16);
-      ctx.lineTo(cx, cy - 23);
-      ctx.moveTo(cx - 4.5, cy - 20.5);
-      ctx.lineTo(cx + 4.5, cy - 20.5);
+      ctx.lineTo(cx, cy - 23.5);
+      ctx.moveTo(cx - vaneHalfX, cy - 20.5 - vaneHalfY);
+      ctx.lineTo(cx + vaneHalfX, cy - 20.5 + vaneHalfY);
       ctx.stroke();
-      ctx.fillStyle = '#f2cc59';
+      ctx.strokeStyle = '#e8bb3c';
+      ctx.lineWidth = 1.3;
+      ctx.stroke();
+      // Golden weathervane arrowhead & orb
+      ctx.fillStyle = '#f5d15f';
+      ctx.strokeStyle = STYLE_A_INK_OUTER;
+      ctx.lineWidth = 0.7;
       ctx.beginPath();
-      ctx.arc(cx, cy - 18.2, 1.5, 0, Math.PI * 2);
+      ctx.arc(cx, cy - 18.2, 1.65, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
     }
     return;
   }
@@ -3339,6 +3456,10 @@ export function drawTileObject(
     pathEdgeSide?: 0 | 1 | 2 | 3;
     /** Split rendering for stalls so front Dutch stall doors/rails draw in front of horses standing inside */
     stallLayer?: 'all' | 'back' | 'front';
+    /** Eased 0..1 open amount for animated Dutch V-yoke stall half-door */
+    stallDoorOpen?: number;
+    /** Unified wind sway value in [-1.35, 1.35] for trees, flowers & flags */
+    windSway?: number;
   }
 ): void {
   if (type === 'none') return;
@@ -3758,33 +3879,88 @@ export function drawTileObject(
             '#331e0d'
           );
         } else {
-          // Classic Equestrian Dutch Stall Front (oy = +12.6..+14.0) with V-yoke cutout, brass finials & nameplate!
+          // Classic Equestrian Dutch Stall Front (oy = +12.6..+14.0) with animated swinging V-yoke half-door!
           const sideH = isFrontSide ? 8.6 : 10.6;
           const yokeH = isFrontSide ? 6.0 : 7.6;
-
-          // Left & right solid stall front shoulder panels flanking the V-yoke cutout
-          isoBox(-12.8, 12.6, 0, -5.2, 14.0, sideH, '#a37142', '#86572e', '#6d4421', '#3b2310');
-          isoBox(5.2, 12.6, 0, 12.8, 14.0, sideH, '#a37142', '#86572e', '#6d4421', '#3b2310');
-          // Center Dutch door lower section beneath the V-yoke dip
-          isoBox(-5.3, 12.6, 0, 5.3, 14.0, yokeH, '#9b6a3c', '#82542b', '#69411f', '#3b2310');
-
-          // Vertical tongue-and-groove oak door seams + horizontal mid rail
+          const doorOpen = Math.max(0, Math.min(1, meta?.stallDoorOpen ?? 0));
           const faceY = isFrontSide ? 14.0 : 12.6;
+
+          // Left & right stationary stall front shoulder panels flanking the Dutch doorway
+          isoBox(-12.8, 12.6, 0, -5.2, 14.0, sideH, '#a37142', '#86572e', '#6d4421', STYLE_A_INK_OUTER);
+          isoBox(5.2, 12.6, 0, 12.8, 14.0, sideH, '#a37142', '#86572e', '#6d4421', STYLE_A_INK_OUTER);
           drawPlankSeams(-12.4, faceY, -5.5, faceY, 0.4, sideH - 0.4, 3);
-          drawPlankSeams(-4.8, faceY, 4.8, faceY, 0.4, yokeH - 0.4, 4);
           drawPlankSeams(5.5, faceY, 12.4, faceY, 0.4, sideH - 0.4, 3);
 
-          // Crisp dark steel yoke rim & stall door latch hardware
-          ctx.strokeStyle = '#2b2e33';
-          ctx.lineWidth = 1.4;
-          ctx.beginPath();
-          ctx.moveTo(ix(-12.6, 13.3), iy(-12.6, 13.3, sideH + 0.1));
-          ctx.lineTo(ix(-5.3, 13.3), iy(-5.3, 13.3, sideH + 0.1));
-          ctx.lineTo(ix(-4.3, 13.3), iy(-4.3, 13.3, yokeH + 0.1));
-          ctx.lineTo(ix(4.3, 13.3), iy(4.3, 13.3, yokeH + 0.1));
-          ctx.lineTo(ix(5.3, 13.3), iy(5.3, 13.3, sideH + 0.1));
-          ctx.lineTo(ix(12.6, 13.3), iy(12.6, 13.3, sideH + 0.1));
-          ctx.stroke();
+          // Center Dutch V-yoke half-door: hinged at (-5.2, 13.3), swings smoothly outward (+y into barn aisle!)
+          if (doorOpen <= 0.015) {
+            isoBox(-5.3, 12.6, 0, 5.3, 14.0, yokeH, '#9b6a3c', '#82542b', '#69411f', STYLE_A_INK_OUTER);
+            drawPlankSeams(-4.8, faceY, 4.8, faceY, 0.4, yokeH - 0.4, 4);
+
+            // Crisp dark steel yoke rim across closed stall front
+            ctx.strokeStyle = '#26292e';
+            ctx.lineWidth = 1.45;
+            ctx.beginPath();
+            ctx.moveTo(ix(-12.6, 13.3), iy(-12.6, 13.3, sideH + 0.1));
+            ctx.lineTo(ix(-5.3, 13.3), iy(-5.3, 13.3, sideH + 0.1));
+            ctx.lineTo(ix(-4.3, 13.3), iy(-4.3, 13.3, yokeH + 0.1));
+            ctx.lineTo(ix(4.3, 13.3), iy(4.3, 13.3, yokeH + 0.1));
+            ctx.lineTo(ix(5.3, 13.3), iy(5.3, 13.3, sideH + 0.1));
+            ctx.lineTo(ix(12.6, 13.3), iy(12.6, 13.3, sideH + 0.1));
+            ctx.stroke();
+          } else {
+            // Stationary shoulder steel caps
+            ctx.strokeStyle = '#26292e';
+            ctx.lineWidth = 1.45;
+            ctx.beginPath();
+            ctx.moveTo(ix(-12.6, 13.3), iy(-12.6, 13.3, sideH + 0.1));
+            ctx.lineTo(ix(-5.3, 13.3), iy(-5.3, 13.3, sideH + 0.1));
+            ctx.moveTo(ix(5.3, 13.3), iy(5.3, 13.3, sideH + 0.1));
+            ctx.lineTo(ix(12.6, 13.3), iy(12.6, 13.3, sideH + 0.1));
+            ctx.stroke();
+
+            // Swinging Dutch half-door leaf rotating 0° -> 86° outward (+oy into aisle) around hinge (-5.2, 13.3)
+            const doorLen = 10.4;
+            const theta = doorOpen * (Math.PI * 0.48);
+            const hx = -5.2;
+            const hy = 13.3;
+            const tx = hx + doorLen * Math.cos(theta);
+            const ty = hy + doorLen * Math.sin(theta);
+
+            // Ground shadow under swinging Dutch door leaf
+            ctx.save();
+            ctx.strokeStyle = STYLE_A_SHADOW_NEUTRAL;
+            ctx.lineWidth = 2.8;
+            ctx.lineCap = 'round';
+            ctx.beginPath();
+            ctx.moveTo(ix(hx, hy), iy(hx, hy, -0.4));
+            ctx.lineTo(ix(tx, ty), iy(tx, ty, -0.4));
+            ctx.stroke();
+            ctx.restore();
+
+            // Swinging oak half-door quad
+            ctx.beginPath();
+            ctx.moveTo(ix(hx, hy), iy(hx, hy, 0.3));
+            ctx.lineTo(ix(tx, ty), iy(tx, ty, 0.3));
+            ctx.lineTo(ix(tx, ty), iy(tx, ty, yokeH));
+            ctx.lineTo(ix(hx, hy), iy(hx, hy, yokeH));
+            ctx.closePath();
+            ctx.fillStyle = '#8b5c31';
+            ctx.fill();
+            ctx.strokeStyle = STYLE_A_INK_OUTER;
+            ctx.lineWidth = 1.15;
+            ctx.stroke();
+
+            // Vertical oak plank lines on swinging leaf
+            drawPlankSeams(hx, hy, tx, ty, 0.5, yokeH - 0.3, 3);
+
+            // Dark steel top yoke cap rail + iron hinge straps on swinging leaf
+            ctx.strokeStyle = '#25282d';
+            ctx.lineWidth = 1.5;
+            ctx.beginPath();
+            ctx.moveTo(ix(hx, hy), iy(hx, hy, yokeH + 0.1));
+            ctx.lineTo(ix(tx, ty), iy(tx, ty, yokeH + 0.1));
+            ctx.stroke();
+          }
 
           // Forged iron stall door slide latch on right shoulder + gleaming brass horse nameplate on left shoulder
           ctx.strokeStyle = '#24262a';
@@ -4103,50 +4279,91 @@ export function drawTileObject(
     case 'tack_rack': {
       const tackCond = meta?.tackCondition ?? 100;
       const isDirty = tackCond < 50;
-      const ends = [-6, 6].sort((a, b) => isoDepth(a, 0) - isoDepth(b, 0));
+      const ends = [-6.2, 6.2].sort((a, b) => isoDepth(a, 0) - isoDepth(b, 0));
+      drawStyleAEllipseShadow(ctx, cx, cy + 0.6, 10.5, 4.8, false, 1.4, 0.8);
+
       const drawAFrame = (ex: number) => {
-        ctx.strokeStyle = '#5c391c';
-        ctx.lineWidth = 2.1;
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = STYLE_A_INK_OUTER;
+        ctx.lineWidth = 3.6;
         ctx.beginPath();
-        ctx.moveTo(ix(ex, -3.5), iy(ex, -3.5, 0));
-        ctx.lineTo(ix(ex, 0), iy(ex, 0, 11));
-        ctx.lineTo(ix(ex, 3.5), iy(ex, 3.5, 0));
+        ctx.moveTo(ix(ex, -3.8), iy(ex, -3.8, 0));
+        ctx.lineTo(ix(ex, 0), iy(ex, 0, 11.4));
+        ctx.lineTo(ix(ex, 3.8), iy(ex, 3.8, 0));
+        ctx.stroke();
+        ctx.strokeStyle = '#7a4d28';
+        ctx.lineWidth = 1.9;
         ctx.stroke();
       };
       drawAFrame(ends[0]);
-      // Top beam
-      ctx.strokeStyle = '#5c391c';
-      ctx.lineWidth = 2.1;
+
+      // Heavy timber saddle-horse top beam
+      ctx.strokeStyle = STYLE_A_INK_OUTER;
+      ctx.lineWidth = 3.8;
       ctx.beginPath();
-      ctx.moveTo(ix(-7.5, 0), iy(-7.5, 0, 11));
-      ctx.lineTo(ix(7.5, 0), iy(7.5, 0, 11));
+      ctx.moveTo(ix(-8.2, 0), iy(-8.2, 0, 11.4));
+      ctx.lineTo(ix(8.2, 0), iy(8.2, 0, 11.4));
       ctx.stroke();
-      // Isometric leather saddle draped across the rotated beam
-      const frontY = isFaceVisible(0, 1) ? 4.5 : -4.5;
+      ctx.strokeStyle = '#996438';
+      ctx.lineWidth = 2.0;
+      ctx.stroke();
+
+      // Quilted white saddle pad draped cleanly beneath the leather saddle
+      const frontY = isFaceVisible(0, 1) ? 4.8 : -4.8;
       const backY = -frontY;
-      ctx.fillStyle = isDirty ? '#7a6856' : '#632e16';
+      ctx.fillStyle = isDirty ? '#cfc6b4' : '#f7f4ec';
+      ctx.strokeStyle = STYLE_A_INK_OUTER;
+      ctx.lineWidth = 1.1;
       ctx.beginPath();
-      ctx.moveTo(ix(-5, backY), iy(-5, backY, 9));
-      ctx.lineTo(ix(5, backY), iy(5, backY, 9));
-      ctx.lineTo(ix(6, 0), iy(6, 0, 13.5));
-      ctx.lineTo(ix(5, frontY), iy(5, frontY, 7));
-      ctx.lineTo(ix(-5, frontY), iy(-5, frontY, 7));
-      ctx.lineTo(ix(-6, 0), iy(-6, 0, 13.5));
+      ctx.moveTo(ix(-5.8, backY), iy(-5.8, backY, 8.2));
+      ctx.lineTo(ix(5.8, backY), iy(5.8, backY, 8.2));
+      ctx.lineTo(ix(6.2, 0), iy(6.2, 0, 13.4));
+      ctx.lineTo(ix(5.8, frontY), iy(5.8, frontY, 6.2));
+      ctx.lineTo(ix(-5.8, frontY), iy(-5.8, frontY, 6.2));
+      ctx.lineTo(ix(-6.2, 0), iy(-6.2, 0, 13.4));
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = isDirty ? '#4f4338' : '#331609';
-      ctx.lineWidth = 0.95;
       ctx.stroke();
+
+      // Sculpted Style A leather English saddle draped over the pad
+      const saddleCol = isDirty ? '#7a6856' : '#6e3318';
+      const saddleHi = isDirty ? '#998672' : celShiftHex('#6e3318', 24);
+      ctx.fillStyle = saddleCol;
+      ctx.strokeStyle = STYLE_A_INK_OUTER;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(ix(-4.8, backY * 0.85), iy(-4.8, backY * 0.85, 9.2));
+      ctx.lineTo(ix(4.8, backY * 0.85), iy(4.8, backY * 0.85, 9.2));
+      ctx.lineTo(ix(5.6, 0), iy(5.6, 0, 14.0));
+      ctx.lineTo(ix(4.8, frontY * 0.85), iy(4.8, frontY * 0.85, 7.6));
+      ctx.lineTo(ix(-4.8, frontY * 0.85), iy(-4.8, frontY * 0.85, 7.6));
+      ctx.lineTo(ix(-5.6, 0), iy(-5.6, 0, 14.0));
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+
+      // Shiny steel stirrup iron hanging on front flap
+      ctx.strokeStyle = '#adb7bf';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(ix(0, frontY * 0.5), iy(0, frontY * 0.5, 11.2));
+      ctx.lineTo(ix(0, frontY * 0.85), iy(0, frontY * 0.85, 6.2));
+      ctx.stroke();
+      ctx.strokeStyle = '#c8d2da';
+      ctx.beginPath();
+      ctx.arc(ix(0, frontY * 0.85), iy(0, frontY * 0.85, 5.2), 1.4, 0, Math.PI * 2);
+      ctx.stroke();
+
       if (isDirty) {
-        ctx.fillStyle = 'rgba(220, 210, 192, 0.75)';
-        ctx.fillRect(ix(-1, 0) - 2, iy(-1, 0, 11), 2, 1.5);
-        ctx.fillRect(ix(2, frontY * 0.25), iy(2, frontY * 0.25, 9.5), 2, 1.5);
+        ctx.fillStyle = 'rgba(220, 210, 192, 0.78)';
+        ctx.fillRect(ix(-1, 0) - 2, iy(-1, 0, 11.4), 2.2, 1.5);
+        ctx.fillRect(ix(2, frontY * 0.25), iy(2, frontY * 0.25, 9.8), 2.2, 1.5);
       } else {
-        ctx.strokeStyle = 'rgba(255, 224, 182, 0.42)';
-        ctx.lineWidth = 1.3;
+        ctx.strokeStyle = saddleHi;
+        ctx.lineWidth = 1.4;
         ctx.beginPath();
-        ctx.moveTo(ix(-3.5, 0), iy(-3.5, 0, 12.6));
-        ctx.lineTo(ix(3.5, 0), iy(3.5, 0, 12.6));
+        ctx.moveTo(ix(-3.6, 0), iy(-3.6, 0, 13.0));
+        ctx.lineTo(ix(3.6, 0), iy(3.6, 0, 13.0));
         ctx.stroke();
       }
       drawAFrame(ends[1]);
@@ -4154,74 +4371,152 @@ export function drawTileObject(
     }
 
     case 'wash_bay': {
-      // Drainage grate
-      ctx.fillStyle = '#6a7c87';
+      // Non-slip dark rubber wash bay mat with wet sheen & stainless drain grate
       ctx.beginPath();
-      ctx.moveTo(ix(-7, -7), iy(-7, -7));
-      ctx.lineTo(ix(7, -7), iy(7, -7));
-      ctx.lineTo(ix(7, 7), iy(7, 7));
-      ctx.lineTo(ix(-7, 7), iy(-7, 7));
+      ctx.moveTo(ix(-11.5, -11.5), iy(-11.5, -11.5));
+      ctx.lineTo(ix(11.5, -11.5), iy(11.5, -11.5));
+      ctx.lineTo(ix(11.5, 11.5), iy(11.5, 11.5));
+      ctx.lineTo(ix(-11.5, 11.5), iy(-11.5, 11.5));
+      ctx.closePath();
+      ctx.fillStyle = '#53606b';
+      ctx.fill();
+      ctx.strokeStyle = STYLE_A_INK_OUTER;
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+
+      // Subtle glossy wet water sheen across the wash pad
+      ctx.fillStyle = 'rgba(130, 210, 242, 0.22)';
+      ctx.beginPath();
+      ctx.ellipse(cx, cy + 0.5, 10, 5, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Recessed stainless steel center floor drain grate
+      ctx.fillStyle = '#8b9ba6';
+      ctx.strokeStyle = STYLE_A_INK_OUTER;
+      ctx.lineWidth = 0.95;
+      ctx.beginPath();
+      ctx.moveTo(ix(-4.2, -4.2), iy(-4.2, -4.2));
+      ctx.lineTo(ix(4.2, -4.2), iy(4.2, -4.2));
+      ctx.lineTo(ix(4.2, 4.2), iy(4.2, 4.2));
+      ctx.lineTo(ix(-4.2, 4.2), iy(-4.2, 4.2));
       ctx.closePath();
       ctx.fill();
-      ctx.strokeStyle = '#3d4c54';
       ctx.stroke();
-      // Blue hose post, coil & overhead boom rotated smoothly
-      const postX = ix(-5, 4);
-      const postY = iy(-5, 4);
-      ctx.strokeStyle = '#2d8bd6';
-      ctx.lineWidth = 2.5;
+      ctx.strokeStyle = '#33404a';
+      ctx.lineWidth = 0.85;
       ctx.beginPath();
-      ctx.arc(postX, postY - 10, 4.5, 0, Math.PI * 2);
+      for (const s of [-2, 0, 2]) {
+        ctx.moveTo(ix(-3.6, s), iy(-3.6, s));
+        ctx.lineTo(ix(3.6, s), iy(3.6, s));
+      }
       ctx.stroke();
-      ctx.strokeStyle = '#4c575e';
-      ctx.lineWidth = 2;
+
+      // Galvanized overhead wash-boom stand + coiled cobalt rubber hose & brass nozzle
+      const postX = ix(-6.5, 5.5);
+      const postY = iy(-6.5, 5.5);
+      const boomTipX = ix(4.5, 5.5);
+      const boomTipY = iy(4.5, 5.5, 19);
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = STYLE_A_INK_OUTER;
+      ctx.lineWidth = 4.0;
       ctx.beginPath();
-      ctx.moveTo(postX, postY - 1);
-      ctx.lineTo(postX, postY - 18);
-      ctx.lineTo(ix(3, 4), iy(3, 4, 18));
+      ctx.moveTo(postX, postY);
+      ctx.lineTo(postX, postY - 19);
+      ctx.lineTo(boomTipX, boomTipY);
+      ctx.stroke();
+      ctx.strokeStyle = '#8a99a6';
+      ctx.lineWidth = 2.1;
+      ctx.stroke();
+
+      // Coiled cobalt rubber wash hose + brass nozzle hanging from boom
+      ctx.strokeStyle = STYLE_A_INK_OUTER;
+      ctx.lineWidth = 3.4;
+      ctx.beginPath();
+      ctx.arc(postX + 0.5, postY - 10, 4.2, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.strokeStyle = '#2e8fe0';
+      ctx.lineWidth = 1.9;
+      ctx.stroke();
+      // Hanging hose line & gleaming brass spray nozzle
+      ctx.strokeStyle = '#2e8fe0';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(boomTipX, boomTipY);
+      ctx.quadraticCurveTo(boomTipX + 2, boomTipY + 5, boomTipX - 1.5, boomTipY + 8.5);
+      ctx.stroke();
+      ctx.fillStyle = '#e5b94c';
+      ctx.strokeStyle = STYLE_A_INK_OUTER;
+      ctx.lineWidth = 0.7;
+      ctx.beginPath();
+      ctx.arc(boomTipX - 1.5, boomTipY + 8.8, 1.5, 0, Math.PI * 2);
+      ctx.fill();
       ctx.stroke();
       break;
     }
 
     case 'water_trough': {
-      // Galvanized oval water trough (water turns pale/greenish when low)
+      // Style A 3D cel-shaded galvanized oval water trough with rolled rim & sparkling water!
       const lvl = meta?.troughLevel ?? 100;
-      ctx.fillStyle = '#8b99a3';
+      drawStyleAEllipseShadow(ctx, cx, cy + 0.8, 14.8, 7.2, true, 2.2, 1.0);
+      drawStyleACylinder(ctx, cx, cy + 0.4, 13.8, 6.6, 7.6, '#96a5b0', '#c8d4dc', 1.35);
+
+      // Horizontal embossed galvanized ribs
+      ctx.strokeStyle = 'rgba(42, 54, 64, 0.36)';
+      ctx.lineWidth = 0.9;
       ctx.beginPath();
-      ctx.ellipse(cx, cy, 14, 7, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#a4b2bc';
-      ctx.fillRect(cx - 14, cy - 7, 28, 7);
-      ctx.strokeStyle = '#4b565e';
-      ctx.lineWidth = 1.2;
+      ctx.ellipse(cx, cy - 3.2, 13.4, 6.2, 0, 0.15, Math.PI - 0.15);
+      ctx.stroke();
+
+      // Inner water surface (turns greenish-pale when low/unscrubbed)
+      const waterFill = lvl < 35 ? '#759168' : lvl < 65 ? '#5da7bd' : '#4ec0ed';
+      ctx.fillStyle = waterFill;
+      ctx.strokeStyle = '#3b4a54';
+      ctx.lineWidth = 0.9;
       ctx.beginPath();
-      ctx.ellipse(cx, cy - 7, 14, 6.5, 0, 0, Math.PI * 2);
-      ctx.fillStyle = lvl < 35 ? '#758f69' : lvl < 65 ? '#5da6ba' : '#4ab5e3';
+      ctx.ellipse(cx, cy - 7.1, 11.8, 5.3, 0, 0, Math.PI * 2);
       ctx.fill();
+      ctx.stroke();
+      // Crisp sunlit water shimmer arc
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.68)';
+      ctx.lineWidth = 1.15;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.ellipse(cx - 2.2, cy - 7.8, 5.4, 2.1, -0.1, Math.PI * 1.1, Math.PI * 1.75);
       ctx.stroke();
       break;
     }
 
     case 'auto_waterer': {
-      // Heated automatic stainless pasture waterer with warm indicator LED
-      ctx.fillStyle = '#53626e';
+      // Style A heated stainless pasture auto-waterer with rubber base ring, dome bowl & warm LED
+      drawStyleAEllipseShadow(ctx, cx, cy + 1.0, 11.4, 5.6, true, 2.0, 1.0);
+      drawStyleACylinder(ctx, cx, cy + 0.8, 10.6, 5.1, 2.2, '#47545e', '#5d6d7a', 1.2);
+      drawStyleACylinder(ctx, cx, cy - 1.2, 9.6, 4.7, 10.2, '#b6c5d1', '#dce6ee', 1.3);
+
+      // Sparkling heated drinking basin
+      ctx.fillStyle = '#42c8f5';
+      ctx.strokeStyle = '#2d4a5c';
+      ctx.lineWidth = 0.95;
       ctx.beginPath();
-      ctx.ellipse(cx, cy + 1, 11, 5.5, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#b9c8d4';
-      ctx.fillRect(cx - 10, cy - 11, 20, 12);
-      ctx.strokeStyle = '#3b4954';
-      ctx.lineWidth = 1.2;
-      ctx.strokeRect(cx - 10, cy - 11, 20, 12);
-      ctx.beginPath();
-      ctx.ellipse(cx, cy - 11, 10, 5, 0, 0, Math.PI * 2);
-      ctx.fillStyle = '#3dc5f2';
+      ctx.ellipse(cx, cy - 11.4, 7.9, 3.6, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      // Warm heater indicator LED
-      ctx.fillStyle = '#ff7033';
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.72)';
+      ctx.lineWidth = 1.0;
       ctx.beginPath();
-      ctx.arc(cx + 6, cy - 4, 1.8, 0, Math.PI * 2);
+      ctx.arc(cx - 2.2, cy - 11.8, 2.4, Math.PI * 1.1, Math.PI * 1.8);
+      ctx.stroke();
+
+      // Warm glowing heater indicator LED with dark bezel
+      ctx.fillStyle = '#ff6e2e';
+      ctx.strokeStyle = STYLE_A_INK_OUTER;
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.arc(cx + 5.6, cy - 5.0, 1.85, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffe596';
+      ctx.beginPath();
+      ctx.arc(cx + 5.1, cy - 5.4, 0.6, 0, Math.PI * 2);
       ctx.fill();
       break;
     }
@@ -4530,129 +4825,80 @@ export function drawTileObject(
       const seed = meta?.tileSeed ?? 0;
       const variant = seed % 3;
       const lean = ((seed % 5) - 2) * 0.6;
+      const sway = (meta?.windSway ?? 0) * 1.4;
 
-      // Directional angled ground shadow cast to lower-right
-      ctx.fillStyle = 'rgba(15, 32, 10, 0.22)';
-      ctx.beginPath();
-      ctx.ellipse(cx + 6, cy + 2.5, 17, 7.5, 0.12, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = 'rgba(15, 32, 10, 0.16)';
-      ctx.beginPath();
-      ctx.ellipse(cx + 1, cy + 1.5, 10, 4.8, 0, 0, Math.PI * 2);
-      ctx.fill();
+      // Grounded lower-right Style A directional cast shadow
+      drawStyleAEllipseShadow(ctx, cx, cy + 1.4, 17.2, 7.6, true, 5.5, 1.4);
+      drawStyleAEllipseShadow(ctx, cx, cy + 1.0, 9.6, 4.4, true, 1.2, 0.5);
 
-      // Sculpted tapered bark trunk with root flare & visible upper Y-branches
+      // Sculpted Style A tapered bark trunk with root flare & espresso outer ink
       ctx.fillStyle = '#5e3d21';
-      ctx.strokeStyle = '#332010';
-      ctx.lineWidth = 0.8;
+      ctx.strokeStyle = STYLE_A_INK_OUTER;
+      ctx.lineWidth = 1.3;
+      ctx.lineJoin = 'round';
       ctx.beginPath();
-      ctx.moveTo(cx - 5.2, cy + 1.5);
-      ctx.quadraticCurveTo(cx - 3.2, cy - 4, cx - 2.8 + lean * 0.4, cy - 17);
-      ctx.lineTo(cx + 2.8 + lean * 0.4, cy - 17);
-      ctx.quadraticCurveTo(cx + 3.2, cy - 4, cx + 5.2, cy + 1.5);
+      ctx.moveTo(cx - 5.4, cy + 1.6);
+      ctx.quadraticCurveTo(cx - 3.2, cy - 4, cx - 2.8 + lean * 0.4 + sway * 0.25, cy - 17);
+      ctx.lineTo(cx + 2.8 + lean * 0.4 + sway * 0.25, cy - 17);
+      ctx.quadraticCurveTo(cx + 3.2, cy - 4, cx + 5.4, cy + 1.6);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
 
-      // Sunlit left bark edge & subtle bark texture
-      ctx.fillStyle = '#7d5533';
+      // Sunlit left bark rim & subtle grain crease
+      ctx.fillStyle = '#855a36';
       ctx.beginPath();
-      ctx.moveTo(cx - 4.2, cy + 1.0);
-      ctx.quadraticCurveTo(cx - 2.5, cy - 4, cx - 2.3 + lean * 0.4, cy - 16.5);
-      ctx.lineTo(cx - 0.3 + lean * 0.4, cy - 16.5);
+      ctx.moveTo(cx - 4.3, cy + 1.0);
+      ctx.quadraticCurveTo(cx - 2.5, cy - 4, cx - 2.3 + lean * 0.4 + sway * 0.25, cy - 16.5);
+      ctx.lineTo(cx - 0.3 + lean * 0.4 + sway * 0.25, cy - 16.5);
       ctx.lineTo(cx - 1.0, cy + 1.0);
       ctx.closePath();
       ctx.fill();
 
-      // Biome-themed deciduous canopy (deep underside -> rich mid -> sunlit top-left clusters)
-      let cDeep = '#24521c';
-      let c1 = '#346e26';
-      let c2 = '#2c5e20';
-      let c3 = '#468a34';
-      let c4 = '#68b34e';
-      let cSpec = '#8cd16d';
+      // Biome-themed Style A cel-shaded deciduous canopy with gentle wind sway!
+      let baseCanopy = '#488d36';
+      let midSide = '#38752a';
+      let hiCrown = '#6db852';
       if (b === 'autumn') {
         if (variant === 0) {
-          cDeep = '#6e1910'; c1 = '#a32a1b'; c2 = '#852014'; c3 = '#cc4129'; c4 = '#e86835'; cSpec = '#f7914d';
+          baseCanopy = '#cc422a'; midSide = '#a82c1c'; hiCrown = '#eb7238';
         } else if (variant === 1) {
-          cDeep = '#7a350d'; c1 = '#b85519'; c2 = '#964212'; c3 = '#de7726'; c4 = '#f2a33a'; cSpec = '#fad064';
+          baseCanopy = '#de7926'; midSide = '#b85719'; hiCrown = '#f5ad42';
         } else {
-          cDeep = '#75530e'; c1 = '#b07f1a'; c2 = '#8f6612'; c3 = '#d9a427'; c4 = '#f2ca4b'; cSpec = '#fae382';
+          baseCanopy = '#d9a628'; midSide = '#b0801a'; hiCrown = '#f5d054';
         }
       } else if (b === 'desert') {
-        cDeep = '#445724'; c1 = '#6c853d'; c2 = '#596e31'; c3 = '#87a34f'; c4 = '#a7c267'; cSpec = '#c4db86';
+        baseCanopy = '#85a14d'; midSide = '#6b853c'; hiCrown = '#a9c469';
       } else if (b === 'bluegrass') {
-        cDeep = '#1a4a25'; c1 = '#2a703a'; c2 = '#21592e'; c3 = '#3b8c4d'; c4 = '#57ad68'; cSpec = '#7ac988';
+        baseCanopy = '#3a8c4c'; midSide = '#2b703a'; hiCrown = '#5cb36d';
       }
 
-      const cxT = cx + lean;
-      // 1. Deep underside bowl shadow clusters (creates true 3D spherical weight)
-      const underside: [number, number, number][] = [
-        [cxT - 9, cy - 19, 8.5],
-        [cxT + 9, cy - 18.5, 8.2],
-        [cxT + 1, cy - 17, 9.5],
-      ];
-      ctx.fillStyle = cDeep;
-      ctx.strokeStyle = 'rgba(24, 32, 16, 0.38)';
-      ctx.lineWidth = 0.8;
-      for (const [px, py, r] of underside) {
-        ctx.beginPath();
-        ctx.arc(px, py, r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
-
-      // 2. Layered mid-tone foliage clusters
-      const midPuffs: [number, number, number, string][] = [
-        [cxT + 9.5, cy - 23.5, 8.8, c2],
-        [cxT - 9.5, cy - 24, 9.6, c1],
-        [cxT + 3.5, cy - 28.5, 10.2, c3],
-        [cxT - 2.5, cy - 29.5, 11.2, c3],
-      ];
-      for (const [px, py, r, col] of midPuffs) {
-        ctx.fillStyle = col;
-        ctx.beginPath();
-        ctx.arc(px, py, r, 0, Math.PI * 2);
-        ctx.fill();
-        ctx.stroke();
-      }
-
-      // 3. Sunlit upper-left crown highlights & crisp leaf cluster accents
-      const hiPuffs: [number, number, number, string][] = [
-        [cxT - 7.5, cy - 27, 6.2, c4],
-        [cxT - 1.5, cy - 33, 7.6, c4],
-        [cxT + 4.5, cy - 30.5, 5.2, c4],
-        [cxT - 4.2, cy - 34.5, 4.4, cSpec],
-        [cxT - 9.2, cy - 28, 3.2, cSpec],
-      ];
-      for (const [px, py, r, col] of hiPuffs) {
-        ctx.fillStyle = col;
-        ctx.beginPath();
-        ctx.arc(px, py, r, 0, Math.PI * 2);
-        ctx.fill();
-      }
+      const cxT = cx + lean + sway;
+      // Layered Style A cel-shaded foliage puffs (outer espresso ink + warm sunlit crown + cool shadow crescent)
+      drawStyleAFoliagePuff(ctx, cxT + 9.2, cy - 22.0, 9.2, 7.6, midSide, 1.35);
+      drawStyleAFoliagePuff(ctx, cxT - 9.2, cy - 22.5, 9.8, 8.0, baseCanopy, 1.35);
+      drawStyleAFoliagePuff(ctx, cxT + 2.8, cy - 26.8, 10.6, 8.8, baseCanopy, 1.4);
+      drawStyleAFoliagePuff(ctx, cxT - 3.2 + sway * 0.2, cy - 29.8, 11.4, 9.2, hiCrown, 1.4);
       break;
     }
 
     case 'tree_pine': {
       const b = meta?.biome ?? 'meadow';
-      // Directional angled ground shadow cast to lower-right
-      ctx.fillStyle = 'rgba(10, 28, 14, 0.24)';
-      ctx.beginPath();
-      ctx.ellipse(cx + 4.5, cy + 2, 13.5, 6, 0.14, 0, Math.PI * 2);
-      ctx.fill();
+      const sway = (meta?.windSway ?? 0) * 1.1;
+      // Grounded lower-right Style A directional cast shadow
+      drawStyleAEllipseShadow(ctx, cx, cy + 1.4, 13.6, 6.0, true, 4.4, 1.0);
 
       if (b === 'desert') {
-        // Iconic 3D Ribbed Western Saguaro Cactus!
-        ctx.strokeStyle = '#254d22';
+        // Style A 3D Ribbed Western Saguaro Cactus with espresso ink silhouette!
+        ctx.strokeStyle = STYLE_A_INK_OUTER;
         ctx.lineCap = 'round';
         ctx.lineJoin = 'round';
-        ctx.lineWidth = 8.2;
+        ctx.lineWidth = 9.0;
         ctx.beginPath();
         ctx.moveTo(cx, cy + 1);
         ctx.lineTo(cx, cy - 27);
         ctx.stroke();
-        ctx.lineWidth = 6.2;
+        ctx.lineWidth = 7.0;
         ctx.beginPath();
         ctx.moveTo(cx, cy - 13);
         ctx.lineTo(cx - 7.5, cy - 13);
@@ -4663,7 +4909,7 @@ export function drawTileObject(
         ctx.stroke();
 
         // Main green cylindrical fill
-        ctx.strokeStyle = '#3f7c3b';
+        ctx.strokeStyle = '#42823e';
         ctx.lineWidth = 6.4;
         ctx.beginPath();
         ctx.moveTo(cx, cy + 0.5);
@@ -4679,9 +4925,9 @@ export function drawTileObject(
         ctx.lineTo(cx + 7.5, cy - 18.5);
         ctx.stroke();
 
-        // Sunlit left rib highlight & shaded right rib
-        ctx.strokeStyle = '#68b55e';
-        ctx.lineWidth = 1.6;
+        // Sunlit left rib highlight
+        ctx.strokeStyle = '#73bf67';
+        ctx.lineWidth = 1.65;
         ctx.beginPath();
         ctx.moveTo(cx - 1.5, cy - 1);
         ctx.lineTo(cx - 1.5, cy - 26);
@@ -4693,34 +4939,34 @@ export function drawTileObject(
         break;
       }
 
-      // Tapered 2-tone trunk with root base
-      ctx.fillStyle = '#52341b';
-      ctx.strokeStyle = '#2d1c0d';
-      ctx.lineWidth = 0.75;
+      // Tapered 2-tone trunk with espresso outer ink
+      ctx.fillStyle = '#57371d';
+      ctx.strokeStyle = STYLE_A_INK_OUTER;
+      ctx.lineWidth = 1.25;
       ctx.beginPath();
-      ctx.moveTo(cx - 3.6, cy + 1.2);
-      ctx.lineTo(cx - 2.2, cy - 10);
-      ctx.lineTo(cx + 2.2, cy - 10);
-      ctx.lineTo(cx + 3.6, cy + 1.2);
+      ctx.moveTo(cx - 3.8, cy + 1.2);
+      ctx.lineTo(cx - 2.3, cy - 10);
+      ctx.lineTo(cx + 2.3, cy - 10);
+      ctx.lineTo(cx + 3.8, cy + 1.2);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#734c2b';
+      ctx.fillStyle = '#7d522f';
       ctx.fillRect(cx - 2.2, cy - 9.5, 1.8, 10.2);
 
-      // 4 Layered 3D Sculpted Bough Tiers (sunlit left half vs shaded right half + drooping skirts!)
+      // 4 Layered 3D Style A Sculpted Bough Tiers with progressive wind sway & crisp espresso ink!
       const leftCols =
         b === 'alpine'
-          ? ['#2f626c', '#3a7580', '#488a96', '#589eab']
+          ? ['#326873', '#3e7b87', '#4c919e', '#5ea6b3']
           : b === 'coastal'
-            ? ['#357058', '#418569', '#4f9c7c', '#61b391']
-            : ['#2d663c', '#377a49', '#439158', '#54ab6c'];
+            ? ['#38755c', '#458c6e', '#53a382', '#66ba97']
+            : ['#316e41', '#3d824f', '#4a995f', '#5db374'];
       const rightCols =
         b === 'alpine'
-          ? ['#1d4148', '#244e57', '#2d5e69', '#39717d']
+          ? ['#1e434a', '#26525c', '#2f626e', '#3c7682']
           : b === 'coastal'
-            ? ['#224c3b', '#2b5d49', '#347058', '#418569']
-            : ['#1c4427', '#235230', '#2b633b', '#367848'];
+            ? ['#234f3d', '#2d614c', '#37755c', '#458c6e']
+            : ['#1e4729', '#255733', '#2e693e', '#3a7f4d'];
 
       const tiers: [number, number, number][] = [
         [cy - 7, 15.5, 13.5],
@@ -4730,37 +4976,42 @@ export function drawTileObject(
       ];
 
       tiers.forEach(([baseY, halfW, h], idx) => {
+        const tierSway = sway * (0.25 + idx * 0.35);
+        const tipX = cx + tierSway;
+        const baseX = cx + tierSway * 0.45;
         const tipY = baseY - h;
+
         // Full scalloped bough silhouette (shaded right side base)
         ctx.fillStyle = rightCols[idx];
-        ctx.strokeStyle = 'rgba(18, 32, 20, 0.42)';
-        ctx.lineWidth = 0.8;
+        ctx.strokeStyle = STYLE_A_INK_OUTER;
+        ctx.lineWidth = 1.25;
+        ctx.lineJoin = 'round';
         ctx.beginPath();
-        ctx.moveTo(cx, tipY);
-        ctx.quadraticCurveTo(cx + halfW * 0.55, baseY - h * 0.35, cx + halfW, baseY);
-        ctx.quadraticCurveTo(cx + halfW * 0.45, baseY + 2.4, cx, baseY + 1.4);
-        ctx.quadraticCurveTo(cx - halfW * 0.45, baseY + 2.4, cx - halfW, baseY);
-        ctx.quadraticCurveTo(cx - halfW * 0.55, baseY - h * 0.35, cx, tipY);
+        ctx.moveTo(tipX, tipY);
+        ctx.quadraticCurveTo(baseX + halfW * 0.55, baseY - h * 0.35, baseX + halfW, baseY);
+        ctx.quadraticCurveTo(baseX + halfW * 0.45, baseY + 2.4, baseX, baseY + 1.4);
+        ctx.quadraticCurveTo(baseX - halfW * 0.45, baseY + 2.4, baseX - halfW, baseY);
+        ctx.quadraticCurveTo(baseX - halfW * 0.55, baseY - h * 0.35, tipX, tipY);
         ctx.closePath();
         ctx.fill();
 
         // Sunlit left-facing half of the 3D cone
         ctx.fillStyle = leftCols[idx];
         ctx.beginPath();
-        ctx.moveTo(cx, tipY);
-        ctx.lineTo(cx + 0.8, baseY + 1.4);
-        ctx.quadraticCurveTo(cx - halfW * 0.45, baseY + 2.4, cx - halfW, baseY);
-        ctx.quadraticCurveTo(cx - halfW * 0.55, baseY - h * 0.35, cx, tipY);
+        ctx.moveTo(tipX, tipY);
+        ctx.lineTo(baseX + 0.8, baseY + 1.4);
+        ctx.quadraticCurveTo(baseX - halfW * 0.45, baseY + 2.4, baseX - halfW, baseY);
+        ctx.quadraticCurveTo(baseX - halfW * 0.55, baseY - h * 0.35, tipX, tipY);
         ctx.closePath();
         ctx.fill();
 
-        // Crisp subtle outline
+        // Crisp espresso outer silhouette contour
         ctx.beginPath();
-        ctx.moveTo(cx, tipY);
-        ctx.quadraticCurveTo(cx + halfW * 0.55, baseY - h * 0.35, cx + halfW, baseY);
-        ctx.quadraticCurveTo(cx + halfW * 0.45, baseY + 2.4, cx, baseY + 1.4);
-        ctx.quadraticCurveTo(cx - halfW * 0.45, baseY + 2.4, cx - halfW, baseY);
-        ctx.quadraticCurveTo(cx - halfW * 0.55, baseY - h * 0.35, cx, tipY);
+        ctx.moveTo(tipX, tipY);
+        ctx.quadraticCurveTo(baseX + halfW * 0.55, baseY - h * 0.35, baseX + halfW, baseY);
+        ctx.quadraticCurveTo(baseX + halfW * 0.45, baseY + 2.4, baseX, baseY + 1.4);
+        ctx.quadraticCurveTo(baseX - halfW * 0.45, baseY + 2.4, baseX - halfW, baseY);
+        ctx.quadraticCurveTo(baseX - halfW * 0.55, baseY - h * 0.35, tipX, tipY);
         ctx.closePath();
         ctx.stroke();
 
@@ -4768,11 +5019,11 @@ export function drawTileObject(
         if (b === 'alpine' && idx >= 2) {
           const sw = halfW * 0.58;
           const sy = tipY + h * 0.56;
-          ctx.fillStyle = 'rgba(240, 248, 255, 0.86)';
+          ctx.fillStyle = 'rgba(244, 250, 255, 0.9)';
           ctx.beginPath();
-          ctx.moveTo(cx, tipY);
-          ctx.lineTo(cx + sw, sy);
-          ctx.quadraticCurveTo(cx, sy + 1.8, cx - sw, sy);
+          ctx.moveTo(tipX, tipY);
+          ctx.lineTo(tipX + sw, sy);
+          ctx.quadraticCurveTo(tipX, sy + 1.8, tipX - sw, sy);
           ctx.closePath();
           ctx.fill();
         }
@@ -5175,135 +5426,245 @@ export function drawTileObject(
     }
 
     case 'flowers': {
+      // Style A sculpted leafy flower bed with wind-swayed cel-shaded blossoms
       const wilted = (meta?.flowerWater ?? 100) < 40;
+      const sway = (meta?.windSway ?? 0) * (wilted ? 0.35 : 1.15);
+      const droopY = wilted ? 1.4 : 0;
       const dots: [number, number, string][] = [
-        [-8, -2, wilted ? '#a89a5b' : '#f5d742'],
-        [-3, 3, wilted ? '#9c7872' : '#e86892'],
-        [4, -3, wilted ? '#bfb9a8' : '#ffffff'],
-        [9, 1, wilted ? '#85778f' : '#a974e6'],
-        [0, 1, wilted ? '#a89a5b' : '#f5d742'],
-        [-5, -4, wilted ? '#bfb9a8' : '#ffffff'],
+        [-8.5, -2.2, wilted ? '#a89a5b' : '#f5d742'],
+        [-3.2, 3.0, wilted ? '#9c7872' : '#ee6b96'],
+        [4.2, -3.2, wilted ? '#bfb9a8' : '#ffffff'],
+        [9.0, 1.2, wilted ? '#85778f' : '#ae79eb'],
+        [0.2, 0.8, wilted ? '#a89a5b' : '#f5d742'],
+        [-5.2, -4.2, wilted ? '#bfb9a8' : '#ffffff'],
       ];
-      for (const [dx, dy, col] of dots) {
-        ctx.fillStyle = wilted ? '#616e3b' : '#3b7528';
+      for (let i = 0; i < dots.length; i++) {
+        const [dx, dy, col] = dots[i];
+        const bx = cx + dx;
+        const by = cy + dy;
+        const localSway = sway * (0.75 + (i % 3) * 0.22);
+        // Sculpted leafy rosette tuft
+        ctx.fillStyle = wilted ? '#697542' : '#3d7d2a';
+        ctx.strokeStyle = STYLE_A_INK_OUTER;
+        ctx.lineWidth = 0.85;
         ctx.beginPath();
-        ctx.arc(cx + dx, cy + dy + 1, 2.5, 0, Math.PI * 2);
+        ctx.ellipse(bx, by + 1.4, 3.3, 1.7, 0, 0, Math.PI * 2);
         ctx.fill();
-        ctx.fillStyle = col;
+        ctx.stroke();
+        // Stem + swaying cel-shaded flower head
+        ctx.strokeStyle = wilted ? '#596338' : '#2f6620';
+        ctx.lineWidth = 1.0;
         ctx.beginPath();
-        ctx.arc(cx + dx, cy + dy, 2, 0, Math.PI * 2);
+        ctx.moveTo(bx, by + 1.0);
+        ctx.lineTo(bx + localSway, by - 1.6 + droopY);
+        ctx.stroke();
+        ctx.fillStyle = col;
+        ctx.strokeStyle = STYLE_A_INK_OUTER;
+        ctx.lineWidth = 0.75;
+        ctx.beginPath();
+        ctx.arc(bx + localSway, by - 2.0 + droopY, 2.15, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        // Warm pollen center
+        ctx.fillStyle = wilted ? '#7a6838' : '#e08b1b';
+        ctx.beginPath();
+        ctx.arc(bx + localSway, by - 2.0 + droopY, 0.7, 0, Math.PI * 2);
         ctx.fill();
       }
       break;
     }
 
     case 'trash_bin': {
-      ctx.fillStyle = 'rgba(0,0,0,0.18)';
-      ctx.beginPath();
-      ctx.ellipse(cx + 1, cy + 1, 5.5, 2.8, 0, 0, Math.PI * 2);
-      ctx.fill();
-      isoBox(-3.5, -3.5, 0, 3.5, 3.5, 9.5, '#7c5835', '#6b4c2d', '#543a21', '#332110');
-      isoBox(-4.2, -4.2, 9.5, 4.2, 4.2, 11.5, '#4b5e4f', '#3b4a3e', '#2d382f', '#1d261f');
+      drawStyleAEllipseShadow(ctx, cx, cy + 0.6, 6.2, 3.0, false, 1.6, 0.8);
+      isoBox(-3.5, -3.5, 0, 3.5, 3.5, 9.5, '#8a623c', '#745130', '#5a3e23', STYLE_A_INK_OUTER);
+      isoBox(-4.2, -4.2, 9.5, 4.2, 4.2, 11.6, '#566b5a', '#425345', '#313e33', STYLE_A_INK_OUTER);
       break;
     }
 
     case 'dressage_letters': {
-      // Iconic white dressage letter cone/tower with crisp 'A' marker
-      ctx.fillStyle = '#f8f9f5';
-      ctx.strokeStyle = '#5c665f';
-      ctx.lineWidth = 1;
+      // Style A 3D white pyramidal dressage marker tower with cast shadow & crisp 'A' plaque
+      drawStyleAEllipseShadow(ctx, cx, cy + 1.2, 7.2, 3.4, false, 2.2, 1.0);
+      // Left sunlit face
+      ctx.fillStyle = '#faf8f2';
+      ctx.strokeStyle = STYLE_A_INK_OUTER;
+      ctx.lineWidth = 1.15;
       ctx.beginPath();
-      ctx.moveTo(cx - 6, cy + 2);
-      ctx.lineTo(cx - 4, cy - 13);
-      ctx.lineTo(cx + 4, cy - 13);
-      ctx.lineTo(cx + 6, cy + 2);
+      ctx.moveTo(cx - 6.4, cy + 1.4);
+      ctx.lineTo(cx, cy + 3.6);
+      ctx.lineTo(cx, cy - 12.2);
+      ctx.lineTo(cx - 4.2, cy - 13.4);
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#1b1d1c';
-      ctx.font = 'bold 9px sans-serif';
+      // Right cool-shaded face
+      ctx.fillStyle = '#dde2e6';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy + 3.6);
+      ctx.lineTo(cx + 6.4, cy + 1.4);
+      ctx.lineTo(cx + 4.2, cy - 13.4);
+      ctx.lineTo(cx, cy - 12.2);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Top cap diamond
+      ctx.fillStyle = '#ffffff';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 14.6);
+      ctx.lineTo(cx + 4.2, cy - 13.4);
+      ctx.lineTo(cx, cy - 12.2);
+      ctx.lineTo(cx - 4.2, cy - 13.4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Crisp black dressage letter
+      ctx.fillStyle = STYLE_A_INK_OUTER;
+      ctx.font = 'bold 8.5px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('A', cx, cy - 3);
+      ctx.fillText('A', cx - 2.4, cy - 2.6);
       break;
     }
 
     case 'jump_crossrail': {
-      // Isometric ground shadow
-      ctx.strokeStyle = 'rgba(0,0,0,0.18)';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(ix(-11, 1), iy(-11, 1));
-      ctx.lineTo(ix(11, 1), iy(11, 1));
-      ctx.stroke();
-      const stdXs = [-11, 11].sort((a, b) => isoDepth(a, 0) - isoDepth(b, 0));
-      const drawStd = (sx: number) => {
-        isoBox(sx - 1.5, -1.5, 0, sx + 1.5, 1.5, 14, '#ffffff', '#edf0ee', '#cfd6d2', '#525c56');
-      };
-      drawStd(stdXs[0]);
-      // Crossed orange/natural wooden poles aligned cleanly along the rotated jump axis!
-      ctx.strokeStyle = '#d98434';
-      ctx.lineWidth = 2.6;
+      // Style A X-foot white standards & espresso-inked wooden crossrail poles!
+      ctx.save();
+      ctx.strokeStyle = STYLE_A_SHADOW_NEUTRAL;
+      ctx.lineWidth = 4.2;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(ix(-10.5, 0), iy(-10.5, 0, 11.5));
-      ctx.lineTo(ix(10.5, 0), iy(10.5, 0, 2.5));
-      ctx.moveTo(ix(-10.5, 0), iy(-10.5, 0, 2.5));
-      ctx.lineTo(ix(10.5, 0), iy(10.5, 0, 11.5));
+      ctx.moveTo(ix(-11, 2.2), iy(-11, 2.2));
+      ctx.lineTo(ix(11, 2.2), iy(11, 2.2));
       ctx.stroke();
-      ctx.lineCap = 'butt';
-      drawStd(stdXs[1]);
+      ctx.restore();
+
+      const stdXs = [-11, 11].sort((a, b) => isoDepth(a, 0) - isoDepth(b, 0));
+      const drawJumpStandard = (sx: number, h: number) => {
+        // Crossed X-base feet matching Style A reference sheet!
+        isoBox(sx - 3.4, -1.1, 0, sx + 3.4, 1.1, 1.4, '#ffffff', '#e6ebf0', '#c7d0d9', STYLE_A_INK_OUTER);
+        isoBox(sx - 1.1, -3.4, 0, sx + 1.1, 3.4, 1.4, '#ffffff', '#e6ebf0', '#c7d0d9', STYLE_A_INK_OUTER);
+        isoBox(sx - 1.35, -1.35, 1.2, sx + 1.35, 1.35, h, '#ffffff', '#eef2f5', '#cfd8e0', STYLE_A_INK_OUTER);
+      };
+      const drawStyleAPole = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, col: string, stripeCol?: string) => {
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = STYLE_A_INK_OUTER;
+        ctx.lineWidth = 4.5;
+        ctx.beginPath();
+        ctx.moveTo(ix(x0, y0), iy(x0, y0, z0));
+        ctx.lineTo(ix(x1, y1), iy(x1, y1, z1));
+        ctx.stroke();
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2.6;
+        ctx.stroke();
+        if (stripeCol) {
+          ctx.strokeStyle = stripeCol;
+          ctx.lineWidth = 2.6;
+          ctx.setLineDash([4.2, 4.2]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+        }
+        // Crisp sunlit cylindrical top sheen
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(ix(x0, y0), iy(x0, y0, z0 + 0.65));
+        ctx.lineTo(ix(x1, y1), iy(x1, y1, z1 + 0.65));
+        ctx.stroke();
+        ctx.restore();
+      };
+
+      drawJumpStandard(stdXs[0], 14.5);
+      drawStyleAPole(-10.5, 0, 11.5, 10.5, 0, 2.5, '#e08b36', '#f7f4ec');
+      drawStyleAPole(-10.5, 0, 2.5, 10.5, 0, 11.5, '#e08b36', '#f7f4ec');
+      drawJumpStandard(stdXs[1], 14.5);
       break;
     }
 
     case 'jump_vertical': {
-      // Isometric ground shadow
-      ctx.strokeStyle = 'rgba(0,0,0,0.18)';
-      ctx.lineWidth = 3;
+      // Style A X-foot show jump vertical modeled directly on the Style A reference sheet!
+      ctx.save();
+      ctx.strokeStyle = STYLE_A_SHADOW_NEUTRAL;
+      ctx.lineWidth = 4.6;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(ix(-12, 1.5), iy(-12, 1.5));
-      ctx.lineTo(ix(12, 1.5), iy(12, 1.5));
+      ctx.moveTo(ix(-12, 2.4), iy(-12, 2.4));
+      ctx.lineTo(ix(12, 2.4), iy(12, 2.4));
       ctx.stroke();
+      ctx.restore();
+
       const stdXs = [-11.5, 11.5].sort((a, b) => isoDepth(a, 0) - isoDepth(b, 0));
-      const drawStd = (sx: number) => {
-        isoBox(sx - 1.5, -1.8, 0, sx + 1.5, 1.8, 17, '#ffffff', '#edf0ee', '#cfd6d2', '#474f4a');
+      const drawJumpStandard = (sx: number) => {
+        isoBox(sx - 3.6, -1.1, 0, sx + 3.6, 1.1, 1.4, '#ffffff', '#e6ebf0', '#c7d0d9', STYLE_A_INK_OUTER);
+        isoBox(sx - 1.1, -3.6, 0, sx + 1.1, 3.6, 1.4, '#ffffff', '#e6ebf0', '#c7d0d9', STYLE_A_INK_OUTER);
+        isoBox(sx - 1.4, -1.5, 1.2, sx + 1.4, 1.5, 17.5, '#ffffff', '#eef2f5', '#cdd6df', STYLE_A_INK_OUTER);
       };
-      drawStd(stdXs[0]);
-      // 3 crisp red-and-white striped rails parallel to the rotated jump axis
+      drawJumpStandard(stdXs[0]);
       for (const pz of [5, 10, 15]) {
-        ctx.strokeStyle = '#ffffff';
-        ctx.lineWidth = 2.9;
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = STYLE_A_INK_OUTER;
+        ctx.lineWidth = 4.8;
         ctx.beginPath();
         ctx.moveTo(ix(-10.5, 0), iy(-10.5, 0, pz));
         ctx.lineTo(ix(10.5, 0), iy(10.5, 0, pz));
         ctx.stroke();
-        ctx.strokeStyle = '#cc332b';
-        ctx.lineWidth = 2.9;
+        ctx.strokeStyle = '#ffffff';
+        ctx.lineWidth = 2.8;
+        ctx.stroke();
+        ctx.strokeStyle = '#d1342c';
         ctx.setLineDash([4.2, 4.2]);
-        ctx.beginPath();
-        ctx.moveTo(ix(-10.5, 0), iy(-10.5, 0, pz));
-        ctx.lineTo(ix(10.5, 0), iy(10.5, 0, pz));
         ctx.stroke();
         ctx.setLineDash([]);
+        ctx.strokeStyle = 'rgba(255, 255, 255, 0.45)';
+        ctx.lineWidth = 0.8;
+        ctx.beginPath();
+        ctx.moveTo(ix(-10.2, 0), iy(-10.2, 0, pz + 0.7));
+        ctx.lineTo(ix(10.2, 0), iy(10.2, 0, pz + 0.7));
+        ctx.stroke();
+        ctx.restore();
       }
-      drawStd(stdXs[1]);
+      drawJumpStandard(stdXs[1]);
       break;
     }
 
     case 'jump_oxer': {
-      // True 3D spread oxer: back rail pair (oy=-4), flower box (oy=0), front rail pair (oy=+4),
-      // sorted strictly back-to-front across all 4 rotations!
-      const drawRailRow = (ry: number, h: number, rails: [number, string][]) => {
+      // Style A 3D spread oxer with X-base white standards, cel-shaded blue/white striped poles & flower box
+      ctx.save();
+      ctx.fillStyle = STYLE_A_SHADOW_NEUTRAL;
+      ctx.beginPath();
+      ctx.moveTo(ix(-11, -3), iy(-11, -3));
+      ctx.lineTo(ix(12.5, -3), iy(12.5, -3));
+      ctx.lineTo(ix(12.5, 6.5), iy(12.5, 6.5));
+      ctx.lineTo(ix(-11, 6.5), iy(-11, 6.5));
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      const drawRailRow = (ry: number, h: number, rails: [number, string, string][]) => {
         const stdXs = [-11.25, 11.25].sort((a, b) => isoDepth(a, ry) - isoDepth(b, ry));
-        isoBox(stdXs[0] - 1.25, ry - 1.2, 0, stdXs[0] + 1.25, ry + 1.2, h, '#ffffff', '#edf1f5', '#cdd6e0', '#2b3d54');
-        for (const [pz, col] of rails) {
-          ctx.strokeStyle = col;
-          ctx.lineWidth = 2.7;
+        const drawStd = (sx: number) => {
+          isoBox(sx - 2.8, ry - 0.9, 0, sx + 2.8, ry + 0.9, 1.3, '#ffffff', '#e6ebf0', '#c7d0d9', STYLE_A_INK_OUTER);
+          isoBox(sx - 1.25, ry - 1.2, 1.1, sx + 1.25, ry + 1.2, h, '#ffffff', '#eef2f5', '#cdd6e0', STYLE_A_INK_OUTER);
+        };
+        drawStd(stdXs[0]);
+        for (const [pz, col, stripe] of rails) {
+          ctx.save();
+          ctx.lineCap = 'round';
+          ctx.strokeStyle = STYLE_A_INK_OUTER;
+          ctx.lineWidth = 4.6;
           ctx.beginPath();
           ctx.moveTo(ix(-10.5, ry), iy(-10.5, ry, pz));
           ctx.lineTo(ix(10.5, ry), iy(10.5, ry, pz));
           ctx.stroke();
+          ctx.strokeStyle = col;
+          ctx.lineWidth = 2.7;
+          ctx.stroke();
+          ctx.strokeStyle = stripe;
+          ctx.setLineDash([4.2, 4.2]);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.restore();
         }
-        isoBox(stdXs[1] - 1.25, ry - 1.2, 0, stdXs[1] + 1.25, ry + 1.2, h, '#ffffff', '#edf1f5', '#cdd6e0', '#2b3d54');
+        drawStd(stdXs[1]);
       };
 
       const oxerLayers: { depth: number; draw: () => void }[] = [
@@ -5311,19 +5672,22 @@ export function drawTileObject(
           depth: isoDepth(0, -4),
           draw: () =>
             drawRailRow(-4, 17, [
-              [15.5, '#2a6fdb'],
-              [10.5, '#ffffff'],
+              [15.5, '#ffffff', '#2d72de'],
+              [10.5, '#2d72de', '#ffffff'],
             ]),
         },
         {
           depth: isoDepth(0, 0),
           draw: () => {
-            isoBox(-9.5, -2.2, 0, 9.5, 2.2, 4.5, '#3b8c45', '#2d6e35', '#215427', '#173b1b');
-            ctx.fillStyle = '#f5d742';
+            isoBox(-9.5, -2.2, 0, 9.5, 2.2, 4.6, '#479c4c', '#337a3a', '#245c2a', STYLE_A_INK_OUTER);
             for (const fx of [-6, 0, 6]) {
+              ctx.fillStyle = '#f7dc4f';
+              ctx.strokeStyle = STYLE_A_INK_OUTER;
+              ctx.lineWidth = 0.7;
               ctx.beginPath();
-              ctx.arc(ix(fx, 0), iy(fx, 0, 4.8), 1.4, 0, Math.PI * 2);
+              ctx.arc(ix(fx, 0), iy(fx, 0, 5.0), 1.6, 0, Math.PI * 2);
               ctx.fill();
+              ctx.stroke();
             }
           },
         },
@@ -5331,8 +5695,8 @@ export function drawTileObject(
           depth: isoDepth(0, 4),
           draw: () =>
             drawRailRow(4, 16, [
-              [13.5, '#ffffff'],
-              [8.5, '#2a6fdb'],
+              [13.5, '#2d72de', '#ffffff'],
+              [8.5, '#ffffff', '#2d72de'],
             ]),
         },
       ];
@@ -5342,10 +5706,10 @@ export function drawTileObject(
     }
 
     case 'jump_water_tray': {
-      // Isometric sparkling cyan Liverpool water tray aligned strictly to rotated jump axes
-      ctx.fillStyle = '#3dc5f2';
-      ctx.strokeStyle = '#1b5f80';
-      ctx.lineWidth = 1.3;
+      // Style A sparkling Liverpool water tray + X-foot white standards & gold/blue striped rails
+      ctx.fillStyle = '#40c8f5';
+      ctx.strokeStyle = STYLE_A_INK_OUTER;
+      ctx.lineWidth = 1.35;
       ctx.beginPath();
       ctx.moveTo(ix(-11.5, -5.5), iy(-11.5, -5.5));
       ctx.lineTo(ix(11.5, -5.5), iy(11.5, -5.5));
@@ -5354,27 +5718,39 @@ export function drawTileObject(
       ctx.closePath();
       ctx.fill();
       ctx.stroke();
-      // Water glints
-      ctx.strokeStyle = 'rgba(255,255,255,0.72)';
-      ctx.lineWidth = 1.1;
+      ctx.strokeStyle = 'rgba(255,255,255,0.75)';
+      ctx.lineWidth = 1.25;
       ctx.beginPath();
-      ctx.moveTo(ix(-6, 1), iy(-6, 1));
-      ctx.lineTo(ix(2, 1), iy(2, 1));
+      ctx.moveTo(ix(-6.5, 1.2), iy(-6.5, 1.2));
+      ctx.lineTo(ix(2.5, 1.2), iy(2.5, 1.2));
+      ctx.moveTo(ix(-1.5, -2.0), iy(-1.5, -2.0));
+      ctx.lineTo(ix(6.0, -2.0), iy(6.0, -2.0));
       ctx.stroke();
       const stdXs = [-11.5, 11.5].sort((a, b) => isoDepth(a, 0) - isoDepth(b, 0));
       const drawStd = (sx: number) => {
-        isoBox(sx - 1.5, -1.8, 0, sx + 1.5, 1.8, 17.5, '#ffffff', '#edf0ee', '#cfd6d2', '#354a5c');
+        isoBox(sx - 3.4, -1.1, 0, sx + 3.4, 1.1, 1.4, '#ffffff', '#e6ebf0', '#c7d0d9', STYLE_A_INK_OUTER);
+        isoBox(sx - 1.1, -3.4, 0, sx + 1.1, 3.4, 1.4, '#ffffff', '#e6ebf0', '#c7d0d9', STYLE_A_INK_OUTER);
+        isoBox(sx - 1.4, -1.5, 1.2, sx + 1.4, 1.5, 17.5, '#ffffff', '#eef2f5', '#cdd6df', STYLE_A_INK_OUTER);
       };
       drawStd(stdXs[0]);
-      // Gold & blue Grand Prix rails
-      ctx.strokeStyle = '#e8b931';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.moveTo(ix(-10.5, 0), iy(-10.5, 0, 15));
-      ctx.lineTo(ix(10.5, 0), iy(10.5, 0, 15));
-      ctx.moveTo(ix(-10.5, 0), iy(-10.5, 0, 9.5));
-      ctx.lineTo(ix(10.5, 0), iy(10.5, 0, 9.5));
-      ctx.stroke();
+      for (const pz of [9.5, 15]) {
+        ctx.save();
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = STYLE_A_INK_OUTER;
+        ctx.lineWidth = 4.8;
+        ctx.beginPath();
+        ctx.moveTo(ix(-10.5, 0), iy(-10.5, 0, pz));
+        ctx.lineTo(ix(10.5, 0), iy(10.5, 0, pz));
+        ctx.stroke();
+        ctx.strokeStyle = '#f0c238';
+        ctx.lineWidth = 2.8;
+        ctx.stroke();
+        ctx.strokeStyle = '#2669c9';
+        ctx.setLineDash([4.5, 4.5]);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.restore();
+      }
       drawStd(stdXs[1]);
       break;
     }
@@ -5413,7 +5789,8 @@ export function drawTileObject(
     }
 
     case 'xc_start': {
-      // Cross-Country Start/Finish gate flags aligned along the rotated axis
+      // Style A Cross-Country Start/Finish gate flags with wind flutter & espresso ink
+      const flutter = (meta?.windSway ?? 0) * 1.6;
       const flags = (
         [
           [-10, '#ffffff'],
@@ -5423,21 +5800,26 @@ export function drawTileObject(
       for (const [fx, col] of flags) {
         const px = ix(fx, 0);
         const py = iy(fx, 0);
-        ctx.strokeStyle = '#4a2e16';
-        ctx.lineWidth = 2;
+        drawStyleAEllipseShadow(ctx, px, py + 0.8, 3.6, 1.7, true, 1.6, 0.7);
+        ctx.strokeStyle = STYLE_A_INK_OUTER;
+        ctx.lineWidth = 3.2;
+        ctx.lineCap = 'round';
         ctx.beginPath();
-        ctx.moveTo(px, py + 1);
+        ctx.moveTo(px, py + 0.8);
         ctx.lineTo(px, py - 21);
         ctx.stroke();
+        ctx.strokeStyle = '#704623';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
         ctx.fillStyle = col;
+        ctx.strokeStyle = STYLE_A_INK_OUTER;
+        ctx.lineWidth = 1.1;
         ctx.beginPath();
         ctx.moveTo(px, py - 21);
-        ctx.lineTo(px + 8.5, py - 17.5);
-        ctx.lineTo(px, py - 14);
+        ctx.quadraticCurveTo(px + 4.8, py - 20.5 + flutter * 0.6, px + 9.2, py - 17.5 + flutter);
+        ctx.quadraticCurveTo(px + 4.8, py - 15.0 + flutter * 0.4, px, py - 14);
         ctx.closePath();
         ctx.fill();
-        ctx.strokeStyle = '#333';
-        ctx.lineWidth = 0.8;
         ctx.stroke();
       }
       break;

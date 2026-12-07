@@ -75,6 +75,7 @@ export function createShowcaseEstate(): ShowcaseBundle {
   // Continuous gravel entrance avenue from south map edge up to central promenade
   for (let y = 16; y < world.size; y++) {
     if (world.tiles[y][16].surface !== 'water') {
+      if (world.tiles[y][16].object) applyTileTool(world, 'bulldoze', 16, y);
       applyTileTool(world, 'path_gravel', 16, y);
     }
   }
@@ -146,7 +147,7 @@ export function createShowcaseEstate(): ShowcaseBundle {
   applyTileTool(world, 'obj_hay_feeder', 19, 10);
   applyTileTool(world, 'obj_run_in_shed', 22, 10);
   applyTileTool(world, 'obj_treat_stand', 20, 15);
-  applyTileTool(world, 'obj_flowers', 18, 15);
+  applyTileTool(world, 'obj_flowers', 23, 16);
 
   // 4. STONE & WOOD PADDOCK #2 (x: 10..15, y: 6..9) — 6x4 = 24 tiles
   for (let x = 10; x <= 15; x++) {

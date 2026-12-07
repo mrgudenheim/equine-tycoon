@@ -245,13 +245,13 @@ export function drawGroundTile(
 
     // Detect curved diagonal cliff cascades (e.g. staggered waterfalls stepping sideways across a cliff face)
     const bendMode: 'none' | 'top_to_left' | 'top_to_right' | 'right_to_bot' | 'left_to_bot' =
-      !wBot && wLeft && !wRight
+      wTop && !wBot && wLeft && !wRight
         ? 'top_to_left'
-        : !wBot && wRight && !wLeft
+        : wTop && !wBot && wRight && !wLeft
           ? 'top_to_right'
-          : !wTop && wRight && !wLeft
+          : !wTop && wBot && wRight && !wLeft
             ? 'right_to_bot'
-            : !wTop && wLeft && !wRight
+            : !wTop && wBot && wLeft && !wRight
               ? 'left_to_bot'
               : 'none';
 
@@ -379,8 +379,8 @@ export function drawGroundTile(
     }
     ctx.stroke();
 
-    // Foaming crest lip at the top edge (skipped mid-cascade when seamlessly continuing another waterfall above)
-    if (!topIsWaterfall) {
+    // Foaming crest lip at the top edge (skipped mid-cascade or when water enters solely from side flanks)
+    if (!topIsWaterfall && (wTop || (!wLeft && !wRight))) {
       ctx.strokeStyle = 'rgba(245, 252, 255, 0.88)';
       ctx.lineWidth = 2.0;
       ctx.beginPath();

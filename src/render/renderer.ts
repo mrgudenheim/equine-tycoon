@@ -104,6 +104,42 @@ export interface RenderOptions {
 }
 
 /**
+ * Compute a 6-bit waterfall neighbor mask relative to a cliff waterfall tile's `cliffTopSide` (0..3):
+ * - bit 0 (1): water/bridge on top crest side (rel 0)
+ * - bit 1 (2): water/bridge on right flank (rel 1)
+ * - bit 2 (4): water/bridge on bottom plunge side (rel 2)
+ * - bit 3 (8): water/bridge on left flank (rel 3)
+ * - bit 4 (16): top neighbor is also a steep waterfall (span >= 2)
+ * - bit 5 (32): bottom neighbor is also a steep waterfall (span >= 2)
+ */
+export function computeWaterfallNeighborMask(
+  world: WorldState,
+  wx: number,
+  wy: number,
+  rot: 0 | 1 | 2 | 3,
+  cliffTopSide: 0 | 1 | 2 | 3
+): number {
+  const { size, tiles, heights } = world;
+  let mask = 0;
+  for (let rel = 0; rel < 4; rel++) {
+    const rotSide = (cliffTopSide + rel) & 3;
+    const worldDir = (rotSide + rot) & 3;
+    const nx = wx + (worldDir === 1 ? 1 : worldDir === 3 ? -1 : 0);
+    const ny = wy + (worldDir === 2 ? 1 : worldDir === 0 ? -1 : 0);
+    if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
+    const ns = tiles[ny][nx].surface;
+    if (ns === 'water' || ns === 'wood_bridge') {
+      mask |= 1 << rel;
+      if (ns === 'water' && getTileHeightSpan(heights, nx, ny) >= 2) {
+        if (rel === 0) mask |= 16;
+        else if (rel === 2) mask |= 32;
+      }
+    }
+  }
+  return mask;
+}
+
+/**
  * Return the rotated quad side index (0..3) corresponding to the highest-elevation 3D cliff crest edge.
  * Evaluates strictly in world space first (0=N, 1=E, 2=S, 3=W) and rotates the winner ONCE at the end
  * so waterfalls and rock strata are 100% invariant across all 4 camera rotations — even on corner
@@ -380,24 +416,10 @@ export function renderWorld(
       fillTilePolygon(wx, wy, heights, rot, size, scratchQuad);
       const slopeShade = computeSlopeShade(heights, wx, wy, rot);
       const bridgeConnMask = tile.surface === 'wood_bridge' ? computeBridgeConnMask(wx, wy) : 0;
-      let wfNeighborMask = 0;
-      if (tile.surface === 'water' && tileIsCliff) {
-        for (let rel = 0; rel < 4; rel++) {
-          const rotSide = (cliffTopSide + rel) & 3;
-          const worldDir = (rotSide + rot) & 3;
-          const nx = wx + (worldDir === 1 ? 1 : worldDir === 3 ? -1 : 0);
-          const ny = wy + (worldDir === 2 ? 1 : worldDir === 0 ? -1 : 0);
-          if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
-          const ns = tiles[ny][nx].surface;
-          if (ns === 'water' || ns === 'wood_bridge') {
-            wfNeighborMask |= 1 << rel;
-            if (ns === 'water' && getTileHeightSpan(heights, nx, ny) >= 2) {
-              if (rel === 0) wfNeighborMask |= 16;
-              else if (rel === 2) wfNeighborMask |= 32;
-            }
-          }
-        }
-      }
+      const wfNeighborMask =
+        tile.surface === 'water' && tileIsCliff
+          ? computeWaterfallNeighborMask(world, wx, wy, rot, cliffTopSide)
+          : 0;
       drawGroundTile(
         ctx,
         scratchQuad,

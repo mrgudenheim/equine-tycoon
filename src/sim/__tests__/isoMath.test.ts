@@ -10,10 +10,11 @@ import {
   unrotateVertex,
   vertexToIso,
 } from '../../render/isoMath';
-import { computeCliffTopSide } from '../../render/renderer';
+import { computeCliffTopSide, computeWaterfallNeighborMask } from '../../render/renderer';
 import type { Rotation } from '../types';
 import { applyEdgeTool, applyTileTool } from '../world/buildActions';
 import { createInitialWorld } from '../world/tileGrid';
+import { getWaterFlowField } from '../world/waterFlow';
 
 describe('isometric math & picking', () => {
   it('round-trips vertex and tile rotations across all 4 orientations', () => {
@@ -115,6 +116,62 @@ describe('isometric math & picking', () => {
       expect(new Set(worldTops).size).toBe(1);
       if (c.expectedWorldTop !== undefined) {
         expect(worldTops[0]).toBe(c.expectedWorldTop);
+      }
+    }
+  });
+
+  it('computes identical waterfall neighbor masks across all 4 rotations on a 90-degree corner waterfall', () => {
+    const world = createInitialWorld(16);
+    for (let vy = 0; vy <= 16; vy++) {
+      for (let vx = 0; vx <= 16; vx++) {
+        world.heights[vy][vx] = 0;
+      }
+    }
+    // Upper plateau at height 2: (5,5) flat pool, (5,6) 3-high-1-low corner waterfall [2,2,0,2],
+    // (5,7) 1-high-3-low corner waterfall [2,0,0,0], (6,7) flat lower pool
+    for (const [vx, vy] of [
+      [5, 5], [6, 5], [5, 6], [6, 6], [5, 7],
+    ] as const) {
+      world.heights[vy][vx] = 2;
+    }
+    world.tiles[5][5].surface = 'water'; // Upper flat pool
+    world.tiles[6][5].surface = 'water'; // Tile 1: corner waterfall [2,2,0,2]
+    world.tiles[7][5].surface = 'water'; // Tile 2: 1-high-3-low corner waterfall [2,0,0,0]
+    world.tiles[7][6].surface = 'water'; // Lower flat pool
+
+    const flow = getWaterFlowField(world);
+    const idx1 = 6 * world.size + 5;
+    const idx2 = 7 * world.size + 5;
+
+    const rots: Rotation[] = [0, 1, 2, 3];
+    for (const rot of rots) {
+      const top1 = computeCliffTopSide(world.heights, 5, 6, rot, flow.inDir[idx1], flow.outDir[idx1]);
+      const mask1 = computeWaterfallNeighborMask(world, 5, 6, rot, top1);
+      // Tile 1: wTop=true (1), wBot=true (4), botIsWaterfall=true (32) -> 37
+      expect(mask1).toBe(1 | 4 | 32);
+
+      const top2 = computeCliffTopSide(world.heights, 5, 7, rot, flow.inDir[idx2], flow.outDir[idx2]);
+      const mask2 = computeWaterfallNeighborMask(world, 5, 7, rot, top2);
+      // Tile 2: wTop=false, wRight=true (2), wBot=true (4), wLeft=false -> 6 (triggers right_to_bot bend!)
+      expect(mask2).toBe(2 | 4);
+
+      // Geometrically verify that for every rotSide (0..3), neighbor (wx, wy) + worldDir((rotSide+rot)&3)
+      // actually shares the exact two screen vertices of quad[rotSide] and quad[(rotSide+1)&3]!
+      const qCenter = getTilePolygon(5, 6, world.heights, rot, world.size);
+      for (let rotSide = 0; rotSide < 4; rotSide++) {
+        const wd = (rotSide + rot) & 3;
+        const nx = 5 + (wd === 1 ? 1 : wd === 3 ? -1 : 0);
+        const ny = 6 + (wd === 2 ? 1 : wd === 0 ? -1 : 0);
+        const qNb = getTilePolygon(nx, ny, world.heights, rot, world.size);
+        const a = qCenter[rotSide];
+        const b = qCenter[(rotSide + 1) & 3];
+        const opp = (rotSide + 2) & 3;
+        const nbA = qNb[(opp + 1) & 3];
+        const nbB = qNb[opp];
+        expect(nbA.sx).toBeCloseTo(a.sx, 5);
+        expect(nbA.sy).toBeCloseTo(a.sy, 5);
+        expect(nbB.sx).toBeCloseTo(b.sx, 5);
+        expect(nbB.sy).toBeCloseTo(b.sy, 5);
       }
     }
   });

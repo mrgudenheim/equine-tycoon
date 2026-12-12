@@ -5626,25 +5626,42 @@ export function drawTileObject(
       const pS = sPt(half, half);
       const pE = sPt(half, -half);
 
-      // Front-left sunlit utility door wall (z = 0..42) & front-right shaded window wall (z = 0..42)
-      const doorOnRight = facing === 1 || facing === 3;
-      if (doorOnRight) {
-        const winSun = getModularArchSprite('barn_window_seg', 'none') ?? modWinWall;
-        const doorShade = getModularArchSprite('shed_door_wall', 'right') ?? modDoorWall;
-        drawShearedArchSprite(ctx, winSun, pW, pS, 0, shedH, 0.025, 0.975);
-        drawShearedArchSprite(ctx, doorShade, pS, pE, 0, shedH, 0.025, 0.975);
+      // Lock BOTH the roof ridgeline axis AND the utility door face to the shed's true world orientation:
+      // facing 0: door on front-left (+ly), ridge along ly (gable over front-left)
+      // facing 1: door on back-left (-lx, hidden), solid wall on front-right (+lx), ridge along lx (gable over front-right)
+      // facing 2: door on back-right (-ly, hidden), solid wall on front-left (+ly), ridge along ly (gable over front-left)
+      // facing 3: door on front-right (+lx), ridge along lx (gable over front-right)
+      const ridgeAlongLx = facing === 1 || facing === 3;
+      const modSolidSun = getModularArchSprite('barn_wall_seg', 'none') ?? modDoorWall;
+      const modSolidShade = getModularArchSprite('barn_wall_seg', 'right') ?? modWinWall;
+      const modWinSun = getModularArchSprite('barn_window_seg', 'none') ?? modWinWall;
+      const modDoorShade = getModularArchSprite('shed_door_wall', 'right') ?? modDoorWall;
+
+      if (ridgeAlongLx) {
+        // Side window wall on front-left (+ly), gable end (door if facing 3, solid rear wall if facing 1) on front-right (+lx)
+        drawShearedArchSprite(ctx, modWinSun, pW, pS, 0, shedH, 0.025, 0.975);
+        drawShearedArchSprite(ctx, facing === 3 ? modDoorShade : modSolidShade, pS, pE, 0, shedH, 0.025, 0.975);
       } else {
-        drawShearedArchSprite(ctx, modDoorWall, pW, pS, 0, shedH, 0.025, 0.975);
+        // Gable end (door if facing 0, solid rear wall if facing 2) on front-left (+ly), side window wall on front-right (+lx)
+        drawShearedArchSprite(ctx, facing === 0 ? modDoorWall : modSolidSun, pW, pS, 0, shedH, 0.025, 0.975);
         drawShearedArchSprite(ctx, modWinWall, pS, pE, 0, shedH, 0.025, 0.975);
       }
 
-      // Matching cedar-shingled 2:1 gable roof (eaveZ = 41.4, ridge along ly with front gable over front-left wall)
-      const rBack = sPt(0, -half - ovEnd, peakZ);
-      const rFront = sPt(0, half + ovEnd, peakZ);
-      const bE0 = sPt(-half - ovSide, -half - ovEnd, eaveZ);
-      const bE1 = sPt(-half - ovSide, half + ovEnd, eaveZ);
-      const fE0 = sPt(half + ovSide, -half - ovEnd, eaveZ);
-      const fE1 = sPt(half + ovSide, half + ovEnd, eaveZ);
+      // Matching cedar-shingled 2:1 gable roof rotating cleanly with the shed's world axis!
+      const rBack = ridgeAlongLx ? sPt(-half - ovEnd, 0, peakZ) : sPt(0, -half - ovEnd, peakZ);
+      const rFront = ridgeAlongLx ? sPt(half + ovEnd, 0, peakZ) : sPt(0, half + ovEnd, peakZ);
+      const bE0 = ridgeAlongLx
+        ? sPt(-half - ovEnd, -half - ovSide, eaveZ)
+        : sPt(-half - ovSide, -half - ovEnd, eaveZ);
+      const bE1 = ridgeAlongLx
+        ? sPt(half + ovEnd, -half - ovSide, eaveZ)
+        : sPt(-half - ovSide, half + ovEnd, eaveZ);
+      const fE0 = ridgeAlongLx
+        ? sPt(-half - ovEnd, half + ovSide, eaveZ)
+        : sPt(half + ovSide, -half - ovEnd, eaveZ);
+      const fE1 = ridgeAlongLx
+        ? sPt(half + ovEnd, half + ovSide, eaveZ)
+        : sPt(half + ovSide, half + ovEnd, eaveZ);
 
       const drawShedSlope = (r0: ScreenPoint, r1: ScreenPoint, e1: ScreenPoint, e0: ScreenPoint, sunlit: boolean) => {
         const textured =
@@ -5680,13 +5697,13 @@ export function drawTileObject(
         ctx.stroke();
       };
 
-      // 1. Back-left slope
-      drawShedSlope(rBack, rFront, bE1, bE0, true);
+      // 1. Back roof slope (shaded when ridgeAlongLx, sunlit when ridgeAlongLy)
+      drawShedSlope(rBack, rFront, bE1, bE0, !ridgeAlongLx);
 
-      // 2. Front-left red gable triangle (clipped strictly inside the triangle under the roof rakes!)
-      const gL = sPt(-half + 0.6, half, shedH - 1.6);
-      const gR = sPt(half - 0.6, half, shedH - 1.6);
-      const gPeak = sPt(0, half, peakZ - 1.2);
+      // 2. Front red gable triangle (clipped strictly inside the triangle under the roof rakes!)
+      const gL = ridgeAlongLx ? sPt(half, half - 0.6, shedH - 1.6) : sPt(-half + 0.6, half, shedH - 1.6);
+      const gR = ridgeAlongLx ? sPt(half, -half + 0.6, shedH - 1.6) : sPt(half - 0.6, half, shedH - 1.6);
+      const gPeak = ridgeAlongLx ? sPt(half, 0, peakZ - 1.2) : sPt(0, half, peakZ - 1.2);
       ctx.save();
       ctx.beginPath();
       ctx.moveTo(gL.sx, gL.sy);
@@ -5705,22 +5722,28 @@ export function drawTileObject(
           'mat_barn_siding',
           0.6,
           0.35,
-          'rgba(255, 240, 224, 0.05)'
+          ridgeAlongLx ? 'rgba(54, 18, 12, 0.22)' : 'rgba(255, 240, 224, 0.05)'
         );
       } else {
-        ctx.fillStyle = STORYBOOK_MATERIALS.barnRedBase;
+        ctx.fillStyle = ridgeAlongLx ? STORYBOOK_MATERIALS.barnRedShadow : STORYBOOK_MATERIALS.barnRedBase;
         ctx.fill();
       }
       ctx.restore();
 
-      // 3. Front-right shingled slope
-      drawShedSlope(rBack, rFront, fE1, fE0, false);
+      // 3. Front roof slope (sunlit when ridgeAlongLx, shaded when ridgeAlongLy)
+      drawShedSlope(rBack, rFront, fE1, fE0, ridgeAlongLx);
 
-      // 4. Matching cream bargeboard trim along front-right eave & front-left gable rakes
+      // 4. Matching cream bargeboard trim along visible eave & front gable rakes
       if (modBargeSun && modBargeShade) {
-        drawShearedArchSprite(ctx, modBargeShade, fE0, fE1, -1.6, 0.6, 0.025, 0.975);
-        drawShearedArchSprite(ctx, modBargeSun, bE1, rFront, -1.8, 0.8, 0.025, 0.975);
-        drawShearedArchSprite(ctx, modBargeSun, rFront, fE1, -1.8, 0.8, 0.025, 0.975);
+        if (ridgeAlongLx) {
+          drawShearedArchSprite(ctx, modBargeSun, fE0, fE1, -1.6, 0.6, 0.025, 0.975);
+          drawShearedArchSprite(ctx, modBargeShade, fE1, rFront, -1.8, 0.8, 0.025, 0.975);
+          drawShearedArchSprite(ctx, modBargeShade, rFront, bE1, -1.8, 0.8, 0.025, 0.975);
+        } else {
+          drawShearedArchSprite(ctx, modBargeShade, fE0, fE1, -1.6, 0.6, 0.025, 0.975);
+          drawShearedArchSprite(ctx, modBargeSun, bE1, rFront, -1.8, 0.8, 0.025, 0.975);
+          drawShearedArchSprite(ctx, modBargeSun, rFront, fE1, -1.8, 0.8, 0.025, 0.975);
+        }
       }
 
       // 5. Crisp minimal ridge seam matching main barn roof

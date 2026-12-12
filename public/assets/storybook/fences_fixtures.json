@@ -2,50 +2,50 @@
   "name": "fences_fixtures",
   "version": 1,
   "width": 1024,
-  "height": 592,
+  "height": 608,
   "tiers": {
     "2x": {
       "file": "fences_fixtures.webp",
       "maskFile": "fences_fixtures_mask.webp",
       "width": 1024,
-      "height": 592,
+      "height": 608,
       "scale": 2,
-      "bytes": 283526
+      "bytes": 285694
     },
     "1x": {
       "file": "fences_fixtures_1x.webp",
       "maskFile": "fences_fixtures_mask_1x.webp",
       "width": 512,
-      "height": 296,
+      "height": 304,
       "scale": 1,
-      "bytes": 96302
+      "bytes": 97530
     }
   },
   "frames": {
     "grandstand": {
       "x": 6,
       "y": 6,
-      "w": 164,
-      "h": 176,
-      "logicalW": 74.55,
-      "logicalH": 80,
+      "w": 175,
+      "h": 188,
+      "logicalW": 80.05,
+      "logicalH": 86,
       "anchorX": 0.5,
-      "anchorY": 0.78,
+      "anchorY": 0.79,
       "kind": "structure"
     },
     "grandstand_back": {
-      "x": 176,
+      "x": 187,
       "y": 6,
-      "w": 171,
-      "h": 176,
-      "logicalW": 77.73,
-      "logicalH": 80,
+      "w": 182,
+      "h": 188,
+      "logicalW": 83.26,
+      "logicalH": 86,
       "anchorX": 0.5,
-      "anchorY": 0.78,
+      "anchorY": 0.79,
       "kind": "structure"
     },
     "maintenance_shed": {
-      "x": 353,
+      "x": 375,
       "y": 6,
       "w": 159,
       "h": 168,
@@ -56,7 +56,7 @@
       "kind": "structure"
     },
     "race_arch_start": {
-      "x": 518,
+      "x": 540,
       "y": 6,
       "w": 118,
       "h": 168,
@@ -67,7 +67,7 @@
       "kind": "structure"
     },
     "barn_cupola": {
-      "x": 642,
+      "x": 664,
       "y": 6,
       "w": 86,
       "h": 156,
@@ -78,7 +78,7 @@
       "kind": "structure"
     },
     "run_in_shed_back": {
-      "x": 734,
+      "x": 756,
       "y": 6,
       "w": 168,
       "h": 156,
@@ -90,7 +90,7 @@
     },
     "hay_feeder": {
       "x": 6,
-      "y": 188,
+      "y": 200,
       "w": 137,
       "h": 148,
       "logicalW": 61.09,
@@ -101,7 +101,7 @@
     },
     "run_in_shed": {
       "x": 149,
-      "y": 188,
+      "y": 200,
       "w": 168,
       "h": 140,
       "logicalW": 78,
@@ -112,7 +112,7 @@
     },
     "treat_stand": {
       "x": 323,
-      "y": 188,
+      "y": 200,
       "w": 141,
       "h": 136,
       "logicalW": 62.21,
@@ -123,7 +123,7 @@
     },
     "wash_bay": {
       "x": 470,
-      "y": 188,
+      "y": 200,
       "w": 142,
       "h": 132,
       "logicalW": 66,
@@ -134,7 +134,7 @@
     },
     "jump_oxer": {
       "x": 618,
-      "y": 188,
+      "y": 200,
       "w": 156,
       "h": 129,
       "logicalW": 68,
@@ -145,7 +145,7 @@
     },
     "jump_crossrail": {
       "x": 780,
-      "y": 188,
+      "y": 200,
       "w": 140,
       "h": 124,
       "logicalW": 60.97,
@@ -156,7 +156,7 @@
     },
     "xc_start": {
       "x": 6,
-      "y": 342,
+      "y": 354,
       "w": 118,
       "h": 124,
       "logicalW": 51.39,
@@ -167,7 +167,7 @@
     },
     "jump_vertical": {
       "x": 130,
-      "y": 342,
+      "y": 354,
       "w": 144,
       "h": 123,
       "logicalW": 63.22,
@@ -178,7 +178,7 @@
     },
     "jump_water_tray": {
       "x": 280,
-      "y": 342,
+      "y": 354,
       "w": 152,
       "h": 123,
       "logicalW": 68,
@@ -189,7 +189,7 @@
     },
     "trailhead": {
       "x": 438,
-      "y": 342,
+      "y": 354,
       "w": 124,
       "h": 119,
       "logicalW": 54,
@@ -200,7 +200,7 @@
     },
     "xc_bank": {
       "x": 568,
-      "y": 342,
+      "y": 354,
       "w": 154,
       "h": 118,
       "logicalW": 68,
@@ -211,7 +211,7 @@
     },
     "xc_brush": {
       "x": 728,
-      "y": 342,
+      "y": 354,
       "w": 123,
       "h": 116,
       "logicalW": 53.02,
@@ -222,7 +222,7 @@
     },
     "xc_water_splash": {
       "x": 857,
-      "y": 342,
+      "y": 354,
       "w": 156,
       "h": 115,
       "logicalW": 70,
@@ -233,7 +233,7 @@
     },
     "hay_bin": {
       "x": 6,
-      "y": 472,
+      "y": 484,
       "w": 116,
       "h": 114,
       "logicalW": 50,
@@ -244,7 +244,7 @@
     },
     "tack_rack": {
       "x": 128,
-      "y": 472,
+      "y": 484,
       "w": 90,
       "h": 112,
       "logicalW": 38.57,
@@ -255,7 +255,7 @@
     },
     "xc_log": {
       "x": 224,
-      "y": 472,
+      "y": 484,
       "w": 128,
       "h": 112,
       "logicalW": 54.86,
@@ -266,7 +266,7 @@
     },
     "hitching_post": {
       "x": 358,
-      "y": 472,
+      "y": 484,
       "w": 91,
       "h": 96,
       "logicalW": 36.02,
@@ -277,7 +277,7 @@
     },
     "auto_waterer": {
       "x": 455,
-      "y": 472,
+      "y": 484,
       "w": 58,
       "h": 92,
       "logicalW": 25.22,
@@ -288,7 +288,7 @@
     },
     "trash_bin": {
       "x": 519,
-      "y": 472,
+      "y": 484,
       "w": 55,
       "h": 82,
       "logicalW": 20.12,
@@ -299,7 +299,7 @@
     },
     "water_trough": {
       "x": 580,
-      "y": 472,
+      "y": 484,
       "w": 86,
       "h": 80,
       "logicalW": 36.55,
@@ -310,7 +310,7 @@
     },
     "bench": {
       "x": 672,
-      "y": 472,
+      "y": 484,
       "w": 83,
       "h": 80,
       "logicalW": 35.27,
@@ -321,7 +321,7 @@
     },
     "bench_back": {
       "x": 761,
-      "y": 472,
+      "y": 484,
       "w": 92,
       "h": 78,
       "logicalW": 38,
@@ -332,7 +332,7 @@
     },
     "dressage_letters": {
       "x": 859,
-      "y": 472,
+      "y": 484,
       "w": 60,
       "h": 74,
       "logicalW": 22.7,
@@ -343,7 +343,7 @@
     },
     "manure_pile": {
       "x": 925,
-      "y": 472,
+      "y": 484,
       "w": 64,
       "h": 35,
       "logicalW": 22,

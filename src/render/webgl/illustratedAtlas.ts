@@ -1177,6 +1177,29 @@ export function getIllustratedSeatedDriverSprite(facingAway: boolean): TintedSpr
 }
 
 /**
+ * Return a cached seated storybook grandstand spectator (`spectator_seated_front_0/1` or
+ * `spectator_seated_back_0/1`) tinted with a muted pastoral wool jacket color matching
+ * walking estate guests.
+ */
+export function getIllustratedSeatedSpectatorSprite(
+  variant: 0 | 1,
+  facingAway: boolean,
+  jacketHex?: string
+): TintedSpriteEntry | null {
+  const frameName = facingAway
+    ? variant === 0
+      ? 'spectator_seated_back_0'
+      : 'spectator_seated_back_1'
+    : variant === 0
+      ? 'spectator_seated_front_0'
+      : 'spectator_seated_front_1';
+  if (!hasIllustratedFrame('entities_people', frameName)) return null;
+  return getIllustratedPersonSprite(frameName, {
+    clothingHex: jacketHex || undefined,
+  });
+}
+
+/**
  * Return a cached mounted equestrian sprite combining the real illustrated `guest_visitor`
  * watercolor head & discipline-tinted torso (trimmed to natural 3/4 riding profile proportions)
  * with a properly articulated single near-side riding leg (bent upper thigh, distinct knee,

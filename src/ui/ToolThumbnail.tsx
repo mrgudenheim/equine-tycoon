@@ -258,8 +258,13 @@ function getToolThumbnailUrl(key: string, biome: BiomeId, atlasVersion = 0): str
         def.object === 'run_in_shed' ||
         def.object === 'maintenance_shed' ||
         def.object === 'trailhead';
-      const sc = tallObj ? 0.72 : 0.92;
-      const objY = tallObj ? cy + 11 : cy + 5;
+      const compactObj =
+        def.object === 'auto_waterer' ||
+        def.object === 'dressage_letters' ||
+        def.object === 'trash_bin' ||
+        def.object === 'flowers';
+      const sc = tallObj ? 0.72 : compactObj ? 1.18 : 0.96;
+      const objY = tallObj ? cy + 11 : cy + 6;
 
       ctx.save();
       ctx.translate(cx, objY);

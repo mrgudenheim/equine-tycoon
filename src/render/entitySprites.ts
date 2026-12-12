@@ -2073,7 +2073,30 @@ export function drawHorseSprite(
 
   const isPortrait = scale > 1.1;
   const breedScale = profile.scaleMult ?? 1.0;
-  const worldScale = (isPortrait ? scale * Math.min(1.03, breedScale) : scale * 1.22 * breedScale);
+
+  // Phase 5: Frame-by-Frame Illustrated Horse Sprite Sheet + Coat-Genetics Mask Shader!
+  const selectHorseFrameName = (): string => {
+    const stepIdx = Math.floor(((animPhase % (Math.PI * 2)) + Math.PI * 2) / Math.PI) & 1;
+    if (facingAway) {
+      if (gait === 'trot') return 'horse_back_trot';
+      if (gait === 'walk') return 'horse_back_walk';
+      return 'horse_back_idle';
+    }
+    if (gait === 'graze') return 'horse_graze';
+    if (gait === 'trot') return stepIdx === 0 ? 'horse_trot_0' : 'horse_trot_1';
+    if (gait === 'walk') return stepIdx === 0 ? 'horse_walk_0' : 'horse_walk_1';
+    return 'horse_idle';
+  };
+
+  const illusHorse = getGeneticsIllustratedHorseSprite(selectHorseFrameName(), horse);
+
+  // Illustrated horses render at unified 1.0x world scale (~37 px warmblood vs 30.6 px staff & 42 px barn);
+  // keep legacy 1.22x boost only for the procedural vector fallback!
+  const worldScale = isPortrait
+    ? scale * Math.min(1.03, breedScale)
+    : illusHorse
+      ? scale * breedScale
+      : scale * 1.22 * breedScale;
   const effectiveScale = isFoal
     ? worldScale * 0.74
     : horse.lifeStage === 'yearling'
@@ -2096,29 +2119,21 @@ export function drawHorseSprite(
     ctx.strokeStyle = '#f0cf73';
     ctx.lineWidth = 1.65;
     ctx.beginPath();
-    ctx.ellipse(0, 0.8, 14.5, 6.4, shadowAngle, 0, Math.PI * 2);
+    ctx.ellipse(0, 0.8, illusHorse ? 13.0 : 14.5, illusHorse ? 5.6 : 6.4, shadowAngle, 0, Math.PI * 2);
     ctx.stroke();
   }
   ctx.fillStyle = 'rgba(42, 46, 24, 0.21)';
   ctx.beginPath();
-  ctx.ellipse(1.6, 1.2, 13.0 * profile.bodyLen, 5.0, shadowAngle, 0, Math.PI * 2);
+  ctx.ellipse(
+    1.4,
+    1.1,
+    (illusHorse ? 11.4 : 13.0) * profile.bodyLen,
+    illusHorse ? 4.4 : 5.0,
+    shadowAngle,
+    0,
+    Math.PI * 2
+  );
   ctx.fill();
-
-  // Phase 5: Frame-by-Frame Illustrated Horse Sprite Sheet + Coat-Genetics Mask Shader!
-  const selectHorseFrameName = (): string => {
-    const stepIdx = Math.floor(((animPhase % (Math.PI * 2)) + Math.PI * 2) / Math.PI) & 1;
-    if (facingAway) {
-      if (gait === 'trot') return 'horse_back_trot';
-      if (gait === 'walk') return 'horse_back_walk';
-      return 'horse_back_idle';
-    }
-    if (gait === 'graze') return 'horse_graze';
-    if (gait === 'trot') return stepIdx === 0 ? 'horse_trot_0' : 'horse_trot_1';
-    if (gait === 'walk') return stepIdx === 0 ? 'horse_walk_0' : 'horse_walk_1';
-    return 'horse_idle';
-  };
-
-  const illusHorse = getGeneticsIllustratedHorseSprite(selectHorseFrameName(), horse);
 
   if (illusHorse) {
     const strideBob =
@@ -2127,8 +2142,8 @@ export function drawHorseSprite(
         : gait === 'walk'
           ? Math.abs(Math.sin(animPhase * 2)) * 0.7
           : Math.sin(animPhase) * 0.25;
-    const hw = illusHorse.logicalW * 0.86;
-    const hh = illusHorse.logicalH * 0.86;
+    const hw = illusHorse.logicalW * 0.88;
+    const hh = illusHorse.logicalH * 0.88;
     ctx.drawImage(
       illusHorse.canvas,
       -hw * illusHorse.anchorX,
@@ -3357,12 +3372,12 @@ export function drawStaffSprite(
       useBackTractor ? 'utility_tractor_back' : 'utility_tractor'
     );
     if (illusTractor) {
-      drawStyleAEllipseShadow(ctx, 0, 1.5, 16.5, 7.8, true, 2.0, 1.0);
-      const vib = Math.sin(personOpts.animPhase * 4.5) * (walking ? 0.55 : 0.25);
-      const tw = illusTractor.logicalW * 0.96;
-      const th = illusTractor.logicalH * 0.96;
+      drawStyleAEllipseShadow(ctx, 0, 1.2, 12.8, 6.0, true, 1.6, 0.8);
+      const vib = Math.sin(personOpts.animPhase * 4.5) * (walking ? 0.5 : 0.2);
+      const tw = illusTractor.logicalW * 0.72;
+      const th = illusTractor.logicalH * 0.72;
       const tx = -tw * illusTractor.anchorX;
-      const ty = -th * illusTractor.anchorY + vib + 3;
+      const ty = -th * illusTractor.anchorY + vib + 2;
       ctx.save();
       ctx.scale(dir.flipX, 1);
       // Both `utility_tractor` and `utility_tractor_back` now include the bespoke hand-illustrated driver!
@@ -3644,21 +3659,6 @@ export function drawTestRiderSprite(
 
   const shadowAngle = facingAway ? -0.38 : 0.38;
 
-  ctx.save();
-  ctx.translate(sx, sy);
-  ctx.scale(1.22, 1.22);
-  if (Math.abs(pivot.bankAngle) > 0.001) {
-    ctx.rotate(pivot.bankAngle);
-  }
-  ctx.scale(flipX * pivot.pivotScaleX, 1);
-
-  // Directional 2:1 ground shadow (stays grounded & subtly shrinks while horse leaps over jumps!)
-  const shadowScale = rider.jumpArc > 0 ? 1 - Math.sin(rider.jumpArc * Math.PI) * 0.22 : 1;
-  ctx.fillStyle = 'rgba(42, 46, 24, 0.22)';
-  ctx.beginPath();
-  ctx.ellipse(1.6, 1.2, 13.4 * shadowScale, 5.0 * shadowScale, shadowAngle, 0, Math.PI * 2);
-  ctx.fill();
-
   const animPhase = renderAnimPhase ?? rider.animPhase;
   const selectRiderHorseFrame = (): string => {
     const stepIdx = Math.floor(((animPhase % (Math.PI * 2)) + Math.PI * 2) / Math.PI) & 1;
@@ -3687,6 +3687,32 @@ export function drawTestRiderSprite(
     riderSeed
   );
 
+  ctx.save();
+  ctx.translate(sx, sy);
+  // Match unmounted illustrated horses at 1.0x unified world scale; keep 1.22x only for procedural vector fallback!
+  if (!illusHorse) {
+    ctx.scale(1.22, 1.22);
+  }
+  if (Math.abs(pivot.bankAngle) > 0.001) {
+    ctx.rotate(pivot.bankAngle);
+  }
+  ctx.scale(flipX * pivot.pivotScaleX, 1);
+
+  // Directional 2:1 ground shadow (stays grounded & subtly shrinks while horse leaps over jumps!)
+  const shadowScale = rider.jumpArc > 0 ? 1 - Math.sin(rider.jumpArc * Math.PI) * 0.22 : 1;
+  ctx.fillStyle = 'rgba(42, 46, 24, 0.22)';
+  ctx.beginPath();
+  ctx.ellipse(
+    1.4,
+    1.1,
+    (illusHorse ? 11.6 : 13.4) * shadowScale,
+    (illusHorse ? 4.4 : 5.0) * shadowScale,
+    shadowAngle,
+    0,
+    Math.PI * 2
+  );
+  ctx.fill();
+
   if (illusHorse) {
     const jumpSin = rider.jumpArc > 0 ? Math.sin(rider.jumpArc * Math.PI) : 0;
     const jumpLift = jumpSin * 15.5;
@@ -3703,8 +3729,8 @@ export function drawTestRiderSprite(
             ? Math.abs(Math.sin(animPhase * 2)) * 1.3
             : Math.abs(Math.sin(animPhase * 2)) * 0.65;
 
-    const hw = illusHorse.logicalW * 0.86;
-    const hh = illusHorse.logicalH * 0.86;
+    const hw = illusHorse.logicalW * 0.88;
+    const hh = illusHorse.logicalH * 0.88;
     const drawX = -hw * illusHorse.anchorX;
     const drawY = -hh * illusHorse.anchorY - strideBob + 2;
 
@@ -3977,8 +4003,8 @@ function drawStorybookRiderOverlay(
           ? Math.sin(animPhase * 2) * 0.45
           : Math.sin(animPhase * 2) * 0.25;
     const extraJumpLean = isJumping ? 0.14 : 0;
-    const rw = illusRider.logicalW * 0.80;
-    const rh = illusRider.logicalH * 0.80;
+    const rw = illusRider.logicalW * 0.82;
+    const rh = illusRider.logicalH * 0.82;
 
     ctx.save();
     ctx.translate(seatX, seatY + postLift);

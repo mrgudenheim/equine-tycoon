@@ -10,7 +10,7 @@
       "width": 992,
       "height": 352,
       "scale": 2,
-      "bytes": 150644
+      "bytes": 165472
     },
     "1x": {
       "file": "entities_people_1x.webp",
@@ -18,7 +18,7 @@
       "width": 496,
       "height": 176,
       "scale": 1,
-      "bytes": 52632
+      "bytes": 58458
     }
   },
   "frames": {
@@ -207,6 +207,50 @@
       "logicalH": 29,
       "anchorX": 0.47,
       "anchorY": 0.63,
+      "kind": "structure"
+    },
+    "spectator_seated_front_0": {
+      "x": 615,
+      "y": 178,
+      "w": 50,
+      "h": 96,
+      "logicalW": 11.98,
+      "logicalH": 23,
+      "anchorX": 0.5,
+      "anchorY": 0.68,
+      "kind": "structure"
+    },
+    "spectator_seated_front_1": {
+      "x": 671,
+      "y": 178,
+      "w": 53,
+      "h": 96,
+      "logicalW": 12.7,
+      "logicalH": 23,
+      "anchorX": 0.5,
+      "anchorY": 0.68,
+      "kind": "structure"
+    },
+    "spectator_seated_back_0": {
+      "x": 730,
+      "y": 178,
+      "w": 58,
+      "h": 96,
+      "logicalW": 13.9,
+      "logicalH": 23,
+      "anchorX": 0.5,
+      "anchorY": 0.68,
+      "kind": "structure"
+    },
+    "spectator_seated_back_1": {
+      "x": 794,
+      "y": 178,
+      "w": 58,
+      "h": 96,
+      "logicalW": 13.9,
+      "logicalH": 23,
+      "anchorX": 0.5,
+      "anchorY": 0.68,
       "kind": "structure"
     }
   }

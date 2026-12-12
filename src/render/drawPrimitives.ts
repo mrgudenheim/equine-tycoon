@@ -19,6 +19,7 @@ import {
 import {
   getArchitecturalMaterialCanvas,
   getBiomeIllustratedSprite,
+  getIllustratedSeatedSpectatorSprite,
   getModularArchSprite,
   getModularStallBackCanvas,
   getModularStallBeddingCanvas,
@@ -224,7 +225,7 @@ export function drawBatchedTallGrass(
       const cy = ys[t];
       const tier = tiers[t];
       const shear = phases[t] === 0 ? sway0 : sway1;
-      const sc1 = tier === 1 ? 0.56 : 0.78;
+      const sc1 = tier === 1 ? 0.54 : 0.66;
       const w1 = baseW * sc1;
       const h1 = baseH * sc1;
       ctx.save();
@@ -3016,19 +3017,19 @@ export function drawEdgeStructure(
     ctx.restore();
 
     if (modSeg && modPost) {
-      const postH = isWhite ? 16.4 : 15.6;
+      const postH = isWhite ? 19.6 : 18.8;
       const backPt = p1.sy <= p2.sy ? p1 : p2;
       const frontPt = p1.sy <= p2.sy ? p2 : p1;
       drawUprightArchPost(ctx, modPost, backPt, postH);
       if (isBroken) {
-        const stubEnd: ScreenPoint = { sx: p1.sx + ux * 0.36, sy: p1.sy + uy * 0.36 + 3.6 };
-        drawShearedArchSprite(ctx, modSeg, p1, stubEnd, 1.8, 12.6, 0, 0.42);
+        const stubEnd: ScreenPoint = { sx: p1.sx + ux * 0.36, sy: p1.sy + uy * 0.36 + 4.2 };
+        drawShearedArchSprite(ctx, modSeg, p1, stubEnd, 2.2, 16.0, 0, 0.42);
       } else if (isWorn) {
-        const midPt: ScreenPoint = { sx: (p1.sx + p2.sx) * 0.5, sy: (p1.sy + p2.sy) * 0.5 + 1.3 };
-        drawShearedArchSprite(ctx, modSeg, p1, midPt, 2.0, 12.6, 0, 0.5);
-        drawShearedArchSprite(ctx, modSeg, midPt, p2, 2.0, 12.6, 0.5, 1.0);
+        const midPt: ScreenPoint = { sx: (p1.sx + p2.sx) * 0.5, sy: (p1.sy + p2.sy) * 0.5 + 1.5 };
+        drawShearedArchSprite(ctx, modSeg, p1, midPt, 2.4, 16.0, 0, 0.5);
+        drawShearedArchSprite(ctx, modSeg, midPt, p2, 2.4, 16.0, 0.5, 1.0);
       } else {
-        drawShearedArchSprite(ctx, modSeg, p1, p2, 2.0, 12.6);
+        drawShearedArchSprite(ctx, modSeg, p1, p2, 2.4, 16.0);
       }
       drawUprightArchPost(ctx, modPost, frontPt, postH);
     } else {
@@ -3113,9 +3114,9 @@ export function drawEdgeStructure(
     if (modSeg && modPost) {
       const backPt = p1.sy <= p2.sy ? p1 : p2;
       const frontPt = p1.sy <= p2.sy ? p2 : p1;
-      drawUprightArchPost(ctx, modPost, backPt, 12.6);
-      drawShearedArchSprite(ctx, modSeg, p1, p2, 0.2, 9.6);
-      drawUprightArchPost(ctx, modPost, frontPt, 12.6);
+      drawUprightArchPost(ctx, modPost, backPt, 14.8);
+      drawShearedArchSprite(ctx, modSeg, p1, p2, 0.2, 12.0);
+      drawUprightArchPost(ctx, modPost, frontPt, 14.8);
     } else {
       drawTexturedBoardQuad(p1, p2, 0, h, true, isWorn, isRightFacing, true);
       ctx.strokeStyle = 'rgba(64, 50, 38, 0.22)';
@@ -3169,11 +3170,11 @@ export function drawEdgeStructure(
           ctx.stroke();
           ctx.restore();
         }
-        drawShearedArchSprite(ctx, modLeaf, hinge, tip, 0.6, 12.4);
+        drawShearedArchSprite(ctx, modLeaf, hinge, tip, 0.6, 14.6);
       };
 
       const parts: { sy: number; draw: () => void }[] = [
-        { sy: (p1.sy + p2.sy) * 0.5 + (openAmt < 0.02 ? 0.06 : 0), draw: () => drawShearedArchSprite(ctx, modArch, p1, p2, 0, 27.2) },
+        { sy: (p1.sy + p2.sy) * 0.5 + (openAmt < 0.02 ? 0.06 : 0), draw: () => drawShearedArchSprite(ctx, modArch, p1, p2, 0, 30.0) },
         { sy: (hL.sy + tipL.sy) * 0.5, draw: () => drawModLeaf(hL, tipL) },
         { sy: (hR.sy + tipR.sy) * 0.5, draw: () => drawModLeaf(hR, tipR) },
       ];
@@ -3281,15 +3282,15 @@ export function drawEdgeStructure(
 
       const backPt = p1.sy <= p2.sy ? p1 : p2;
       const frontPt = p1.sy <= p2.sy ? p2 : p1;
-      drawUprightArchPost(ctx, modStonePost, backPt, 15.2, 0.91);
+      drawUprightArchPost(ctx, modStonePost, backPt, 17.0, 0.91);
       if (isBroken) {
-        drawShearedArchSprite(ctx, modStoneSeg, p1, ptOnEdge(0.32), 0, 12.6, 0, 0.34);
-        drawShearedArchSprite(ctx, modStoneSeg, ptOnEdge(0.30), ptOnEdge(0.72), 0, 4.4, 0.30, 0.72, 0.56, 1.0);
-        drawShearedArchSprite(ctx, modStoneSeg, ptOnEdge(0.70), p2, 0, 12.6, 0.68, 1.0);
+        drawShearedArchSprite(ctx, modStoneSeg, p1, ptOnEdge(0.32), 0, 14.0, 0, 0.34);
+        drawShearedArchSprite(ctx, modStoneSeg, ptOnEdge(0.30), ptOnEdge(0.72), 0, 5.0, 0.30, 0.72, 0.56, 1.0);
+        drawShearedArchSprite(ctx, modStoneSeg, ptOnEdge(0.70), p2, 0, 14.0, 0.68, 1.0);
       } else {
-        drawShearedArchSprite(ctx, modStoneSeg, p1, p2, 0, 12.8);
+        drawShearedArchSprite(ctx, modStoneSeg, p1, p2, 0, 14.2);
       }
-      drawUprightArchPost(ctx, modStonePost, frontPt, 15.2, 0.91);
+      drawUprightArchPost(ctx, modStonePost, frontPt, 17.0, 0.91);
 
       if (isBroken) {
         const mx = (p1.sx + p2.sx) * 0.5;
@@ -3682,11 +3683,11 @@ export function drawEdgeStructure(
           ctx.stroke();
           ctx.restore();
         }
-        drawShearedArchSprite(ctx, modGateLeaf, hinge, tipSag, 1.2, 14.4);
+        drawShearedArchSprite(ctx, modGateLeaf, hinge, tipSag, 1.4, 17.2);
       };
       const parts: { sy: number; draw: () => void }[] = [
-        { sy: p1.sy + (effectiveOpen < 0.02 ? 0.05 : 0), draw: () => drawUprightArchPost(ctx, modPost, p1, 16.6) },
-        { sy: p2.sy + (effectiveOpen < 0.02 ? 0.05 : 0), draw: () => drawUprightArchPost(ctx, modPost, p2, 16.6) },
+        { sy: p1.sy + (effectiveOpen < 0.02 ? 0.05 : 0), draw: () => drawUprightArchPost(ctx, modPost, p1, 19.6) },
+        { sy: p2.sy + (effectiveOpen < 0.02 ? 0.05 : 0), draw: () => drawUprightArchPost(ctx, modPost, p2, 19.6) },
         { sy: (hinge.sy + tip.sy) * 0.5, draw: drawModGate },
       ];
       parts.sort((a, b) => a.sy - b.sy);
@@ -5345,6 +5346,8 @@ export function drawTileObject(
     windSway?: number;
     /** True during snowy winter weather so illustrated trees/rocks/fixtures gain crisp snow caps */
     isSnowy?: boolean;
+    /** Dynamic count (0..4) of live life-sized seated spectators for empty 2-tier grandstands */
+    spectatorCount?: number;
   }
 ): void {
   if (type === 'none') return;
@@ -5432,7 +5435,7 @@ export function drawTileObject(
   } else if (type === 'flowers') {
     const wilted = (meta?.flowerWater ?? 100) < 35;
     if (wilted) ctx.globalAlpha = alpha * 0.65;
-    if (drawIllustratedProp('foliage_nature', 'flowers', 0.92, 10, 4.8, (seed & 1) !== 0, sway * 0.04, 2)) {
+    if (drawIllustratedProp('foliage_nature', 'flowers', 0.64, 8, 3.8, (seed & 1) !== 0, sway * 0.04, 2)) {
       return;
     }
   } else if (type === 'run_in_shed') {
@@ -5442,7 +5445,7 @@ export function drawTileObject(
       drawIllustratedProp(
         'fences_fixtures',
         isBack ? 'run_in_shed_back' : 'run_in_shed',
-        0.78,
+        isBack ? 0.71 : 0.78,
         19,
         9.2,
         flip,
@@ -5453,40 +5456,118 @@ export function drawTileObject(
       return;
     }
   } else if (type === 'hay_feeder') {
-    if (drawIllustratedProp('fences_fixtures', 'hay_feeder', 0.82, 14.5, 7.0, false, 0, 4)) {
+    if (drawIllustratedProp('fences_fixtures', 'hay_feeder', 0.62, 12.0, 5.8, false, 0, 3)) {
       return;
     }
   } else if (type === 'water_trough') {
-    if (drawIllustratedProp('fences_fixtures', 'water_trough', 0.88, 12, 5.8, facing === 1 || facing === 3, 0, 3)) {
+    if (drawIllustratedProp('fences_fixtures', 'water_trough', 0.62, 9.5, 4.6, facing === 1 || facing === 3, 0, 2)) {
       return;
     }
   } else if (type === 'auto_waterer') {
-    if (drawIllustratedProp('fences_fixtures', 'auto_waterer', 0.82, 8, 4.0, false, 0, 3)) {
+    if (drawIllustratedProp('fences_fixtures', 'auto_waterer', 0.54, 6.0, 3.0, false, 0, 2)) {
       return;
     }
   } else if (type === 'grandstand') {
     const isBack = facing === 1 || facing === 2;
     const flip = facing === 0 || facing === 2;
-    if (
-      drawIllustratedProp(
-        'fences_fixtures',
-        isBack ? 'grandstand_back' : 'grandstand',
-        0.76,
-        19,
-        9.2,
-        flip,
-        0,
-        1
-      )
-    ) {
+    const gSprite = getBiomeIllustratedSprite(
+      'fences_fixtures',
+      isBack ? 'grandstand_back' : 'grandstand',
+      biome,
+      isSnowy
+    );
+    if (gSprite) {
+      const gScale = 0.82;
+      const gYOff = 1;
+      const spectatorCount = Math.max(0, Math.min(4, Math.round(meta?.spectatorCount ?? 0)));
+
+      // Soft ground contact shadow under the 2-tier pavilion
+      ctx.fillStyle = 'rgba(54, 62, 36, 0.22)';
+      ctx.beginPath();
+      ctx.ellipse(cx + 2.5, cy + 1.8 + gYOff * 0.2, 20.5, 9.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      const drawPavilion = () => {
+        const dw = gSprite.logicalW * gScale;
+        const dh = gSprite.logicalH * gScale;
+        ctx.save();
+        ctx.translate(cx, cy + gYOff);
+        if (flip) ctx.scale(-1, 1);
+        ctx.drawImage(gSprite.canvas, -dw * gSprite.anchorX, -dh * gSprite.anchorY, dw, dh);
+        ctx.restore();
+      };
+
+      const drawSeatedSpectators = () => {
+        if (spectatorCount <= 0) return;
+        const jacketPalette = [
+          '', // original warm oatmeal wool
+          '#667e5d', // soft sage wool
+          '#51727d', // muted coastal teal
+          '#9a5850', // warm dusty claret
+          '#b2894c', // golden wheat ochre
+          '#6d5b72', // soft heather plum
+        ];
+        // Calibrated seat anchors (in unflipped SE/NW space relative to cx, cy + gYOff)
+        // Ordered back-to-front for natural depth sorting across the 2 wooden bench tiers
+        const seats: readonly [number, number][] = isBack
+          ? [
+              [-11.5, -9.5],
+              [3.5, -17.5],
+              [-1.0, -13.5],
+              [12.5, -20.0],
+            ]
+          : [
+              [6.0, -18.5],
+              [-10.0, -10.5],
+              [16.0, -7.5],
+              [0.0, 0.5],
+            ];
+        // Deterministic seat order so partial occupancy (1..3 spectators) looks natural & varied per stand
+        const orderSets: readonly (readonly number[])[] = [
+          [0, 3, 1, 2],
+          [1, 2, 0, 3],
+          [0, 2, 1, 3],
+          [1, 3, 0, 2],
+        ];
+        const chosenIndices = orderSets[Math.abs(seed) % orderSets.length]
+          .slice(0, spectatorCount)
+          .sort((a, b) => a - b);
+        const spScale = 0.94;
+        for (const seatIdx of chosenIndices) {
+          const [rawDx, dy] = seats[seatIdx];
+          const dx = flip ? -rawDx : rawDx;
+          const variant = (((seed + seatIdx * 3) & 1) as 0 | 1);
+          const jacket = jacketPalette[Math.abs(seed * 5 + seatIdx * 7) % jacketPalette.length];
+          const sp = getIllustratedSeatedSpectatorSprite(variant, isBack, jacket);
+          if (!sp) continue;
+          const sw = sp.logicalW * spScale;
+          const sh = sp.logicalH * spScale;
+          ctx.save();
+          ctx.translate(cx + dx, cy + gYOff + dy);
+          if (flip) ctx.scale(-1, 1);
+          ctx.drawImage(sp.canvas, -sw * sp.anchorX, -sh * sp.anchorY, sw, sh);
+          ctx.restore();
+        }
+      };
+
+      // Back-facing: draw spectators FIRST so the rear wooden railing, balusters & awning occlude them cleanly!
+      // Front-facing: draw empty pavilion FIRST, then draw spectators seated cleanly onto its 2 wooden benches!
+      if (isBack) {
+        drawSeatedSpectators();
+        drawPavilion();
+      } else {
+        drawPavilion();
+        drawSeatedSpectators();
+      }
+      ctx.restore();
       return;
     }
   } else if (type === 'treat_stand') {
-    if (drawIllustratedProp('fences_fixtures', 'treat_stand', 0.84, 15, 7.2, facing === 1 || facing === 2, 0, 3)) {
+    if (drawIllustratedProp('fences_fixtures', 'treat_stand', 0.70, 13.0, 6.2, facing === 1 || facing === 2, 0, 3)) {
       return;
     }
   } else if (type === 'trailhead') {
-    if (drawIllustratedProp('fences_fixtures', 'trailhead', 0.88, 14, 6.6, false, 0, 5)) {
+    if (drawIllustratedProp('fences_fixtures', 'trailhead', 0.76, 12.5, 5.8, false, 0, 4)) {
       return;
     }
   } else if (type === 'bench') {
@@ -5497,12 +5578,12 @@ export function drawTileObject(
       drawIllustratedProp(
         'fences_fixtures',
         isBack ? 'bench_back' : 'bench',
-        0.86,
-        10,
-        4.6,
+        0.72,
+        8.6,
+        4.0,
         flip,
         0,
-        3
+        2
       )
     ) {
       return;
@@ -5657,46 +5738,46 @@ export function drawTileObject(
       return;
     }
   } else if (type === 'hay_bin') {
-    if (drawIllustratedProp('fences_fixtures', 'hay_bin', 0.86, 13, 6.2, false, 0, 5)) {
+    if (drawIllustratedProp('fences_fixtures', 'hay_bin', 0.62, 10.5, 5.0, false, 0, 3)) {
       return;
     }
   } else if (type === 'tack_rack') {
-    if (drawIllustratedProp('fences_fixtures', 'tack_rack', 0.82, 10, 4.8, false, 0, 4)) {
+    if (drawIllustratedProp('fences_fixtures', 'tack_rack', 0.62, 8.2, 4.0, false, 0, 3)) {
       return;
     }
   } else if (type === 'jump_vertical') {
     const flip = facing === 1 || facing === 3;
-    if (drawIllustratedProp('fences_fixtures', 'jump_vertical', 0.82, 12, 5.6, flip, 0, 2)) {
+    if (drawIllustratedProp('fences_fixtures', 'jump_vertical', 0.70, 10.5, 5.0, flip, 0, 2)) {
       return;
     }
   } else if (type === 'jump_crossrail') {
     const flip = facing === 1 || facing === 3;
-    if (drawIllustratedProp('fences_fixtures', 'jump_crossrail', 0.82, 11.5, 5.4, flip, 0, 2)) {
+    if (drawIllustratedProp('fences_fixtures', 'jump_crossrail', 0.70, 10.0, 4.8, flip, 0, 2)) {
       return;
     }
   } else if (type === 'jump_oxer') {
     const flip = facing === 1 || facing === 3;
-    if (drawIllustratedProp('fences_fixtures', 'jump_oxer', 0.82, 13.5, 6.4, flip, 0, 2)) {
+    if (drawIllustratedProp('fences_fixtures', 'jump_oxer', 0.70, 12.0, 5.6, flip, 0, 2)) {
       return;
     }
   } else if (type === 'jump_water_tray') {
     const flip = facing === 1 || facing === 3;
-    if (drawIllustratedProp('fences_fixtures', 'jump_water_tray', 0.82, 14, 6.6, flip, 0, 1)) {
+    if (drawIllustratedProp('fences_fixtures', 'jump_water_tray', 0.70, 12.5, 5.8, flip, 0, 1)) {
       return;
     }
   } else if (type === 'xc_brush') {
     const flip = facing === 1 || facing === 3;
-    if (drawIllustratedProp('fences_fixtures', 'xc_brush', 0.84, 13, 6.2, flip, 0, 2)) {
+    if (drawIllustratedProp('fences_fixtures', 'xc_brush', 0.72, 11.5, 5.4, flip, 0, 2)) {
       return;
     }
   } else if (type === 'xc_log') {
     const flip = facing === 1 || facing === 3;
-    if (drawIllustratedProp('fences_fixtures', 'xc_log', 0.82, 12, 5.8, flip, 0, 2)) {
+    if (drawIllustratedProp('fences_fixtures', 'xc_log', 0.70, 10.5, 5.0, flip, 0, 2)) {
       return;
     }
   } else if (type === 'xc_start') {
     const flip = facing === 1 || facing === 3;
-    if (drawIllustratedProp('fences_fixtures', 'xc_start', 0.90, 9.5, 4.4, flip, sway * 0.025, 3)) {
+    if (drawIllustratedProp('fences_fixtures', 'xc_start', 0.74, 8.5, 4.0, flip, sway * 0.025, 3)) {
       return;
     }
   } else if (type === 'xc_water_splash') {
@@ -5706,7 +5787,7 @@ export function drawTileObject(
     }
   } else if (type === 'xc_bank') {
     const flip = facing === 1 || facing === 2;
-    if (drawIllustratedProp('fences_fixtures', 'xc_bank', 0.86, 15, 7.2, flip, 0, 3)) {
+    if (drawIllustratedProp('fences_fixtures', 'xc_bank', 0.74, 13.5, 6.4, flip, 0, 3)) {
       return;
     }
   } else if (type === 'wash_bay') {
@@ -5715,16 +5796,16 @@ export function drawTileObject(
       return;
     }
   } else if (type === 'dressage_letters') {
-    if (drawIllustratedProp('fences_fixtures', 'dressage_letters', 0.78, 7.5, 3.6, false, 0, 2)) {
+    if (drawIllustratedProp('fences_fixtures', 'dressage_letters', 0.54, 5.6, 2.8, false, 0, 2)) {
       return;
     }
   } else if (type === 'hitching_post') {
     const flip = facing === 1 || facing === 3;
-    if (drawIllustratedProp('fences_fixtures', 'hitching_post', 0.88, 10, 4.4, flip, 0, 3)) {
+    if (drawIllustratedProp('fences_fixtures', 'hitching_post', 0.60, 7.6, 3.6, flip, 0, 2)) {
       return;
     }
   } else if (type === 'trash_bin') {
-    if (drawIllustratedProp('fences_fixtures', 'trash_bin', 0.82, 7.5, 3.6, false, 0, 2)) {
+    if (drawIllustratedProp('fences_fixtures', 'trash_bin', 0.58, 5.8, 2.8, false, 0, 2)) {
       return;
     }
   }

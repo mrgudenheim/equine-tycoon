@@ -1052,6 +1052,19 @@ export function renderWorld(
             hasStallFront = true;
           }
           const windSway = sampleWindField(wx, wy, animStore.simTimeSec, world.weather);
+          const tileSeed = wx * 13 + wy * 7;
+          let spectatorCount: number | undefined;
+          if (tile.object.type === 'grandstand') {
+            const guestCount = world.guests.length;
+            const hasLiveAction = world.testRiders.length > 0;
+            if (guestCount > 0 || hasLiveAction) {
+              const baseSeats = Math.max(hasLiveAction ? 2 : 1, Math.ceil(guestCount / 3));
+              const jitter = guestCount >= 2 && (tileSeed & 1) === 1 ? -1 : 0;
+              spectatorCount = Math.max(1, Math.min(4, baseSeats + jitter));
+            } else {
+              spectatorCount = 0;
+            }
+          }
           drawTileObject(ctx, cx, cy, tile.object.type, 1, {
             troughLevel: tile.object.troughLevel,
             tackCondition: tile.object.tackCondition,
@@ -1059,13 +1072,14 @@ export function renderWorld(
             flowerWater: tile.flowerWater,
             hayStock,
             biome,
-            tileSeed: wx * 13 + wy * 7,
+            tileSeed,
             facing: (((tile.object.facing ?? 0) - rot + 4) & 3) as Rotation,
             pathEdgeSide: edgeSide,
             stallLayer: isStall ? 'back' : undefined,
             stallDoorOpen: isStall ? getStallDoorOpenAmount(animStore, wx, wy, size) : undefined,
             windSway,
             isSnowy,
+            spectatorCount,
           });
         }
       }

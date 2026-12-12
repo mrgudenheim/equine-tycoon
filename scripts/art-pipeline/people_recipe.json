@@ -222,6 +222,62 @@
       "removeEnclosedWhite": true,
       "enclosedThreshold": 250,
       "enclosedMaxY": 0.53
+    },
+    {
+      "name": "spectator_seated_front_0",
+      "file": "C:/Users/bgude/.gemini/antigravity/brain/25c79615-1c79-4648-a6e2-fafa54f79aac/equine_tycoon_seated_spectators_sheet_1797110328176.jpg",
+      "region": [0.04, 0.04, 0.46, 0.48],
+      "maxW2x": 80,
+      "maxH2x": 96,
+      "logicalW": 20,
+      "logicalH": 23,
+      "anchorX": 0.5,
+      "anchorY": 0.68,
+      "kind": "structure",
+      "removeEnclosedWhite": true,
+      "enclosedThreshold": 244
+    },
+    {
+      "name": "spectator_seated_front_1",
+      "file": "C:/Users/bgude/.gemini/antigravity/brain/25c79615-1c79-4648-a6e2-fafa54f79aac/equine_tycoon_seated_spectators_sheet_1797110328176.jpg",
+      "region": [0.54, 0.04, 0.96, 0.48],
+      "maxW2x": 80,
+      "maxH2x": 96,
+      "logicalW": 20,
+      "logicalH": 23,
+      "anchorX": 0.5,
+      "anchorY": 0.68,
+      "kind": "structure",
+      "removeEnclosedWhite": true,
+      "enclosedThreshold": 244
+    },
+    {
+      "name": "spectator_seated_back_0",
+      "file": "C:/Users/bgude/.gemini/antigravity/brain/25c79615-1c79-4648-a6e2-fafa54f79aac/equine_tycoon_seated_spectators_sheet_1797110328176.jpg",
+      "region": [0.04, 0.52, 0.46, 0.96],
+      "maxW2x": 80,
+      "maxH2x": 96,
+      "logicalW": 20,
+      "logicalH": 23,
+      "anchorX": 0.5,
+      "anchorY": 0.68,
+      "kind": "structure",
+      "removeEnclosedWhite": true,
+      "enclosedThreshold": 244
+    },
+    {
+      "name": "spectator_seated_back_1",
+      "file": "C:/Users/bgude/.gemini/antigravity/brain/25c79615-1c79-4648-a6e2-fafa54f79aac/equine_tycoon_seated_spectators_sheet_1797110328176.jpg",
+      "region": [0.54, 0.52, 0.96, 0.96],
+      "maxW2x": 80,
+      "maxH2x": 96,
+      "logicalW": 20,
+      "logicalH": 23,
+      "anchorX": 0.5,
+      "anchorY": 0.68,
+      "kind": "structure",
+      "removeEnclosedWhite": true,
+      "enclosedThreshold": 244
     }
   ]
 }

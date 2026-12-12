@@ -353,12 +353,18 @@ export function recomputeRaceTrackRatings(world: WorldState): void {
       }
     }
 
-    // Count nearby Grandstands within 4 tiles
+    // Count nearby Grandstands within 4 tiles (deduplicating 2x1 partner tiles by origin)
     let grandstands = 0;
+    const seenGrandstands = new Set<string>();
     for (let y = 0; y < world.size; y++) {
       for (let x = 0; x < world.size; x++) {
-        if (world.tiles[y][x].object?.type !== 'grandstand') continue;
+        const obj = world.tiles[y][x].object;
+        if (obj?.type !== 'grandstand') continue;
+        const origin = obj.partOf ?? { x, y };
+        const key = `${origin.x},${origin.y}`;
+        if (seenGrandstands.has(key)) continue;
         if (allTiles.some((t) => Math.abs(t.x - x) + Math.abs(t.y - y) <= 4)) {
+          seenGrandstands.add(key);
           grandstands++;
         }
       }

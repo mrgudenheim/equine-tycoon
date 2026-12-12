@@ -54,16 +54,17 @@
     },
     {
       "name": "grandstand",
-      "file": "C:/Users/bgude/.gemini/antigravity/brain/25c79615-1c79-4648-a6e2-fafa54f79aac/empty_grandstand_2tier_sheet_v3_1797110426220.jpg",
-      "region": [0.04, 0.06, 0.48, 0.88],
-      "maxW2x": 184,
-      "maxH2x": 188,
-      "logicalW": 84,
-      "logicalH": 86,
+      "file": "C:/Users/bgude/.gemini/antigravity/brain/25c79615-1c79-4648-a6e2-fafa54f79aac/empty_grandstand_2x1_2tier_sheet_v1_1797111848014.jpg",
+      "region": [0.04, 0.02, 0.62, 0.52],
+      "maxW2x": 248,
+      "maxH2x": 224,
+      "logicalW": 106,
+      "logicalH": 96,
       "anchorX": 0.5,
-      "anchorY": 0.79,
+      "anchorY": 0.75,
       "kind": "structure",
-      "removeEnclosedWhite": true
+      "removeEnclosedWhite": true,
+      "enclosedThreshold": 248
     },
     {
       "name": "treat_stand",
@@ -365,16 +366,17 @@
     },
     {
       "name": "grandstand_back",
-      "file": "C:/Users/bgude/.gemini/antigravity/brain/25c79615-1c79-4648-a6e2-fafa54f79aac/empty_grandstand_2tier_sheet_v3_1797110426220.jpg",
-      "region": [0.52, 0.06, 0.96, 0.88],
-      "maxW2x": 184,
-      "maxH2x": 188,
-      "logicalW": 84,
-      "logicalH": 86,
+      "file": "C:/Users/bgude/.gemini/antigravity/brain/25c79615-1c79-4648-a6e2-fafa54f79aac/empty_grandstand_2x1_2tier_sheet_v1_1797111848014.jpg",
+      "region": [0.38, 0.49, 0.96, 0.98],
+      "maxW2x": 248,
+      "maxH2x": 224,
+      "logicalW": 106,
+      "logicalH": 96,
       "anchorX": 0.5,
-      "anchorY": 0.79,
+      "anchorY": 0.75,
       "kind": "structure",
-      "removeEnclosedWhite": true
+      "removeEnclosedWhite": true,
+      "enclosedThreshold": 248
     },
     {
       "name": "bench_back",

@@ -682,7 +682,7 @@ export const TOOL_DEFS: Record<BuildTool, ToolDefinition> = {
     category: 'courses',
     cost: 420,
     target: 'tile',
-    description: 'Covered bleachers — place near Race Tracks or Arenas to boost Spectator Appeal!',
+    description: '2×1 covered bleachers — place near Race Tracks or Arenas to boost Spectator Appeal!',
     icon: '🏟️',
     object: 'grandstand',
   },

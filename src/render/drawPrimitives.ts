@@ -5477,22 +5477,44 @@ export function drawTileObject(
       isSnowy
     );
     if (gSprite) {
-      const gScale = 0.82;
-      const gYOff = 1;
-      const spectatorCount = Math.max(0, Math.min(4, Math.round(meta?.spectatorCount ?? 0)));
+      // True 2x1 isometric viewing pavilion (exact 64x32 tile-aligned 2:1 slopes!) with up to 6 live seated spectators!
+      const gScale = 0.835;
+      const gXOff = flip ? -2 : 2;
+      const gYOff = 4;
+      // Exact vertical shear + scaleY correction keeping vertical posts 100% plumb while snapping both base edges to exact ±0.500 (2:1 iso)!
+      const gShearK = isBack ? -0.0116 : -0.0287;
+      const gScaleY = isBack ? 1.0232 : 1.0141;
+      const spectatorCount = Math.max(0, Math.min(6, Math.round(meta?.spectatorCount ?? 0)));
 
-      // Soft ground contact shadow under the 2-tier pavilion
+      // Ground contact shadow aligned cleanly to the 2x1 tile parallelogram
+      ctx.save();
       ctx.fillStyle = 'rgba(54, 62, 36, 0.22)';
       ctx.beginPath();
-      ctx.ellipse(cx + 2.5, cy + 1.8 + gYOff * 0.2, 20.5, 9.8, 0, 0, Math.PI * 2);
+      const sDir = flip ? -1 : 1;
+      const sPt = (u: number, v: number) => ({
+        sx: cx + (u * sDir - v * sDir) * 32,
+        sy: cy + (u + v) * 16 + 1.5,
+      });
+      // Long axis along v (-0.92..0.92 -> 2 tiles), short depth along u (-0.44..0.48 -> 1 tile)
+      const sh0 = sPt(-0.44, -0.92);
+      const sh1 = sPt(0.48, -0.92);
+      const sh2 = sPt(0.48, 0.92);
+      const sh3 = sPt(-0.44, 0.92);
+      ctx.moveTo(sh0.sx, sh0.sy);
+      ctx.lineTo(sh1.sx, sh1.sy);
+      ctx.lineTo(sh2.sx, sh2.sy);
+      ctx.lineTo(sh3.sx, sh3.sy);
+      ctx.closePath();
       ctx.fill();
+      ctx.restore();
 
       const drawPavilion = () => {
         const dw = gSprite.logicalW * gScale;
         const dh = gSprite.logicalH * gScale;
         ctx.save();
-        ctx.translate(cx, cy + gYOff);
+        ctx.translate(cx + gXOff, cy + gYOff);
         if (flip) ctx.scale(-1, 1);
+        ctx.transform(1, gShearK, 0, gScaleY, 0, 0);
         ctx.drawImage(gSprite.canvas, -dw * gSprite.anchorX, -dh * gSprite.anchorY, dw, dh);
         ctx.restore();
       };
@@ -5507,32 +5529,36 @@ export function drawTileObject(
           '#b2894c', // golden wheat ochre
           '#6d5b72', // soft heather plum
         ];
-        // Calibrated seat anchors (in unflipped SE/NW space relative to cx, cy + gYOff)
-        // Ordered back-to-front for natural depth sorting across the 2 wooden bench tiers
+        // Calibrated 6-seat anchors across the 2 long honey-oak bench tiers (relative to cx + gXOff, cy + gYOff)
+        // Ordered strictly back-to-front so lower-row spectators never clip upper-row spectators!
         const seats: readonly [number, number][] = isBack
           ? [
-              [-11.5, -9.5],
-              [3.5, -17.5],
-              [-1.0, -13.5],
-              [12.5, -20.0],
+              [-17.8, -4.0],
+              [-1.8, -12.4],
+              [15.5, -21.3],
+              [-9.3, -8.9],
+              [7.1, -17.3],
+              [22.2, -24.9],
             ]
           : [
-              [6.0, -18.5],
-              [-10.0, -10.5],
-              [16.0, -7.5],
-              [0.0, 0.5],
+              [20.0, -25.8],
+              [5.3, -18.2],
+              [-15.1, -8.0],
+              [26.6, -16.0],
+              [9.8, -7.5],
+              [-8.0, 1.3],
             ];
-        // Deterministic seat order so partial occupancy (1..3 spectators) looks natural & varied per stand
+        // Deterministic seat fill patterns so partial crowds (1..5 spectators) spread naturally across both bays
         const orderSets: readonly (readonly number[])[] = [
-          [0, 3, 1, 2],
-          [1, 2, 0, 3],
-          [0, 2, 1, 3],
-          [1, 3, 0, 2],
+          [1, 4, 0, 5, 2, 3],
+          [0, 3, 2, 4, 1, 5],
+          [2, 5, 1, 3, 0, 4],
+          [1, 5, 0, 4, 2, 3],
         ];
         const chosenIndices = orderSets[Math.abs(seed) % orderSets.length]
           .slice(0, spectatorCount)
           .sort((a, b) => a - b);
-        const spScale = 0.94;
+        const spScale = 0.90;
         for (const seatIdx of chosenIndices) {
           const [rawDx, dy] = seats[seatIdx];
           const dx = flip ? -rawDx : rawDx;
@@ -5543,7 +5569,7 @@ export function drawTileObject(
           const sw = sp.logicalW * spScale;
           const sh = sp.logicalH * spScale;
           ctx.save();
-          ctx.translate(cx + dx, cy + gYOff + dy);
+          ctx.translate(cx + gXOff + dx, cy + gYOff + dy);
           if (flip) ctx.scale(-1, 1);
           ctx.drawImage(sp.canvas, -sw * sp.anchorX, -sh * sp.anchorY, sw, sh);
           ctx.restore();

@@ -416,4 +416,38 @@ describe('isometric math & picking', () => {
       }
     }
   });
+
+  it('places, rotates, and bulldozes 2x1 Spectator Grandstands cleanly across both footprint tiles', () => {
+    const world = createInitialWorld(24);
+    world.cash = 50000;
+    // Ensure flat clear area around (8..11, 8..11)
+    for (let y = 7; y <= 12; y++) {
+      for (let x = 7; x <= 12; x++) {
+        world.heights[y][x] = 0;
+        if (y < 24 && x < 24) {
+          world.tiles[y][x].surface = 'grass';
+          world.tiles[y][x].object = null;
+        }
+      }
+    }
+
+    // Place facing 0 (South) -> occupies (8, 8) origin and (9, 8) partner
+    expect(applyTileTool(world, 'obj_grandstand', 8, 8, 0).ok).toBe(true);
+    expect(world.tiles[8][8].object).toEqual({ type: 'grandstand', facing: 0 });
+    expect(world.tiles[8][9].object).toEqual({ type: 'grandstand', facing: 0, partOf: { x: 8, y: 8 } });
+
+    // Placing another object on the partner tile (9, 8) is rejected
+    expect(applyTileTool(world, 'obj_bench', 9, 8).ok).toBe(false);
+
+    // Rotate 90° clockwise from the partner tile -> moves partner from (9, 8) to (8, 9) and updates facing to 1!
+    expect(rotateTileObject(world, 9, 8, 1).ok).toBe(true);
+    expect(world.tiles[8][9].object).toBeNull();
+    expect(world.tiles[8][8].object).toEqual({ type: 'grandstand', facing: 1 });
+    expect(world.tiles[9][8].object).toEqual({ type: 'grandstand', facing: 1, partOf: { x: 8, y: 8 } });
+
+    // Bulldozing from the partner tile (8, 9) cleanly removes BOTH tiles!
+    expect(applyTileTool(world, 'bulldoze', 8, 9).ok).toBe(true);
+    expect(world.tiles[8][8].object).toBeNull();
+    expect(world.tiles[9][8].object).toBeNull();
+  });
 });

@@ -560,7 +560,7 @@ export function App() {
         hoverCheckRef.current = null;
         setCursorTooltip(null);
       } else if (tile) {
-        const check = canApplyTileTool(world, tool, tile.x, tile.y);
+        const check = canApplyTileTool(world, tool, tile.x, tile.y, placementFacingRef.current);
         hoverCheckRef.current = check;
         setCursorTooltip({
           x: tipX,
@@ -715,7 +715,7 @@ export function App() {
       ) {
         return;
       }
-      const preCheck = canApplyTileTool(world, tool, tile.x, tile.y);
+      const preCheck = canApplyTileTool(world, tool, tile.x, tile.y, placementFacingRef.current);
       if (!preCheck.ok) {
         if (isTouch && preCheck.reason) showToast(preCheck.reason);
         return;

@@ -171,11 +171,32 @@ export function recomputeEstateRating(world: WorldState): number {
   return world.estateRating;
 }
 
+/**
+ * Return the secondary partner tile for a 2x1 Spectator Grandstand anchored at (x, y).
+ * Facing 0 (South) & 2 (North) run East-West (+x); facing 1 (West) & 3 (East) run North-South (+y).
+ */
+export function getGrandstandPartnerTile(x: number, y: number, facing: Rotation): TileCoord {
+  return facing === 1 || facing === 3 ? { x, y: y + 1 } : { x: x + 1, y };
+}
+
+export function getGrandstandFootprint(x: number, y: number, facing: Rotation): [TileCoord, TileCoord] {
+  return [{ x, y }, getGrandstandPartnerTile(x, y, facing)];
+}
+
+function getSharedEdgeBetween(a: TileCoord, b: TileCoord): EdgeCoord | null {
+  if (b.x === a.x + 1 && b.y === a.y) return { orientation: 'v', x: b.x, y: a.y };
+  if (b.x === a.x - 1 && b.y === a.y) return { orientation: 'v', x: a.x, y: a.y };
+  if (b.y === a.y + 1 && b.x === a.x) return { orientation: 'h', x: a.x, y: b.y };
+  if (b.y === a.y - 1 && b.x === a.x) return { orientation: 'h', x: a.x, y: a.y };
+  return null;
+}
+
 export function canApplyTileTool(
   world: WorldState,
   tool: BuildTool,
   x: number,
-  y: number
+  y: number,
+  facing: Rotation = 0
 ): ActionResult {
   if (!isInBounds(x, y, world.size)) {
     return { ok: false, cost: 0, reason: 'Out of bounds' };
@@ -278,6 +299,34 @@ export function canApplyTileTool(
       }
       if (!isTileFlat(world.heights, x, y)) {
         return { ok: false, cost: def.cost, reason: 'Requires flat ground' };
+      }
+      if (def.object === 'grandstand') {
+        const partner = getGrandstandPartnerTile(x, y, facing);
+        if (!isInBounds(partner.x, partner.y, world.size)) {
+          return { ok: false, cost: def.cost, reason: '2×1 Grandstand needs 2 clear tiles' };
+        }
+        const pTile = world.tiles[partner.y][partner.x];
+        if (pTile.object !== null) {
+          return { ok: false, cost: def.cost, reason: 'Second grandstand tile is occupied' };
+        }
+        if (
+          pTile.surface === 'water' ||
+          pTile.surface === 'barn_floor' ||
+          pTile.surface === 'track_dirt' ||
+          pTile.surface === 'track_turf'
+        ) {
+          return { ok: false, cost: def.cost, reason: 'Second grandstand tile cannot be built here' };
+        }
+        if (
+          !isTileFlat(world.heights, partner.x, partner.y) ||
+          world.heights[partner.y][partner.x] !== world.heights[y][x]
+        ) {
+          return { ok: false, cost: def.cost, reason: '2×1 Grandstand requires 2 level flat tiles' };
+        }
+        const shared = getSharedEdgeBetween({ x, y }, partner);
+        if (shared && getEdge(world, shared) !== 'none') {
+          return { ok: false, cost: def.cost, reason: 'Clear wall/fence between the 2 grandstand tiles' };
+        }
       }
     } else if (PASTURE_OBJECTS.has(def.object)) {
       if (tile.surface === 'barn_floor' || tile.surface === 'path_gravel' || tile.surface === 'path_cobble') {
@@ -427,7 +476,7 @@ export function applyTileTool(
   if (tool === 'terrain_lower') return sculptTile(world, x, y, 'lower', terrainMaxStep);
   if (tool === 'terrain_flatten') return sculptTile(world, x, y, 'flatten', 1);
 
-  const check = canApplyTileTool(world, tool, x, y);
+  const check = canApplyTileTool(world, tool, x, y, facing);
   if (!check.ok) return check;
 
   const def = TOOL_DEFS[tool];
@@ -435,6 +484,25 @@ export function applyTileTool(
 
   if (tool === 'bulldoze') {
     if (tile.object !== null) {
+      if (tile.object.type === 'grandstand') {
+        const origin = tile.object.partOf ?? { x, y };
+        const originObj = isInBounds(origin.x, origin.y, world.size)
+          ? world.tiles[origin.y][origin.x].object
+          : null;
+        const gFacing = originObj?.facing ?? tile.object.facing;
+        const partner = getGrandstandPartnerTile(origin.x, origin.y, gFacing);
+        if (isInBounds(origin.x, origin.y, world.size) && world.tiles[origin.y][origin.x].object?.type === 'grandstand') {
+          world.tiles[origin.y][origin.x].object = null;
+        }
+        if (
+          isInBounds(partner.x, partner.y, world.size) &&
+          world.tiles[partner.y][partner.x].object?.type === 'grandstand' &&
+          world.tiles[partner.y][partner.x].object?.partOf?.x === origin.x &&
+          world.tiles[partner.y][partner.x].object?.partOf?.y === origin.y
+        ) {
+          world.tiles[partner.y][partner.x].object = null;
+        }
+      }
       tile.object = null;
     } else if (tile.surface !== 'grass') {
       tile.surface = 'grass';
@@ -466,6 +534,16 @@ export function applyTileTool(
       troughLevel: def.object === 'water_trough' ? 100 : undefined,
       tackCondition: def.object === 'tack_rack' ? 100 : undefined,
     };
+    if (def.object === 'grandstand') {
+      const partner = getGrandstandPartnerTile(x, y, facing);
+      if (isInBounds(partner.x, partner.y, world.size)) {
+        world.tiles[partner.y][partner.x].object = {
+          type: 'grandstand',
+          facing,
+          partOf: { x, y },
+        };
+      }
+    }
     if (def.object === 'flowers') tile.flowerWater = 100;
     if (
       def.object === 'flowers' ||
@@ -774,6 +852,64 @@ export function rotateTileObject(
   if (!isRotatableObject(obj.type)) {
     return { ok: false, cost: 0, reason: 'This object cannot be rotated' };
   }
+  if (obj.type === 'grandstand') {
+    const origin = obj.partOf ?? { x, y };
+    if (!isInBounds(origin.x, origin.y, world.size)) {
+      return { ok: false, cost: 0, reason: 'Invalid grandstand anchor' };
+    }
+    const originObj = world.tiles[origin.y][origin.x].object;
+    if (!originObj || originObj.type !== 'grandstand') {
+      return { ok: false, cost: 0, reason: 'Invalid grandstand anchor' };
+    }
+    const oldFacing = originObj.facing ?? 0;
+    const oldPartner = getGrandstandPartnerTile(origin.x, origin.y, oldFacing);
+    const nextFacing = (((oldFacing + delta + 4) & 3) as Rotation);
+    const nextPartner = getGrandstandPartnerTile(origin.x, origin.y, nextFacing);
+    const samePartner = oldPartner.x === nextPartner.x && oldPartner.y === nextPartner.y;
+
+    if (!samePartner) {
+      if (!isInBounds(nextPartner.x, nextPartner.y, world.size)) {
+        return { ok: false, cost: 0, reason: 'No room to rotate 2×1 grandstand' };
+      }
+      const nTile = world.tiles[nextPartner.y][nextPartner.x];
+      if (
+        nTile.object !== null ||
+        nTile.surface === 'water' ||
+        nTile.surface === 'barn_floor' ||
+        nTile.surface === 'track_dirt' ||
+        nTile.surface === 'track_turf' ||
+        !isTileFlat(world.heights, nextPartner.x, nextPartner.y) ||
+        world.heights[nextPartner.y][nextPartner.x] !== world.heights[origin.y][origin.x]
+      ) {
+        return { ok: false, cost: 0, reason: 'Clear adjacent flat tile to rotate 2×1 grandstand' };
+      }
+      const shared = getSharedEdgeBetween(origin, nextPartner);
+      if (shared && getEdge(world, shared) !== 'none') {
+        return { ok: false, cost: 0, reason: 'Fence/wall blocks rotating 2×1 grandstand' };
+      }
+      // Clear old partner if it belonged to this grandstand
+      if (
+        isInBounds(oldPartner.x, oldPartner.y, world.size) &&
+        world.tiles[oldPartner.y][oldPartner.x].object?.partOf?.x === origin.x &&
+        world.tiles[oldPartner.y][oldPartner.x].object?.partOf?.y === origin.y
+      ) {
+        world.tiles[oldPartner.y][oldPartner.x].object = null;
+      }
+      nTile.object = {
+        type: 'grandstand',
+        facing: nextFacing,
+        partOf: { x: origin.x, y: origin.y },
+      };
+    } else if (
+      isInBounds(oldPartner.x, oldPartner.y, world.size) &&
+      world.tiles[oldPartner.y][oldPartner.x].object?.type === 'grandstand'
+    ) {
+      world.tiles[oldPartner.y][oldPartner.x].object!.facing = nextFacing;
+    }
+    originObj.facing = nextFacing;
+    return { ok: true, cost: 0 };
+  }
+
   obj.facing = (((obj.facing ?? 0) + delta + 4) & 3) as Rotation;
   if (obj.type === 'stall') {
     recomputeBarns(world);

@@ -14,6 +14,7 @@ import type {
 import { canTileGrowGrass, getGroundskeeperTractorSet } from '../sim/systems/maintenance';
 import { getFeedStorageCapacity } from '../sim/systems/nutrition';
 import { getStallAisleOffset, isStallFrontClear } from '../sim/world/barnBuilder';
+import { getGrandstandPartnerTile } from '../sim/world/buildActions';
 import {
   getEdge,
   getEdgeDurability,
@@ -65,6 +66,7 @@ import {
   getEdgeVertices,
   getEdgeVisualHeight,
   getTilePolygon,
+  rotateTile,
   vertexToIso,
   type ScreenPoint,
 } from './isoMath';
@@ -1116,45 +1118,94 @@ export function renderWorld(
       if (edgeSide === 1 || edgeSide === 2) {
         frontPathObjSide = edgeSide;
       } else {
-        fillTilePolygon(wx, wy, heights, rot, size, scratchQuad);
-        const cx = (scratchQuad[0].sx + scratchQuad[2].sx) * 0.5;
-        const cy = (scratchQuad[0].sy + scratchQuad[2].sy) * 0.5;
-        const isStall = tile.object.type === 'stall';
-        if (isStall) {
-          stallCenterX = cx;
-          stallCenterY = cy;
-          hasStallFront = true;
-        }
-        const windSway = sampleWindField(wx, wy, animStore.simTimeSec, world.weather);
-        const tileSeed = wx * 13 + wy * 7;
-        let spectatorCount: number | undefined;
+        let drawCx: number;
+        let drawCy: number;
+        let skipTileObject = false;
+        let tileSeed = wx * 13 + wy * 7;
+        let objFacing = tile.object.facing ?? 0;
+
         if (tile.object.type === 'grandstand') {
-          const guestCount = world.guests.length;
-          const hasLiveAction = world.testRiders.length > 0;
-          if (guestCount > 0 || hasLiveAction) {
-            const baseSeats = Math.max(hasLiveAction ? 2 : 1, Math.ceil(guestCount / 3));
-            const jitter = guestCount >= 2 && (tileSeed & 1) === 1 ? -1 : 0;
-            spectatorCount = Math.max(1, Math.min(4, baseSeats + jitter));
+          const origin = tile.object.partOf ?? { x: wx, y: wy };
+          const originObj = isInBounds(origin.x, origin.y, size)
+            ? tiles[origin.y][origin.x].object
+            : null;
+          objFacing = originObj?.facing ?? objFacing;
+          const partner = getGrandstandPartnerTile(origin.x, origin.y, objFacing);
+          const hasLinkedPartner =
+            isInBounds(partner.x, partner.y, size) &&
+            tiles[partner.y][partner.x].object?.type === 'grandstand' &&
+            tiles[partner.y][partner.x].object?.partOf?.x === origin.x &&
+            tiles[partner.y][partner.x].object?.partOf?.y === origin.y;
+
+          if (hasLinkedPartner) {
+            const [orx, ory] = rotateTile(origin.x, origin.y, rot, size);
+            const [prx, pry] = rotateTile(partner.x, partner.y, rot, size);
+            const originDepth = orx + ory;
+            const partnerDepth = prx + pry;
+            const drawAtOrigin = originDepth >= partnerDepth;
+            const isDrawTile = drawAtOrigin
+              ? wx === origin.x && wy === origin.y
+              : wx === partner.x && wy === partner.y;
+            if (!isDrawTile) {
+              skipTileObject = true;
+            }
+            fillTilePolygon(origin.x, origin.y, heights, rot, size, scratchQuad);
+            const ocx = (scratchQuad[0].sx + scratchQuad[2].sx) * 0.5;
+            const ocy = (scratchQuad[0].sy + scratchQuad[2].sy) * 0.5;
+            fillTilePolygon(partner.x, partner.y, heights, rot, size, scratchQuad);
+            const pcx = (scratchQuad[0].sx + scratchQuad[2].sx) * 0.5;
+            const pcy = (scratchQuad[0].sy + scratchQuad[2].sy) * 0.5;
+            drawCx = (ocx + pcx) * 0.5;
+            drawCy = (ocy + pcy) * 0.5;
+            tileSeed = origin.x * 13 + origin.y * 7;
           } else {
-            spectatorCount = 0;
+            fillTilePolygon(wx, wy, heights, rot, size, scratchQuad);
+            drawCx = (scratchQuad[0].sx + scratchQuad[2].sx) * 0.5;
+            drawCy = (scratchQuad[0].sy + scratchQuad[2].sy) * 0.5;
           }
+        } else {
+          fillTilePolygon(wx, wy, heights, rot, size, scratchQuad);
+          drawCx = (scratchQuad[0].sx + scratchQuad[2].sx) * 0.5;
+          drawCy = (scratchQuad[0].sy + scratchQuad[2].sy) * 0.5;
         }
-        drawTileObject(ctx, cx, cy, tile.object.type, 1, {
-          troughLevel: tile.object.troughLevel,
-          tackCondition: tile.object.tackCondition,
-          cleanliness: tile.object.cleanliness,
-          flowerWater: tile.flowerWater,
-          hayStock,
-          biome,
-          tileSeed,
-          facing: (((tile.object.facing ?? 0) - rot + 4) & 3) as Rotation,
-          pathEdgeSide: edgeSide,
-          stallLayer: isStall ? 'back' : undefined,
-          stallDoorOpen: isStall ? getStallDoorOpenAmount(animStore, wx, wy, size) : undefined,
-          windSway,
-          isSnowy,
-          spectatorCount,
-        });
+
+        if (!skipTileObject) {
+          const isStall = tile.object.type === 'stall';
+          if (isStall) {
+            stallCenterX = drawCx;
+            stallCenterY = drawCy;
+            hasStallFront = true;
+          }
+          const windSway = sampleWindField(wx, wy, animStore.simTimeSec, world.weather);
+          let spectatorCount: number | undefined;
+          if (tile.object.type === 'grandstand') {
+            const guestCount = world.guests.length;
+            const hasLiveAction = world.testRiders.length > 0;
+            if (guestCount > 0 || hasLiveAction) {
+              const baseSeats = Math.max(hasLiveAction ? 3 : 1, Math.ceil(guestCount / 2.5));
+              const jitter = guestCount >= 3 && (tileSeed & 1) === 1 ? -1 : 0;
+              spectatorCount = Math.max(1, Math.min(6, baseSeats + jitter));
+            } else {
+              spectatorCount = 0;
+            }
+          }
+          drawTileObject(ctx, drawCx, drawCy, tile.object.type, 1, {
+            troughLevel: tile.object.troughLevel,
+            tackCondition: tile.object.tackCondition,
+            cleanliness: tile.object.cleanliness,
+            flowerWater: tile.flowerWater,
+            hayStock,
+            biome,
+            tileSeed,
+            facing: (((objFacing ?? 0) - rot + 4) & 3) as Rotation,
+            pathEdgeSide: edgeSide,
+            stallLayer: isStall ? 'back' : undefined,
+            stallDoorOpen: isStall ? getStallDoorOpenAmount(animStore, wx, wy, size) : undefined,
+            windSway,
+            isSnowy,
+            spectatorCount,
+          });
+        }
       }
     }
 
@@ -1431,20 +1482,42 @@ export function renderWorld(
       const { x, y } = opts.hoverTile;
       const quad = getTilePolygon(x, y, heights, rot, size);
       const isBulldozeValid = opts.activeTool === 'bulldoze' && valid;
-      fillQuadOverlay(
-        ctx,
-        quad,
-        isBulldozeValid
-          ? 'rgba(255, 110, 70, 0.38)'
-          : valid
-            ? 'rgba(72, 245, 124, 0.32)'
-            : 'rgba(255, 77, 77, 0.36)',
-        isBulldozeValid ? '#ff6a45' : valid ? '#45f57a' : '#ff4d4d',
-        2.4
-      );
+      const overlayFill = isBulldozeValid
+        ? 'rgba(255, 110, 70, 0.38)'
+        : valid
+          ? 'rgba(72, 245, 124, 0.32)'
+          : 'rgba(255, 77, 77, 0.36)';
+      const overlayStroke = isBulldozeValid ? '#ff6a45' : valid ? '#45f57a' : '#ff4d4d';
+      fillQuadOverlay(ctx, quad, overlayFill, overlayStroke, 2.4);
+
+      // Highlight second footprint tile for 2x1 Grandstand placement or bulldoze!
+      let grandstandPartnerQuad: [ScreenPoint, ScreenPoint, ScreenPoint, ScreenPoint] | null = null;
+      if (def.object === 'grandstand') {
+        const partner = getGrandstandPartnerTile(x, y, (opts.placementFacing ?? 0) as Rotation);
+        if (isInBounds(partner.x, partner.y, size)) {
+          grandstandPartnerQuad = getTilePolygon(partner.x, partner.y, heights, rot, size);
+          fillQuadOverlay(ctx, grandstandPartnerQuad, overlayFill, overlayStroke, 2.4);
+        }
+      } else if (isBulldozeValid && tiles[y][x].object?.type === 'grandstand') {
+        const gObj = tiles[y][x].object!;
+        const origin = gObj.partOf ?? { x, y };
+        const originObj = isInBounds(origin.x, origin.y, size) ? tiles[origin.y][origin.x].object : null;
+        const partner = getGrandstandPartnerTile(origin.x, origin.y, originObj?.facing ?? gObj.facing);
+        const other = x === origin.x && y === origin.y ? partner : origin;
+        if (isInBounds(other.x, other.y, size) && tiles[other.y][other.x].object?.type === 'grandstand') {
+          fillQuadOverlay(ctx, getTilePolygon(other.x, other.y, heights, rot, size), overlayFill, overlayStroke, 2.4);
+        }
+      }
+
       if (def.object && valid) {
-        const cx = (quad[0].sx + quad[2].sx) * 0.5;
-        const cy = (quad[0].sy + quad[2].sy) * 0.5;
+        let cx = (quad[0].sx + quad[2].sx) * 0.5;
+        let cy = (quad[0].sy + quad[2].sy) * 0.5;
+        if (grandstandPartnerQuad) {
+          const pcx = (grandstandPartnerQuad[0].sx + grandstandPartnerQuad[2].sx) * 0.5;
+          const pcy = (grandstandPartnerQuad[0].sy + grandstandPartnerQuad[2].sy) * 0.5;
+          cx = (cx + pcx) * 0.5;
+          cy = (cy + pcy) * 0.5;
+        }
         const previewEdgeSide = computePathEdgeSide(
           world,
           opts.hoverTile.x,

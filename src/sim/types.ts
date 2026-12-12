@@ -78,6 +78,8 @@ export interface TileObject {
   cleanliness?: number; // 0-100 for stalls
   troughLevel?: number; // 0-100 for water troughs
   tackCondition?: number; // 0-100 for tack & saddle racks
+  /** For multi-tile structures (e.g. 2x1 grandstand), links secondary footprint tiles back to the origin tile */
+  partOf?: TileCoord;
 }
 
 export interface WorldTile {

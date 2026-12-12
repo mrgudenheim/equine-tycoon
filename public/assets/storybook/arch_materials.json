@@ -1,0 +1,70 @@
+{
+  "name": "arch_materials",
+  "version": 1,
+  "width": 512,
+  "height": 512,
+  "tiers": {
+    "2x": {
+      "file": "arch_materials.webp",
+      "maskFile": "",
+      "width": 512,
+      "height": 512,
+      "scale": 2,
+      "bytes": 69676
+    },
+    "1x": {
+      "file": "arch_materials_1x.webp",
+      "maskFile": "",
+      "width": 256,
+      "height": 256,
+      "scale": 1,
+      "bytes": 16962
+    }
+  },
+  "frames": {
+    "mat_roof_shingles": {
+      "x": 0,
+      "y": 0,
+      "w": 256,
+      "h": 256,
+      "logicalW": 256,
+      "logicalH": 256,
+      "anchorX": 0,
+      "anchorY": 0,
+      "kind": "structure"
+    },
+    "mat_barn_siding": {
+      "x": 256,
+      "y": 0,
+      "w": 256,
+      "h": 256,
+      "logicalW": 256,
+      "logicalH": 256,
+      "anchorX": 0,
+      "anchorY": 0,
+      "kind": "structure"
+    },
+    "mat_stone_masonry": {
+      "x": 0,
+      "y": 256,
+      "w": 256,
+      "h": 256,
+      "logicalW": 256,
+      "logicalH": 256,
+      "anchorX": 0,
+      "anchorY": 0,
+      "kind": "structure"
+    },
+    "mat_timber_planks": {
+      "x": 256,
+      "y": 256,
+      "w": 256,
+      "h": 256,
+      "logicalW": 256,
+      "logicalH": 256,
+      "anchorX": 0,
+      "anchorY": 0,
+      "kind": "structure"
+    }
+  }
+}

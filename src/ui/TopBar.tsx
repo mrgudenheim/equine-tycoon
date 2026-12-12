@@ -95,14 +95,6 @@ export function TopBar({
   const monthName = MONTHS[(world.clock.month - 1) % 12];
   const dateStr = `${monthName} ${world.clock.day}, Yr ${world.clock.year}`;
   const shortDateStr = `${monthName} ${world.clock.day}`;
-  const weatherIcon =
-    world.weather === 'snowy'
-      ? '❄️'
-      : world.weather === 'rainy'
-        ? '🌧️'
-        : world.weather === 'partly_cloudy'
-          ? '⛅'
-          : '☀️';
 
   if (isCompact) {
     const nextSpeed: Record<SimSpeed, SimSpeed> = { 0: 1, 1: 2, 2: 4, 4: 8, 8: 0 };
@@ -115,21 +107,24 @@ export function TopBar({
             onClick={() => onOpenFinanceModal('ledger')}
             title="Open Finances"
           >
-            💰${world.cash.toLocaleString()}
+            ${world.cash.toLocaleString()}
           </button>
-          <div className="stat-pill rating" title="Estate Rating">
-            ⭐{world.estateRating}
+          <div className="stat-pill rating" title="Estate Rating" style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+            <StarRatingIcon />
+            <span>{world.estateRating}</span>
           </div>
-          <div className="stat-pill" title={`${dateStr} (${world.weather})`}>
-            {weatherIcon} {shortDateStr}
+          <div className="stat-pill" title={`${dateStr} (${world.weather})`} style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+            <CalendarMiniIcon />
+            <span>{shortDateStr}</span>
           </div>
           <button
             className="stat-pill"
-            style={{ cursor: 'pointer' }}
+            style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 3 }}
             onClick={() => onOpenFinanceModal('pricing')}
             title="Guests & Thoughts"
           >
-            🚶{world.guests?.length ?? 0}
+            <GuestsMiniIcon />
+            <span>{world.guests?.length ?? 0}</span>
           </button>
         </div>
 

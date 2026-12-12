@@ -1,6 +1,7 @@
 import type { CameraState } from '../render/camera';
 import { vertexToIso } from '../render/isoMath';
-import { renderWorld } from '../render/renderer';
+import { renderWorld, type RenderOptions } from '../render/renderer';
+import { PixiWorldRenderer, resolveRendererPreference } from '../render/webgl/PixiWorldRenderer';
 import { TOOL_DEFS } from '../sim/config';
 import { stepSimulation } from '../sim/systems/simulation';
 import type {
@@ -761,6 +762,19 @@ export function runTrailerPlayback(
   let activeHoverTile: TileCoord | null = null;
   let activeHoverEdge: EdgeCoord | null = null;
 
+  // Offscreen PixiJS WebGL2 renderer so trailer.html renders with the exact GPU Watercolor Terrain & Water!
+  let trailerPixi: PixiWorldRenderer | null = null;
+  if (resolveRendererPreference() === 'webgl2' && typeof document !== 'undefined') {
+    const pixi = new PixiWorldRenderer();
+    trailerPixi = pixi;
+    void pixi.init(null, false, { width: TRAILER_WIDTH, height: TRAILER_HEIGHT }).then((ok) => {
+      if (!ok || stopped) {
+        pixi.destroy();
+        if (trailerPixi === pixi) trailerPixi = null;
+      }
+    });
+  }
+
   audio?.startSoundtrack(TRAILER_DURATION_SEC);
 
   const frame = (nowMs: number) => {
@@ -959,7 +973,7 @@ export function runTrailerPlayback(
         : Boolean(shot.cutaway);
     const showMaint = Boolean(shot.maintOverlay && elapsedSec >= 26.1 && elapsedSec <= 28.6);
 
-    renderWorld(ctx, TRAILER_WIDTH, TRAILER_HEIGHT, activeWorld, cam, {
+    const trailerRenderOpts: RenderOptions = {
       showGrid: Boolean(shot.showGrid),
       cutawayRoofs: cutawayActive,
       showFacilityOverlay: true,
@@ -972,7 +986,15 @@ export function runTrailerPlayback(
       selection: null,
       floatingEffects: activeEffects,
       timeSec: elapsedSec,
-    });
+    };
+
+    const trailerPixiCanvas = trailerPixi?.getCanvas();
+    if (trailerPixi && trailerPixi.isReady() && trailerPixiCanvas) {
+      trailerPixi.render(TRAILER_WIDTH, TRAILER_HEIGHT, 1, false, activeWorld, cam, trailerRenderOpts);
+      ctx.drawImage(trailerPixiCanvas, 0, 0, TRAILER_WIDTH, TRAILER_HEIGHT);
+    } else {
+      renderWorld(ctx, TRAILER_WIDTH, TRAILER_HEIGHT, activeWorld, cam, trailerRenderOpts);
+    }
 
     // Subtle cinematic letterbox trim
     ctx.fillStyle = 'rgba(18, 34, 22, 0.88)';
@@ -1060,6 +1082,8 @@ export function runTrailerPlayback(
     stop: () => {
       stopped = true;
       cancelAnimationFrame(rafId);
+      trailerPixi?.destroy();
+      trailerPixi = null;
     },
   };
 }

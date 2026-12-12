@@ -402,6 +402,65 @@ export function stepWorldParticles(
 /**
  * Render all active Style A micro-particles in world isometric coordinates.
  */
+export interface GpuParticleSample {
+  sx: number;
+  sy: number;
+  radius: number;
+  alpha: number;
+  colorHex: number;
+  kind: 'circle' | 'ring' | 'petal';
+}
+
+const gpuParticleScratch: GpuParticleSample[] = [];
+
+function parseHexColorInt(hex: string): number {
+  const clean = hex.startsWith('#') ? hex.slice(1) : hex;
+  const full =
+    clean.length === 3
+      ? `${clean[0]}${clean[0]}${clean[1]}${clean[1]}${clean[2]}${clean[2]}`
+      : clean.slice(0, 6);
+  const v = parseInt(full, 16);
+  return Number.isNaN(v) ? 0xd8c59e : v;
+}
+
+/**
+ * Snapshot currently active micro-particles in world-iso screen space for PixiJS WebGL2 ParticleLayer.
+ * Reuses a scratch array to avoid per-frame GC churn.
+ */
+export function getActiveParticlesForGPU(
+  world: WorldState,
+  rot: Rotation
+): readonly GpuParticleSample[] {
+  const pool = worldParticlePools.get(world);
+  gpuParticleScratch.length = 0;
+  if (!pool) return gpuParticleScratch;
+
+  for (let i = 0; i < pool.items.length; i++) {
+    const p = pool.items[i];
+    if (!p.active) continue;
+    const t = Math.min(1, p.age / p.maxAge);
+    const alpha = Math.max(0, 1 - t * t);
+    const iso = entityPosToIso(p.x, p.y, world, rot);
+    const radius =
+      p.kind === 'dust' || p.kind === 'exhaust'
+        ? p.size * (0.75 + t * 0.75)
+        : p.kind === 'rain_ring'
+          ? 1.2 + t * p.size
+          : p.kind === 'steam'
+            ? p.size * (0.7 + t * 1.15)
+            : Math.max(0.8, p.size * (1 - t * 0.3));
+    gpuParticleScratch.push({
+      sx: iso.sx,
+      sy: iso.sy - p.z,
+      radius,
+      alpha: p.kind === 'steam' ? alpha * 0.42 : alpha * 0.85,
+      colorHex: parseHexColorInt(p.color),
+      kind: p.kind === 'rain_ring' ? 'ring' : p.kind === 'petal' ? 'petal' : 'circle',
+    });
+  }
+  return gpuParticleScratch;
+}
+
 export function renderWorldParticles(
   ctx: CanvasRenderingContext2D,
   world: WorldState,

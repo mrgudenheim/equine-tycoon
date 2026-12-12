@@ -22,6 +22,7 @@ import {
 } from '../sim/world/tileGrid';
 import { getWaterFlowField } from '../sim/world/waterFlow';
 import { getPaperGrainPattern } from './storybookAtlas';
+import { getBiomeIllustratedSprite } from './webgl/illustratedAtlas';
 import type { CameraState } from './camera';
 import {
   computeHayVisualState,
@@ -31,6 +32,7 @@ import {
   drawGroundTile,
   drawIslandSkirt,
   drawTileObject,
+  drawWebGLSurfaceDetails,
   drawWoodBridgeFrontRail,
   type PortalRenderParams,
 } from './drawPrimitives';
@@ -140,7 +142,14 @@ export interface RenderOptions {
   selection: SelectionTarget;
   floatingEffects?: FloatingEffect[];
   timeSec: number;
+  /** When true, sky/terrain/water/skirt are rendered underneath by PixiWorldRenderer (WebGL2) */
+  skipTerrainAndWater?: boolean;
+  /** When true, micro-particles are rendered natively by PixiJS WebGL2 ParticleLayer */
+  skipParticles?: boolean;
 }
+
+// Smooth per-world roof cutaway cross-fade alpha (1.0 = solid roof, 0.0 = cutaway open)
+const worldRoofOpacity = new WeakMap<WorldState, number>();
 
 /**
  * Compute a 6-bit waterfall neighbor mask relative to a cliff waterfall tile's `cliffTopSide` (0..3):
@@ -480,21 +489,26 @@ export function renderWorld(
   const biome = world.biome ?? 'meadow';
   const biomeDef = BIOME_DEFS[biome] ?? BIOME_DEFS.meadow;
 
-  // Sky / backdrop gradient (responds smoothly to both biome & live weather!)
-  const bgGrad = ctx.createLinearGradient(0, 0, 0, viewportH);
-  const skyStops =
-    world.weather === 'snowy'
-      ? biomeDef.skySnowy
-      : world.weather === 'rainy'
-        ? biomeDef.skyRainy
-        : world.weather === 'partly_cloudy'
-          ? biomeDef.skyCloudy
-          : biomeDef.skySunny;
-  bgGrad.addColorStop(0, skyStops[0]);
-  bgGrad.addColorStop(0.55, skyStops[1]);
-  bgGrad.addColorStop(1, skyStops[2]);
-  ctx.fillStyle = bgGrad;
-  ctx.fillRect(0, 0, viewportW, viewportH);
+  const skipTerrain = Boolean(opts.skipTerrainAndWater);
+  if (skipTerrain) {
+    ctx.clearRect(0, 0, viewportW, viewportH);
+  } else {
+    // Sky / backdrop gradient (responds smoothly to both biome & live weather!)
+    const bgGrad = ctx.createLinearGradient(0, 0, 0, viewportH);
+    const skyStops =
+      world.weather === 'snowy'
+        ? biomeDef.skySnowy
+        : world.weather === 'rainy'
+          ? biomeDef.skyRainy
+          : world.weather === 'partly_cloudy'
+            ? biomeDef.skyCloudy
+            : biomeDef.skySunny;
+    bgGrad.addColorStop(0, skyStops[0]);
+    bgGrad.addColorStop(0.55, skyStops[1]);
+    bgGrad.addColorStop(1, skyStops[2]);
+    ctx.fillStyle = bgGrad;
+    ctx.fillRect(0, 0, viewportW, viewportH);
+  }
 
   ctx.save();
   ctx.translate(viewportW / 2, viewportH / 2);
@@ -632,29 +646,94 @@ export function renderWorld(
         tile.surface === 'water' && tileIsCliff
           ? computeWaterfallNeighborMask(world, wx, wy, rot, cliffTopSide)
           : 0;
-      drawGroundTile(
-        ctx,
-        scratchQuad,
-        tile.surface,
-        wx,
-        wy,
-        slopeShade,
-        opts.showGrid,
-        opts.timeSec,
-        tile,
-        biome,
-        isSnowy,
-        true,
-        tileSpan,
-        waterFlow.kind[flowIdx],
-        waterFlow.inMask[flowIdx],
-        waterFlow.outMask[flowIdx],
-        rot,
-        cliffTopSide,
-        bridgeConnMask,
-        wfNeighborMask,
-        surfConnMask
-      );
+      if (skipTerrain) {
+        if (tile.surface === 'wood_bridge') {
+          drawGroundTile(
+            ctx,
+            scratchQuad,
+            tile.surface,
+            wx,
+            wy,
+            slopeShade,
+            false,
+            opts.timeSec,
+            tile,
+            biome,
+            isSnowy,
+            true,
+            tileSpan,
+            waterFlow.kind[flowIdx],
+            waterFlow.inMask[flowIdx],
+            waterFlow.outMask[flowIdx],
+            rot,
+            cliffTopSide,
+            bridgeConnMask,
+            wfNeighborMask,
+            surfConnMask,
+            true
+          );
+        } else if (
+          tile.surface === 'water' ||
+          tile.surface === 'sand' ||
+          tile.surface === 'fiber_sand'
+        ) {
+          const isW = (tx: number, ty: number) =>
+            tx >= 0 &&
+            ty >= 0 &&
+            tx < size &&
+            ty < size &&
+            (tiles[ty][tx].surface === 'water' || tiles[ty][tx].surface === 'wood_bridge');
+          const isPondBlock =
+            tile.surface === 'water' &&
+            ((isW(wx - 1, wy - 1) && isW(wx, wy - 1) && isW(wx - 1, wy)) ||
+              (isW(wx + 1, wy - 1) && isW(wx, wy - 1) && isW(wx + 1, wy)) ||
+              (isW(wx - 1, wy + 1) && isW(wx, wy + 1) && isW(wx - 1, wy)) ||
+              (isW(wx + 1, wy + 1) && isW(wx, wy + 1) && isW(wx + 1, wy)));
+          drawWebGLSurfaceDetails(
+            ctx,
+            scratchQuad,
+            tile.surface,
+            wx,
+            wy,
+            opts.timeSec,
+            biome,
+            isSnowy,
+            tileSpan,
+            surfConnMask,
+            tile.footingQuality ?? 100,
+            waterFlow.kind[flowIdx],
+            waterFlow.inMask[flowIdx],
+            waterFlow.outMask[flowIdx],
+            rot,
+            isPondBlock,
+            tile.manure ?? 0
+          );
+        }
+      } else {
+        drawGroundTile(
+          ctx,
+          scratchQuad,
+          tile.surface,
+          wx,
+          wy,
+          slopeShade,
+          opts.showGrid,
+          opts.timeSec,
+          tile,
+          biome,
+          isSnowy,
+          true,
+          tileSpan,
+          waterFlow.kind[flowIdx],
+          waterFlow.inMask[flowIdx],
+          waterFlow.outMask[flowIdx],
+          rot,
+          cliffTopSide,
+          bridgeConnMask,
+          wfNeighborMask,
+          surfConnMask
+        );
+      }
 
       if (!tileIsCliff && canTileGrowGrass(tile) && (tile.grassHeight ?? 20) > 58) {
         tallGrassX[tallGrassCount] = (scratchQuad[0].sx + scratchQuad[2].sx) * 0.5;
@@ -703,12 +782,14 @@ export function renderWorld(
         }
       }
 
-      // Draw diorama earth skirt on the two front-most edges of the island
-      if (rx === maxIdx) {
-        drawIslandSkirt(ctx, scratchQuad[1], scratchQuad[2], 24, true, biome);
-      }
-      if (ry === maxIdx) {
-        drawIslandSkirt(ctx, scratchQuad[3], scratchQuad[2], 24, false, biome);
+      // Draw diorama earth skirt on the two front-most edges of the island (WebGL2 renders its own skirt mesh)
+      if (!skipTerrain) {
+        if (rx === maxIdx) {
+          drawIslandSkirt(ctx, scratchQuad[1], scratchQuad[2], 24, true, biome);
+        }
+        if (ry === maxIdx) {
+          drawIslandSkirt(ctx, scratchQuad[3], scratchQuad[2], 24, false, biome);
+        }
       }
     }
   }
@@ -984,6 +1065,7 @@ export function renderWorld(
             stallLayer: isStall ? 'back' : undefined,
             stallDoorOpen: isStall ? getStallDoorOpenAmount(animStore, wx, wy, size) : undefined,
             windSway,
+            isSnowy,
           });
         }
       }
@@ -1108,10 +1190,22 @@ export function renderWorld(
   }
 
   // PASS 2.5: Style A Micro-Particles (hoof dust, jump puffs, water splashes, straw flecks, sparkles & rain rings)
-  renderWorldParticles(ctx, world, particlePool, rot);
+  if (!opts.skipParticles) {
+    renderWorldParticles(ctx, world, particlePool, rot);
+  }
 
-  // PASS 3: Auto-generated 3D Pitched/Shingled Barn Roofs (drawn cleanly over enclosed barns unless Cutaway is active)
-  if (!autoCutaway) {
+  // PASS 3: Auto-generated 3D Pitched/Shingled Barn Roofs with smooth alpha cross-fade on Roof Cutaway!
+  const targetRoofAlpha = autoCutaway ? 0 : 1;
+  const prevRoofAlpha = worldRoofOpacity.get(world) ?? targetRoofAlpha;
+  const nextRoofAlpha =
+    Math.abs(targetRoofAlpha - prevRoofAlpha) < 0.02
+      ? targetRoofAlpha
+      : prevRoofAlpha + (targetRoofAlpha - prevRoofAlpha) * 0.24;
+  worldRoofOpacity.set(world, nextRoofAlpha);
+
+  if (nextRoofAlpha > 0.02) {
+    ctx.save();
+    ctx.globalAlpha = nextRoofAlpha;
     for (const barn of world.barns) {
       if (!barn.enclosed) continue;
       drawBarnRoof(
@@ -1128,6 +1222,7 @@ export function renderWorld(
         animStore.simTimeSec
       );
     }
+    ctx.restore();
   }
 
   // PASS 4: Live Build Ghost Preview
@@ -1476,6 +1571,22 @@ export function renderWorld(
         // Tall storybook arched emerald-and-gold START / FINISH gantry
         const midX = (pAx + pBx) * 0.5;
         const midY = (pAy + pBy) * 0.5;
+        const illusStartArch = isStart
+          ? getBiomeIllustratedSprite('fences_fixtures', 'race_arch_start', biome, isSnowy)
+          : null;
+        if (illusStartArch) {
+          const aw = illusStartArch.logicalW * 0.92;
+          const ah = illusStartArch.logicalH * 0.92;
+          ctx.drawImage(
+            illusStartArch.canvas,
+            midX - aw * illusStartArch.anchorX,
+            midY - ah * illusStartArch.anchorY + 6,
+            aw,
+            ah
+          );
+          ctx.restore();
+          continue;
+        }
         const archCrown = archH + 7.5;
         const pillarFill = isStart ? '#2c5a3e' : '#2c3036';
         const trimGold = isStart ? '#d9b55c' : '#f2ead8';
@@ -1663,14 +1774,16 @@ export function renderWorld(
     ctx.restore();
   }
 
-  // Screen-space subtle watercolor paper-grain wash (single fast fillRect pass for hand-painted feel)
-  const paperPat = getPaperGrainPattern(ctx);
-  if (paperPat) {
-    ctx.save();
-    ctx.globalAlpha = 0.28;
-    ctx.fillStyle = paperPat;
-    ctx.fillRect(0, 0, viewportW, viewportH);
-    ctx.restore();
+  // Screen-space subtle watercolor paper-grain wash (WebGL2 applies world-locked paper tooth directly in shader)
+  if (!skipTerrain) {
+    const paperPat = getPaperGrainPattern(ctx);
+    if (paperPat) {
+      ctx.save();
+      ctx.globalAlpha = 0.28;
+      ctx.fillStyle = paperPat;
+      ctx.fillRect(0, 0, viewportW, viewportH);
+      ctx.restore();
+    }
   }
 }
 

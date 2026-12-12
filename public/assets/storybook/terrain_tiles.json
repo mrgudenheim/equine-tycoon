@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "cols": 4,
+  "rows": 2,
+  "tiers": {
+    "2x": {
+      "file": "terrain_tiles.webp",
+      "width": 2048,
+      "height": 1024,
+      "tileSize": 512,
+      "bytes": 578598
+    },
+    "1x": {
+      "file": "terrain_tiles_1x.webp",
+      "width": 1024,
+      "height": 512,
+      "tileSize": 256,
+      "bytes": 113912
+    }
+  },
+  "slots": {
+    "grass": {
+      "col": 0,
+      "row": 0
+    },
+    "cobble": {
+      "col": 1,
+      "row": 0
+    },
+    "trail": {
+      "col": 2,
+      "row": 0
+    },
+    "sand": {
+      "col": 3,
+      "row": 0
+    },
+    "barn_floor": {
+      "col": 0,
+      "row": 1
+    },
+    "gravel": {
+      "col": 1,
+      "row": 1
+    },
+    "track_turf": {
+      "col": 2,
+      "row": 1
+    },
+    "paper_noise": {
+      "col": 3,
+      "row": 1
+    }
+  }
+}

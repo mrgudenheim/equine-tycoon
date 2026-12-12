@@ -17,6 +17,15 @@ import {
 } from './styleA';
 import { computeHorseTurnPivot } from './animSystem';
 import { STORYBOOK_INK_PRIMARY } from './storybookPalette';
+import {
+  getGeneticsIllustratedHorseSprite,
+  getGeneticsIllustratedTestRiderHorseSprite,
+  getIllustratedMountedRiderSprite,
+  getIllustratedPersonSprite,
+  getIllustratedPersonWalkFrame,
+  getIllustratedSeatedDriverSprite,
+  hasIllustratedFrame,
+} from './webgl/illustratedAtlas';
 
 /* ---------------- Style A: Sculpted Cozy Vector Helpers ---------------- */
 
@@ -164,7 +173,6 @@ const BREED_VISUAL_PROFILES: Record<HorseBreed, BreedVisualProfile> = {
   },
 };
 
-const OUTLINE_HEX = 'rgba(64, 50, 38, 0.68)';
 const HORSE_INK = STORYBOOK_INK_PRIMARY;
 
 function parseRgb(hex: string): [number, number, number] {
@@ -2096,46 +2104,147 @@ export function drawHorseSprite(
   ctx.ellipse(1.6, 1.2, 13.0 * profile.bodyLen, 5.0, shadowAngle, 0, Math.PI * 2);
   ctx.fill();
 
-  drawSculptedHorseAndRider(ctx, {
-    bodyHex: appearance.bodyHex,
-    maneHex: appearance.maneHex,
-    muzzleHex: appearance.muzzleHex,
-    hasBlaze: appearance.hasBlaze,
-    hasPinto: appearance.hasPinto,
-    hasDapples: appearance.hasDapples,
-    hasAppaloosa: appearance.hasAppaloosa,
-    hasDun: appearance.hasDun,
-    socks: appearance.socks,
-    profile,
-    isFoal,
-    gait,
-    animPhase,
-    facingAway,
-    jumpArc: 0,
-    hasHalter: Boolean(horse.leadByStaffId),
-    hasBridle: false,
-    isoDepth,
-    headTurnLead: pivot.headTurnLead,
-  });
+  // Phase 5: Frame-by-Frame Illustrated Horse Sprite Sheet + Coat-Genetics Mask Shader!
+  const selectHorseFrameName = (): string => {
+    const stepIdx = Math.floor(((animPhase % (Math.PI * 2)) + Math.PI * 2) / Math.PI) & 1;
+    if (facingAway) {
+      if (gait === 'trot') return 'horse_back_trot';
+      if (gait === 'walk') return 'horse_back_walk';
+      return 'horse_back_idle';
+    }
+    if (gait === 'graze') return 'horse_graze';
+    if (gait === 'trot') return stepIdx === 0 ? 'horse_trot_0' : 'horse_trot_1';
+    if (gait === 'walk') return stepIdx === 0 ? 'horse_walk_0' : 'horse_walk_1';
+    return 'horse_idle';
+  };
+
+  const illusHorse = getGeneticsIllustratedHorseSprite(selectHorseFrameName(), horse);
+
+  if (illusHorse) {
+    const strideBob =
+      gait === 'trot'
+        ? Math.abs(Math.sin(animPhase * 2)) * 1.4
+        : gait === 'walk'
+          ? Math.abs(Math.sin(animPhase * 2)) * 0.7
+          : Math.sin(animPhase) * 0.25;
+    const hw = illusHorse.logicalW * 0.86;
+    const hh = illusHorse.logicalH * 0.86;
+    ctx.drawImage(
+      illusHorse.canvas,
+      -hw * illusHorse.anchorX,
+      -hh * illusHorse.anchorY - strideBob + 2,
+      hw,
+      hh
+    );
+  } else {
+    drawSculptedHorseAndRider(ctx, {
+      bodyHex: appearance.bodyHex,
+      maneHex: appearance.maneHex,
+      muzzleHex: appearance.muzzleHex,
+      hasBlaze: appearance.hasBlaze,
+      hasPinto: appearance.hasPinto,
+      hasDapples: appearance.hasDapples,
+      hasAppaloosa: appearance.hasAppaloosa,
+      hasDun: appearance.hasDun,
+      socks: appearance.socks,
+      profile,
+      isFoal,
+      gait,
+      animPhase,
+      facingAway,
+      jumpArc: 0,
+      hasHalter: Boolean(horse.leadByStaffId),
+      hasBridle: false,
+      isoDepth,
+      headTurnLead: pivot.headTurnLead,
+    });
+  }
 
   ctx.restore();
 
-  // Floating status alert icon if horse needs attention or is on stall rest (unflipped!)
+  // Floating Storybook parchment status medallion if horse needs attention or is on stall rest
   if (scale === 1) {
-    let alertIcon: string | null = null;
-    if (horse.condition !== 'healthy') alertIcon = '🩹';
-    else if ((horse.restDaysRemaining ?? 0) > 0) alertIcon = '🛌';
-    else if (horse.needs.hunger < 32 || horse.needs.thirst < 32) alertIcon = '🌾';
-    else if (horse.needs.hooves < 32) alertIcon = '🔨';
+    let alertKind: 'vet' | 'rest' | 'feed' | 'hoof' | null = null;
+    if (horse.condition !== 'healthy') alertKind = 'vet';
+    else if ((horse.restDaysRemaining ?? 0) > 0) alertKind = 'rest';
+    else if (horse.needs.hunger < 32 || horse.needs.thirst < 32) alertKind = 'feed';
+    else if (horse.needs.hooves < 32) alertKind = 'hoof';
 
-    if (alertIcon) {
-      ctx.save();
-      ctx.font = '12px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(alertIcon, sx, sy - 31);
-      ctx.restore();
+    if (alertKind) {
+      drawStorybookAlertBadge(ctx, sx, sy - 33, alertKind);
     }
   }
+}
+
+/**
+ * Draw a crisp circular warm-parchment Storybook medallion badge (`#f6eedb` fill, `#403226` sepia
+ * border & tailored hand-inked symbol) in place of raw OS emojis above horses and staff.
+ */
+function drawStorybookAlertBadge(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  kind: 'vet' | 'rest' | 'feed' | 'hoof'
+): void {
+  const ink = STORYBOOK_INK_PRIMARY;
+  ctx.save();
+  ctx.translate(x, y);
+
+  // Soft warm shadow + parchment medallion disc
+  ctx.fillStyle = 'rgba(42, 32, 22, 0.24)';
+  ctx.beginPath();
+  ctx.arc(0.6, 1.1, 6.8, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = '#f6eedb';
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 1.05;
+  ctx.beginPath();
+  ctx.arc(0, 0, 6.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  if (kind === 'vet') {
+    // Classic red veterinary cross
+    ctx.fillStyle = '#b93f37';
+    ctx.fillRect(-1.4, -3.6, 2.8, 7.2);
+    ctx.fillRect(-3.6, -1.4, 7.2, 2.8);
+  } else if (kind === 'rest') {
+    // Warm amber crescent moon for stall rest
+    ctx.fillStyle = '#5a7394';
+    ctx.beginPath();
+    ctx.arc(-0.4, 0, 3.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#f6eedb';
+    ctx.beginPath();
+    ctx.arc(1.2, -0.8, 2.7, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (kind === 'feed') {
+    // Golden hay/wheat sheaf sprig
+    ctx.strokeStyle = '#9c7126';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(0, 3.6);
+    ctx.lineTo(0, -3.4);
+    ctx.stroke();
+    ctx.fillStyle = '#d4a33d';
+    for (const dy of [-2.4, -0.4, 1.4]) {
+      ctx.beginPath();
+      ctx.ellipse(-1.8, dy, 1.4, 0.85, -0.45, 0, Math.PI * 2);
+      ctx.ellipse(1.8, dy, 1.4, 0.85, 0.45, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else {
+    // Wrought-iron horseshoe U for farrier attention
+    ctx.strokeStyle = '#564c44';
+    ctx.lineWidth = 1.75;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.arc(0, 0.4, 3.1, Math.PI * 0.82, Math.PI * 2.18, true);
+    ctx.stroke();
+  }
+
+  ctx.restore();
 }
 
 /**
@@ -2211,27 +2320,49 @@ function hashStringId(id: string): number {
   return Math.abs(h);
 }
 
+const entityLastDirCache = new Map<string, { flipX: number; facingAway: boolean }>();
+
 function getScreenWalkDir(
   curX: number,
   curY: number,
   path: { x: number; y: number }[],
-  rot: Rotation
+  rot: Rotation,
+  entityKey?: string
 ): { flipX: number; facingAway: boolean } {
-  if (!path || path.length === 0) return { flipX: 1, facingAway: false };
+  const cacheKey = entityKey ? `${entityKey}:${rot}` : '';
+  if (!path || path.length === 0) {
+    if (cacheKey) {
+      const cached = entityLastDirCache.get(cacheKey);
+      if (cached) return cached;
+    }
+    return { flipX: 1, facingAway: false };
+  }
   const wp = path[0];
   const dx = wp.x + 0.5 - curX;
   const dy = wp.y + 0.5 - curY;
+  // If we're practically on top of waypoint 0 and there's a next waypoint, look ahead so heading never jitters
+  let effDx = dx;
+  let effDy = dy;
+  if (Math.hypot(dx, dy) < 0.08 && path.length > 1) {
+    effDx = path[1].x + 0.5 - curX;
+    effDy = path[1].y + 0.5 - curY;
+  }
   let facing: Rotation = 1;
-  if (Math.abs(dx) >= Math.abs(dy)) {
-    facing = dx >= 0 ? 1 : 3;
+  if (Math.abs(effDx) >= Math.abs(effDy)) {
+    facing = effDx >= 0 ? 1 : 3;
   } else {
-    facing = dy >= 0 ? 2 : 0;
+    facing = effDy >= 0 ? 2 : 0;
   }
   const viewFacing = (((facing - rot) % 4) + 4) % 4;
-  return {
+  const dir = {
     flipX: viewFacing === 0 || viewFacing === 1 ? 1 : -1,
     facingAway: viewFacing === 0 || viewFacing === 3,
   };
+  if (cacheKey) {
+    if (entityLastDirCache.size > 400) entityLastDirCache.clear();
+    entityLastDirCache.set(cacheKey, dir);
+  }
+  return dir;
 }
 
 type StyleAPersonTool =
@@ -2849,7 +2980,7 @@ function drawStyleAPerson(ctx: CanvasRenderingContext2D, opts: StyleAPersonOptio
 function drawIsometricUtilityTractor(
   ctx: CanvasRenderingContext2D,
   dir: { flipX: number; facingAway: boolean },
-  drawDriver: (seatSx: number, seatSy: number) => void,
+  drawDriver: (seatSx: number, seatSy: number, wheelSx: number, wheelSy: number) => void,
   animPhase = 0,
   moving = false
 ): void {
@@ -2875,8 +3006,8 @@ function drawIsometricUtilityTractor(
     p2: [number, number],
     p3: [number, number],
     fill: string,
-    stroke: string | null = STYLE_A_INK_OUTER,
-    lw = 1.05
+    stroke: string | null = STORYBOOK_INK_PRIMARY,
+    lw = 0.72
   ) => {
     ctx.fillStyle = fill;
     ctx.beginPath();
@@ -2917,7 +3048,7 @@ function drawIsometricUtilityTractor(
     drawQuad(pt(u0, v0, z1), pt(u1, v0, z1), pt(u1, v1, z1), pt(u0, v1, z1), topCol);
   };
 
-  // True 3D extruded isometric tire (rubber tread thickness + sidewall + yellow hubcap!)
+  // True 3D extruded isometric tire (Storybook charcoal-sepia rubber + muted gold rim!)
   const drawIsoWheel = (uCenter: number, vInner: number, vOuter: number, r: number) => {
     const zCenter = r;
     const segs = 12;
@@ -2932,9 +3063,9 @@ function drawIsometricUtilityTractor(
     }
 
     // Back/tread cylinder shell
-    ctx.fillStyle = '#1d2024';
-    ctx.strokeStyle = OUTLINE_HEX;
-    ctx.lineWidth = 0.6;
+    ctx.fillStyle = '#3b3733';
+    ctx.strokeStyle = STORYBOOK_INK_PRIMARY;
+    ctx.lineWidth = 0.55;
     for (let i = 0; i < segs; i++) {
       const j = (i + 1) % segs;
       ctx.beginPath();
@@ -2947,19 +3078,19 @@ function drawIsometricUtilityTractor(
     }
 
     // Outer tire rubber face
-    ctx.fillStyle = '#292d33';
+    ctx.fillStyle = '#4e4842';
     ctx.beginPath();
     outerPts.forEach(([x, y], i) => (i === 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y)));
     ctx.closePath();
     ctx.fill();
-    ctx.strokeStyle = OUTLINE_HEX;
-    ctx.lineWidth = 0.7;
+    ctx.strokeStyle = STORYBOOK_INK_PRIMARY;
+    ctx.lineWidth = 0.65;
     ctx.stroke();
 
-    // Bright yellow 3D wheel rim + animated rotating lug spokes
-    ctx.fillStyle = '#f2c938';
-    ctx.strokeStyle = '#6e520e';
-    ctx.lineWidth = 0.85;
+    // Warm storybook golden wheel rim + animated rotating lug spokes
+    ctx.fillStyle = '#cfa752';
+    ctx.strokeStyle = '#6e5224';
+    ctx.lineWidth = 0.65;
     ctx.beginPath();
     for (let i = 0; i < segs; i++) {
       const a = (i / segs) * Math.PI * 2;
@@ -2971,9 +3102,9 @@ function drawIsometricUtilityTractor(
     ctx.fill();
     ctx.stroke();
 
-    // Rotating wheel spokes for clear rolling tire animation!
-    ctx.strokeStyle = '#6e520e';
-    ctx.lineWidth = 0.8;
+    // Rotating wheel spokes for clear rolling tire animation
+    ctx.strokeStyle = '#7c5d2a';
+    ctx.lineWidth = 0.65;
     ctx.beginPath();
     for (let s = 0; s < 3; s++) {
       const a = wheelSpin + (s * Math.PI) / 3;
@@ -2986,7 +3117,7 @@ function drawIsometricUtilityTractor(
 
     // Dark center lug hub
     const [hx, hy] = pt(uCenter, vOuter + 0.1, zCenter);
-    ctx.fillStyle = '#383d45';
+    ctx.fillStyle = '#4a433d';
     ctx.beginPath();
     ctx.arc(hx, hy, Math.max(0.9, r * 0.2), 0, Math.PI * 2);
     ctx.fill();
@@ -2998,47 +3129,46 @@ function drawIsometricUtilityTractor(
     // Steering column & angled isometric steering wheel
     const [stBotX, stBotY] = pt(1.5, 0, 7.6);
     const [stTopX, stTopY] = pt(-0.6, 0, 12.6);
-    ctx.strokeStyle = '#22262b';
-    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = '#3d3733';
+    ctx.lineWidth = 1.2;
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(stBotX, stBotY);
     ctx.lineTo(stTopX, stTopY);
     ctx.stroke();
 
-    ctx.strokeStyle = '#1b1f24';
-    ctx.lineWidth = 1.25;
+    ctx.strokeStyle = '#36312d';
+    ctx.lineWidth = 1.1;
     ctx.beginPath();
     ctx.ellipse(stTopX, stTopY, 2.7, 1.35, (facingAway ? 0.2 : -0.2) * flipX, 0, Math.PI * 2);
     ctx.stroke();
 
-    // Raised 3D Green Engine Hood
-    drawIsoBox(1.4, 10.6, -3.5, 3.5, 5.2, 10.4, '#4ab854', '#2e8a38', '#22692a');
+    // Raised 3D Storybook Moss-Green Engine Hood (matches illustrated utility_tractor palette)
+    drawIsoBox(1.4, 10.6, -3.5, 3.5, 5.2, 10.4, '#79a464', '#588247', '#456a37');
 
-    // Iconic bright yellow stripe along near side of hood
+    // Warm wheat-gold stripe along near side of hood
     drawQuad(
       pt(2.0, 3.55, 6.9),
       pt(10.0, 3.55, 6.9),
       pt(10.0, 3.55, 8.2),
       pt(2.0, 3.55, 8.2),
-      '#f5ce3e',
+      '#e0be68',
       null
     );
 
-    // Front dark slatted radiator grille & twin glowing warm headlights (visible when facing camera!)
+    // Front dark slatted radiator grille & twin glowing warm headlights (visible when facing camera)
     if (!facingAway) {
       drawQuad(
         pt(10.66, -2.6, 5.8),
         pt(10.66, 2.6, 5.8),
         pt(10.66, 2.6, 9.7),
         pt(10.66, -2.6, 9.7),
-        '#20252b',
-        '#14171a',
+        '#3a3734',
+        STORYBOOK_INK_PRIMARY,
         0.5
       );
-      // Metallic grille bars
-      ctx.strokeStyle = '#525d69';
-      ctx.lineWidth = 0.6;
+      ctx.strokeStyle = '#68635e';
+      ctx.lineWidth = 0.55;
       ctx.beginPath();
       for (const gz of [6.8, 7.8, 8.8]) {
         const [a, b] = pt(10.7, -2.2, gz);
@@ -3047,14 +3177,13 @@ function drawIsometricUtilityTractor(
         ctx.lineTo(c, d);
       }
       ctx.stroke();
-      // Warm yellow headlights
       for (const hv of [-2.4, 2.4]) {
         const [lx, ly] = pt(10.72, hv, 9.3);
-        ctx.fillStyle = '#fff0a6';
-        ctx.strokeStyle = '#5c4b18';
-        ctx.lineWidth = 0.5;
+        ctx.fillStyle = '#f8ebc2';
+        ctx.strokeStyle = STORYBOOK_INK_PRIMARY;
+        ctx.lineWidth = 0.45;
         ctx.beginPath();
-        ctx.arc(lx, ly, 1.05, 0, Math.PI * 2);
+        ctx.arc(lx, ly, 1.0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
       }
@@ -3062,9 +3191,9 @@ function drawIsometricUtilityTractor(
 
     // Small vertical dark exhaust stack beside hood
     const [exBotX, exBotY] = pt(6.5, -3.5, 9.8);
-    const [exTopX, exTopY] = pt(6.5, -3.5, 13.4);
-    ctx.strokeStyle = STYLE_A_INK_OUTER;
-    ctx.lineWidth = 1.65;
+    const [exTopX, exTopY] = pt(6.5, -3.5, 13.0);
+    ctx.strokeStyle = STORYBOOK_INK_PRIMARY;
+    ctx.lineWidth = 1.2;
     ctx.beginPath();
     ctx.moveTo(exBotX, exBotY);
     ctx.lineTo(exTopX, exTopY);
@@ -3072,13 +3201,13 @@ function drawIsometricUtilityTractor(
     ctx.restore();
   };
 
-  // 1. True 3D Isometric Ground Shadow directly under tractor & mower deck
+  // 1. Soft 3D Isometric Ground Shadow directly under tractor & mower deck
   drawQuad(
     pt(-10.8, -6.4, 0),
     pt(11.6, -6.4, 0),
     pt(11.6, 6.4, 0),
     pt(-10.8, 6.4, 0),
-    'rgba(14, 26, 10, 0.28)',
+    'rgba(42, 46, 24, 0.22)',
     null
   );
 
@@ -3086,33 +3215,33 @@ function drawIsometricUtilityTractor(
   drawIsoWheel(-6.2, -3.8, -6.0, 4.1);
   drawIsoWheel(7.4, -3.6, -5.4, 2.8);
 
-  // 3. Underslung 3D Yellow Mower Deck (wider than chassis so blades peek cleanly on both sides!)
-  drawIsoBox(-2.8, 4.2, -5.8, 5.8, 1.2, 3.6, '#f2cc3d', '#d4a61e', '#b08612');
+  // 3. Underslung 3D Warm-Gold Mower Deck (matches illustrated utility_tractor deck)
+  drawIsoBox(-2.8, 4.2, -5.8, 5.8, 1.2, 3.6, '#d9b562', '#ba9442', '#997730');
 
   // 4. If facing AWAY (NE/NW), engine hood & steering wheel are farther back -> draw BEFORE driver!
   if (facingAway) {
     drawEngineHoodAndSteering();
   }
 
-  // 5. Lower 3D Green Chassis Floorboard + Rear Fenders + Molded Black Seat
-  drawIsoBox(-9.2, 9.8, -4.1, 4.1, 3.2, 5.6, '#399944', '#26732f', '#1e5c26');
+  // 5. Lower 3D Sage-Green Chassis Floorboard + Rear Fenders + Tan Molded Bucket Seat
+  drawIsoBox(-9.2, 9.8, -4.1, 4.1, 3.2, 5.6, '#658f52', '#4c733d', '#3e5e31');
   // Rear wheel fenders
-  drawIsoBox(-9.4, -3.0, -4.4, -2.4, 5.6, 7.6, '#4ab854', '#2e8a38', '#22692a');
-  drawIsoBox(-9.4, -3.0, 2.4, 4.4, 5.6, 7.6, '#4ab854', '#2e8a38', '#22692a');
-  // Molded black tractor bucket seat
-  drawIsoBox(-7.4, -2.8, -2.5, 2.5, 5.6, 7.4, '#363b42', '#23272c', '#1a1d21');
+  drawIsoBox(-9.4, -3.0, -4.4, -2.4, 5.6, 7.6, '#76a061', '#567f45', '#446736');
+  drawIsoBox(-9.4, -3.0, 2.4, 4.4, 5.6, 7.6, '#76a061', '#567f45', '#446736');
+  // Warm tan bucket seat cushion (matches illustrated utility_tractor seat)
+  drawIsoBox(-7.4, -2.8, -2.5, 2.5, 5.6, 7.4, '#e0b872', '#c29953', '#a37d3e');
   if (!facingAway) {
-    // Seat backrest behind driver when facing camera
-    drawIsoBox(-7.6, -6.2, -2.4, 2.4, 7.4, 10.6, '#3e444d', '#23272c', '#1a1d21');
+    drawIsoBox(-7.6, -6.2, -2.4, 2.4, 7.4, 11.0, '#e5bf7a', '#c29953', '#a37d3e');
   }
 
-  // 6. Seated Groundskeeper placed squarely INSIDE the tractor seat!
-  const [seatSx, seatSy] = pt(-4.5, 0, 6.2);
-  drawDriver(seatSx, seatSy + 7.4);
+  // 6. Seated Storybook Groundskeeper placed squarely INSIDE the tractor seat!
+  const [seatSx, seatSy] = pt(-4.5, 0, 7.2);
+  const [wheelSx, wheelSy] = pt(-0.6, 0, 12.2);
+  drawDriver(seatSx, seatSy, wheelSx, wheelSy);
 
   if (facingAway) {
-    // Seat backrest overlaps cleanly behind driver's lower back when facing away
-    drawIsoBox(-7.6, -6.2, -2.4, 2.4, 7.4, 10.2, '#3e444d', '#23272c', '#1a1d21');
+    // Warm tan seat backrest overlaps cleanly behind driver's lower back when facing away
+    drawIsoBox(-7.6, -6.2, -2.4, 2.4, 7.4, 10.6, '#e5bf7a', '#c29953', '#a37d3e');
   }
 
   // 7. If facing CAMERA (SE/SW), engine hood & steering wheel sit cleanly IN FRONT of driver's knees!
@@ -3120,7 +3249,7 @@ function drawIsometricUtilityTractor(
     drawEngineHoodAndSteering();
   }
 
-  // 8. Near-side 3D Chunky Rear & Front Tires (with thick rubber tread & yellow rims!)
+  // 8. Near-side 3D Chunky Rear & Front Tires
   drawIsoWheel(-6.2, 3.8, 6.0, 4.1);
   drawIsoWheel(7.4, 3.6, 5.4, 2.8);
 }
@@ -3140,7 +3269,7 @@ export function drawStaffSprite(
 ): void {
   const def = STAFF_ROLE_DEFS[member.role];
   const walking = member.path.length > 0;
-  const dir = getScreenWalkDir(member.x, member.y, member.path, rot);
+  const dir = getScreenWalkDir(member.x, member.y, member.path, rot, member.id);
   const ridingMower =
     hasTractor &&
     member.role === 'groundskeeper' &&
@@ -3223,29 +3352,92 @@ export function drawStaffSprite(
   };
 
   if (ridingMower) {
-    drawIsometricUtilityTractor(
-      ctx,
-      dir,
-      (seatSx, seatSy) => {
-        ctx.save();
-        ctx.translate(seatSx, seatSy);
-        drawStyleAPerson(ctx, personOpts);
-        ctx.restore();
-      },
-      personOpts.animPhase,
-      walking
+    const useBackTractor = dir.facingAway && hasIllustratedFrame('entities_people', 'utility_tractor_back');
+    const illusTractor = getIllustratedPersonSprite(
+      useBackTractor ? 'utility_tractor_back' : 'utility_tractor'
     );
+    if (illusTractor) {
+      drawStyleAEllipseShadow(ctx, 0, 1.5, 16.5, 7.8, true, 2.0, 1.0);
+      const vib = Math.sin(personOpts.animPhase * 4.5) * (walking ? 0.55 : 0.25);
+      const tw = illusTractor.logicalW * 0.96;
+      const th = illusTractor.logicalH * 0.96;
+      const tx = -tw * illusTractor.anchorX;
+      const ty = -th * illusTractor.anchorY + vib + 3;
+      ctx.save();
+      ctx.scale(dir.flipX, 1);
+      // Both `utility_tractor` and `utility_tractor_back` now include the bespoke hand-illustrated driver!
+      ctx.drawImage(illusTractor.canvas, tx, ty, tw, th);
+      ctx.restore();
+    } else {
+      ctx.save();
+      ctx.scale(1.18, 1.18);
+      drawIsometricUtilityTractor(
+        ctx,
+        dir,
+        (seatSx, seatSy, wheelSx, wheelSy) => {
+          ctx.save();
+          ctx.translate(seatSx, seatSy);
+          ctx.scale(dir.flipX, 1);
+          drawStorybookTractorDriver(
+            ctx,
+            0,
+            0,
+            (wheelSx - seatSx) * dir.flipX,
+            wheelSy - seatSy,
+            dir.facingAway
+          );
+          ctx.restore();
+        },
+        personOpts.animPhase,
+        walking
+      );
+      ctx.restore();
+    }
   } else {
     // Grounded Style A lower-right cast shadow
     drawStyleAEllipseShadow(ctx, 0, 0.5, 7.2, 3.3, true, 1.8, 0.9);
-    drawStyleAPerson(ctx, personOpts);
+    const staffFrame =
+      member.role === 'vet'
+        ? 'staff_vet'
+        : member.role === 'trainer' && hasIllustratedFrame('entities_people', 'staff_trainer')
+          ? 'staff_trainer'
+          : member.role === 'farrier' && hasIllustratedFrame('entities_people', 'staff_farrier')
+            ? 'staff_farrier'
+            : 'staff_groom';
+    const roleVestHex =
+      member.role === 'groundskeeper'
+        ? '#587849'
+        : member.role === 'trainer'
+          ? '#42566e'
+          : member.role === 'farrier'
+            ? '#8a5d3b'
+            : undefined;
+    const illusStaff = getIllustratedPersonWalkFrame(
+      staffFrame,
+      walking,
+      personOpts.animPhase * 2.1,
+      {
+        facingAway: dir.facingAway,
+        clothingHex: roleVestHex,
+      }
+    );
+    if (illusStaff) {
+      const phase = personOpts.animPhase;
+      const bob = walking ? Math.abs(Math.sin(phase * 2.1)) * 1.15 : 0;
+      const sw = illusStaff.logicalW * 0.90;
+      const sh = illusStaff.logicalH * 0.90;
+      ctx.save();
+      ctx.scale(dir.flipX, 1);
+      ctx.drawImage(illusStaff.canvas, -sw * illusStaff.anchorX, -sh * illusStaff.anchorY - bob + 1, sw, sh);
+      ctx.restore();
+    } else {
+      drawStyleAPerson(ctx, personOpts);
+    }
   }
 
-  // Resting / injury recovery icon above staffer recovering from a riding tumble
+  // Resting / injury recovery medallion above staffer recovering from a riding tumble
   if ((member.restDaysRemaining ?? 0) > 0) {
-    ctx.font = '11px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('🩹', 0, -29);
+    drawStorybookAlertBadge(ctx, 0, -32, 'vet');
   } else if (
     member.currentTask &&
     member.currentTask.kind !== 'patrol' &&
@@ -3274,7 +3466,7 @@ export function drawGuestSprite(
   renderAnimPhase?: number
 ): void {
   const walking = guest.path.length > 0;
-  const dir = getScreenWalkDir(guest.x, guest.y, guest.path, rot);
+  const dir = getScreenWalkDir(guest.x, guest.y, guest.path, rot, guest.id);
 
   ctx.save();
   ctx.translate(sx, sy);
@@ -3289,6 +3481,41 @@ export function drawGuestSprite(
 
   // Grounded Style A cast shadow
   drawStyleAEllipseShadow(ctx, 0, 0.5, 6.4, 3.0, true, 1.6, 0.8);
+
+  // Deterministic muted Storybook Botanical jacket & hair variety per guest
+  let guestHash = 0;
+  for (let i = 0; i < guest.id.length; i++) {
+    guestHash = (Math.imul(guestHash, 31) + guest.id.charCodeAt(i)) | 0;
+  }
+  const STORYBOOK_GUEST_JACKETS = [
+    '', // original warm russet-brown jacket
+    '#667e5d', // soft sage wool
+    '#51727d', // muted coastal teal
+    '#9a5850', // warm dusty claret
+    '#b2894c', // golden wheat ochre
+    '#6d5b72', // soft heather plum
+  ];
+  const jacketHex = STORYBOOK_GUEST_JACKETS[(guestHash >>> 0) % STORYBOOK_GUEST_JACKETS.length];
+  const useSecondGuest =
+    ((guestHash >>> 4) & 1) === 1 && hasIllustratedFrame('entities_people', 'guest_visitor_2');
+  const guestBaseFrame = useSecondGuest ? 'guest_visitor_2' : 'guest_visitor';
+
+  const phase = renderAnimPhase ?? guest.animPhase;
+  const illusGuest = getIllustratedPersonWalkFrame(guestBaseFrame, walking, phase * 2.1, {
+    facingAway: dir.facingAway,
+    clothingHex: useSecondGuest ? '#51727d' : jacketHex || undefined,
+  });
+  if (illusGuest) {
+    const bob = walking ? Math.abs(Math.sin(phase * 2.1)) * 1.1 : 0;
+    const gw = illusGuest.logicalW * 0.86;
+    const gh = illusGuest.logicalH * 0.86;
+    ctx.save();
+    ctx.scale(dir.flipX, 1);
+    ctx.drawImage(illusGuest.canvas, -gw * illusGuest.anchorX, -gh * illusGuest.anchorY - bob + 1, gw, gh);
+    ctx.restore();
+    ctx.restore();
+    return;
+  }
 
   const isEquestrianGuest =
     guest.archetype === 'lesson_student' || guest.archetype === 'boarder_visitor';
@@ -3432,29 +3659,724 @@ export function drawTestRiderSprite(
   ctx.ellipse(1.6, 1.2, 13.4 * shadowScale, 5.0 * shadowScale, shadowAngle, 0, Math.PI * 2);
   ctx.fill();
 
-  drawSculptedHorseAndRider(ctx, {
-    bodyHex: rider.coatHex,
-    maneHex: rider.maneHex,
-    muzzleHex: shadeHex(rider.coatHex, -28),
-    hasBlaze: true,
-    hasPinto: false,
-    hasDapples: isGrayCoat,
-    socks: 2,
-    profile,
-    isFoal: false,
-    gait,
-    animPhase: renderAnimPhase ?? rider.animPhase,
-    facingAway,
-    jumpArc: rider.jumpArc,
-    hasHalter: false,
-    hasBridle: true,
-    isoDepth: 1.0,
-    headTurnLead: pivot.headTurnLead,
-    riderOverlay: {
+  const animPhase = renderAnimPhase ?? rider.animPhase;
+  const selectRiderHorseFrame = (): string => {
+    const stepIdx = Math.floor(((animPhase % (Math.PI * 2)) + Math.PI * 2) / Math.PI) & 1;
+    if (facingAway) {
+      if (gait === 'gallop') return 'horse_back_gallop';
+      if (gait === 'trot') return 'horse_back_trot';
+      return 'horse_back_walk';
+    }
+    if (rider.jumpArc > 0.10) return 'horse_jump';
+    if (gait === 'gallop') return 'horse_gallop';
+    if (gait === 'trot') return stepIdx === 0 ? 'horse_trot_0' : 'horse_trot_1';
+    return stepIdx === 0 ? 'horse_walk_0' : 'horse_walk_1';
+  };
+
+  let riderSeedHash = 0;
+  for (let i = 0; i < rider.id.length; i++) {
+    riderSeedHash = (Math.imul(riderSeedHash, 31) + rider.id.charCodeAt(i)) | 0;
+  }
+  const riderSeed = ((riderSeedHash >>> 0) % 997) / 997;
+  const frameName = selectRiderHorseFrame();
+  const illusHorse = getGeneticsIllustratedTestRiderHorseSprite(
+    frameName,
+    rider.coatHex,
+    rider.maneHex,
+    isGrayCoat,
+    riderSeed
+  );
+
+  if (illusHorse) {
+    const jumpSin = rider.jumpArc > 0 ? Math.sin(rider.jumpArc * Math.PI) : 0;
+    const jumpLift = jumpSin * 15.5;
+    const jumpPitch =
+      rider.jumpArc > 0
+        ? Math.cos(rider.jumpArc * Math.PI) * (frameName === 'horse_jump' ? -0.05 : -0.14)
+        : 0;
+    const strideBob =
+      rider.jumpArc > 0.05
+        ? 0
+        : gait === 'gallop'
+          ? Math.abs(Math.sin(animPhase * 2)) * 1.9
+          : gait === 'trot'
+            ? Math.abs(Math.sin(animPhase * 2)) * 1.3
+            : Math.abs(Math.sin(animPhase * 2)) * 0.65;
+
+    const hw = illusHorse.logicalW * 0.86;
+    const hh = illusHorse.logicalH * 0.86;
+    const drawX = -hw * illusHorse.anchorX;
+    const drawY = -hh * illusHorse.anchorY - strideBob + 2;
+
+    ctx.save();
+    ctx.translate(0, -jumpLift);
+    if (Math.abs(jumpPitch) > 0.002) {
+      ctx.translate(0, -14);
+      ctx.rotate(jumpPitch);
+      ctx.translate(0, 14);
+    }
+
+    ctx.drawImage(illusHorse.canvas, drawX, drawY, hw, hh);
+
+    // Per-frame saddle-hollow (seatU, seatV) & mouth/bit (bitU, bitV) anchors calibrated to each horse sprite
+    const FRAME_ANCHORS: Record<string, { seatU: number; seatV: number; bitU: number; bitV: number }> = {
+      horse_walk_0:      { seatU: 0.45, seatV: 0.32, bitU: 0.87, bitV: 0.27 },
+      horse_walk_1:      { seatU: 0.46, seatV: 0.31, bitU: 0.87, bitV: 0.27 },
+      horse_trot_0:      { seatU: 0.46, seatV: 0.32, bitU: 0.88, bitV: 0.26 },
+      horse_trot_1:      { seatU: 0.46, seatV: 0.32, bitU: 0.88, bitV: 0.26 },
+      horse_gallop:      { seatU: 0.47, seatV: 0.34, bitU: 0.90, bitV: 0.26 },
+      horse_jump:        { seatU: 0.48, seatV: 0.31, bitU: 0.89, bitV: 0.25 },
+      horse_back_walk:   { seatU: 0.44, seatV: 0.38, bitU: 0.86, bitV: 0.20 },
+      horse_back_trot:   { seatU: 0.44, seatV: 0.38, bitU: 0.86, bitV: 0.20 },
+      horse_back_gallop: { seatU: 0.45, seatV: 0.38, bitU: 0.88, bitV: 0.20 },
+    };
+    const anchors = FRAME_ANCHORS[frameName] ?? {
+      seatU: facingAway ? 0.44 : 0.46,
+      seatV: facingAway ? 0.38 : 0.32,
+      bitU: 0.87,
+      bitV: facingAway ? 0.20 : 0.27,
+    };
+
+    drawStorybookRiderOverlay(ctx, {
+      seatX: drawX + hw * anchors.seatU,
+      seatY: drawY + hh * anchors.seatV,
+      bitX: drawX + hw * anchors.bitU,
+      bitY: drawY + hh * anchors.bitV,
       discipline,
       jerseyHex: rider.jerseyHex,
-    },
-  });
+      facingAway,
+      jumpArc: rider.jumpArc,
+      animPhase,
+    });
+
+    ctx.restore();
+  } else {
+    drawSculptedHorseAndRider(ctx, {
+      bodyHex: rider.coatHex,
+      maneHex: rider.maneHex,
+      muzzleHex: shadeHex(rider.coatHex, -28),
+      hasBlaze: true,
+      hasPinto: false,
+      hasDapples: isGrayCoat,
+      socks: 2,
+      profile,
+      isFoal: false,
+      gait,
+      animPhase,
+      facingAway,
+      jumpArc: rider.jumpArc,
+      hasHalter: false,
+      hasBridle: true,
+      isoDepth: 1.0,
+      headTurnLead: pivot.headTurnLead,
+      riderOverlay: {
+        discipline,
+        jerseyHex: rider.jerseyHex,
+      },
+    });
+  }
+
+  ctx.restore();
+}
+
+function softWatercolorHex(hex: string, warmthMix = 0.22): string {
+  const clean = hex.replace('#', '');
+  if (clean.length !== 6) return hex;
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  // Gently harmonize bright RGB colors toward warm storybook parchment (#dfd1b8)
+  const nr = Math.round(r * (1 - warmthMix) + 216 * warmthMix);
+  const ng = Math.round(g * (1 - warmthMix) + 201 * warmthMix);
+  const nb = Math.round(b * (1 - warmthMix) + 178 * warmthMix);
+  return `#${nr.toString(16).padStart(2, '0')}${ng.toString(16).padStart(2, '0')}${nb.toString(16).padStart(2, '0')}`;
+}
+
+/**
+ * Compact Storybook Botanical Ligne Claire groundskeeper seated inside the illustrated
+ * `utility_tractor` bucket seat so mowing tractors always show a matching storybook driver.
+ */
+function drawStorybookTractorDriver(
+  ctx: CanvasRenderingContext2D,
+  seatX: number,
+  seatY: number,
+  wheelX: number,
+  wheelY: number,
+  facingAway: boolean
+): void {
+  const illusDriver = getIllustratedSeatedDriverSprite(facingAway);
+  if (illusDriver) {
+    const dw = illusDriver.logicalW * 0.80;
+    const dh = illusDriver.logicalH * 0.80;
+    ctx.drawImage(
+      illusDriver.canvas,
+      seatX - dw * illusDriver.anchorX,
+      seatY - dh * illusDriver.anchorY + (facingAway ? 1.5 : 1.8),
+      dw,
+      dh
+    );
+    return;
+  }
+
+  const ink = STORYBOOK_INK_PRIMARY;
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  if (!facingAway) {
+    // Seated work trousers (thigh & calf reaching down to tractor foot deck)
+    ctx.fillStyle = '#4c5952';
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 0.58;
+    ctx.beginPath();
+    ctx.moveTo(seatX - 1.2, seatY - 0.6);
+    ctx.quadraticCurveTo(seatX + 2.4, seatY - 0.4, seatX + 4.4, seatY + 1.8);
+    ctx.lineTo(seatX + 4.9, seatY + 5.0);
+    ctx.lineTo(seatX + 2.9, seatY + 5.2);
+    ctx.lineTo(seatX + 2.2, seatY + 2.1);
+    ctx.quadraticCurveTo(seatX + 0.1, seatY + 1.8, seatX - 1.5, seatY + 1.1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Brown leather work boot on footrest
+    ctx.fillStyle = '#6e492c';
+    ctx.beginPath();
+    ctx.ellipse(seatX + 4.3, seatY + 5.4, 1.8, 0.95, 0.15, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Olive groundskeeper vest over khaki shirt torso
+  const vestGrad = ctx.createLinearGradient(seatX - 3.0, seatY - 8.2, seatX + 3.0, seatY + 1);
+  vestGrad.addColorStop(0, '#7d8e58');
+  vestGrad.addColorStop(0.6, '#657545');
+  vestGrad.addColorStop(1, '#4f5d35');
+  ctx.fillStyle = vestGrad;
+  ctx.beginPath();
+  ctx.roundRect(seatX - 3.0, seatY - 8.0, 6.0, 8.2, 2.2);
+  ctx.fill();
+  ctx.stroke();
+
+  if (!facingAway) {
+    // Khaki shirt collar opening on chest
+    ctx.fillStyle = '#d8c59e';
+    ctx.beginPath();
+    ctx.moveTo(seatX + 0.1, seatY - 7.9);
+    ctx.lineTo(seatX + 1.9, seatY - 7.5);
+    ctx.lineTo(seatX + 1.0, seatY - 4.5);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Khaki sleeve & hand reaching firmly onto the steering wheel
+  ctx.strokeStyle = '#cfbc94';
+  ctx.lineWidth = 2.3;
+  ctx.beginPath();
+  ctx.moveTo(seatX + 1.0, seatY - 6.0);
+  ctx.quadraticCurveTo((seatX + wheelX) * 0.52, seatY - 4.2, wheelX - 0.3, wheelY + 0.2);
+  ctx.stroke();
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 0.5;
+  ctx.stroke();
+
+  ctx.fillStyle = '#e4bc96';
+  ctx.beginPath();
+  ctx.arc(wheelX - 0.2, wheelY + 0.2, 0.9, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Natural storybook head + warm green work cap
+  const hx = seatX + 0.2;
+  const hy = seatY - 10.6;
+  const faceGrad = ctx.createRadialGradient(hx + 0.6, hy - 0.5, 0.3, hx, hy, 2.8);
+  if (facingAway) {
+    faceGrad.addColorStop(0, '#7a5436');
+    faceGrad.addColorStop(1, '#543822');
+  } else {
+    faceGrad.addColorStop(0, '#f1cfa9');
+    faceGrad.addColorStop(1, '#d7aa84');
+  }
+  ctx.fillStyle = faceGrad;
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 0.58;
+  ctx.beginPath();
+  ctx.arc(hx, hy, 2.55, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  if (!facingAway) {
+    // Subtle storybook eyes
+    ctx.fillStyle = ink;
+    ctx.beginPath();
+    ctx.arc(hx + 1.25, hy + 0.1, 0.34, 0, Math.PI * 2);
+    ctx.arc(hx + 0.2, hy + 0.15, 0.3, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Green cap crown & brim
+  ctx.fillStyle = '#5c7544';
+  ctx.beginPath();
+  ctx.arc(hx, hy - 0.55, 2.7, Math.PI * 0.94, Math.PI * 2.06);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  if (!facingAway) {
+    ctx.fillStyle = '#4c6337';
+    ctx.beginPath();
+    ctx.moveTo(hx + 1.2, hy - 0.7);
+    ctx.quadraticCurveTo(hx + 3.0, hy - 0.65, hx + 3.9, hy - 0.2);
+    ctx.lineTo(hx + 1.6, hy + 0.1);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  ctx.restore();
+}
+
+/**
+ * Storybook Botanical Ligne Claire mounted equestrian + saddle + bridle overlay.
+ * Uses delicate warm-sepia (#403226) contours, natural slender proportions, and soft watercolor
+ * washes so mounted riders blend seamlessly onto the illustrated `entities_horses` sprites.
+ */
+function drawStorybookRiderOverlay(
+  ctx: CanvasRenderingContext2D,
+  opts: {
+    seatX: number;
+    seatY: number;
+    bitX: number;
+    bitY: number;
+    discipline: 'dressage' | 'jumping' | 'racing' | 'trail';
+    jerseyHex: string;
+    facingAway: boolean;
+    jumpArc: number;
+    animPhase: number;
+  }
+): void {
+  const { seatX, seatY, bitX, bitY, discipline, jerseyHex, facingAway, jumpArc, animPhase } = opts;
+  const ink = STORYBOOK_INK_PRIMARY;
+  const isJumping = jumpArc > 0.08;
+  const isRacing = discipline === 'racing';
+  const isTrail = discipline === 'trail';
+  const isDressage = discipline === 'dressage';
+
+  const jacketBase = isDressage
+    ? '#3a495e'
+    : isTrail
+      ? softWatercolorHex(jerseyHex, 0.34)
+      : softWatercolorHex(jerseyHex, 0.24);
+
+  const illusRider = getIllustratedMountedRiderSprite(discipline, jacketBase, facingAway);
+  if (illusRider) {
+    const postLift = isJumping
+      ? -0.8
+      : isRacing
+        ? -0.6 + Math.sin(animPhase * 2) * 0.4
+        : isDressage
+          ? Math.sin(animPhase * 2) * 0.45
+          : Math.sin(animPhase * 2) * 0.25;
+    const extraJumpLean = isJumping ? 0.14 : 0;
+    const rw = illusRider.logicalW * 0.80;
+    const rh = illusRider.logicalH * 0.80;
+
+    ctx.save();
+    ctx.translate(seatX, seatY + postLift);
+    if (extraJumpLean !== 0) ctx.rotate(extraJumpLean);
+    ctx.drawImage(
+      illusRider.canvas,
+      -rw * illusRider.anchorX,
+      -rh * illusRider.anchorY,
+      rw,
+      rh
+    );
+    ctx.restore();
+
+    // Delicate warm-leather reins & subtle bridle connecting rider's forward hand to illustrated horse's bit
+    const handWorldX = seatX + (isRacing ? 5.2 : isJumping ? 4.4 : 3.8);
+    const handWorldY = seatY + postLift - (isRacing ? 2.4 : isTrail ? 3.2 : 3.4);
+    ctx.save();
+    ctx.lineCap = 'round';
+    ctx.strokeStyle = 'rgba(74, 48, 30, 0.82)';
+    ctx.lineWidth = 0.58;
+    ctx.beginPath();
+    ctx.moveTo(handWorldX, handWorldY);
+    ctx.quadraticCurveTo(
+      (handWorldX + bitX) * 0.52,
+      Math.max(handWorldY, bitY) + 1.8,
+      bitX,
+      bitY
+    );
+    ctx.stroke();
+
+    if (!facingAway) {
+      ctx.strokeStyle = 'rgba(74, 48, 30, 0.72)';
+      ctx.lineWidth = 0.5;
+      ctx.beginPath();
+      ctx.moveTo(bitX - 3.0, bitY - 3.5);
+      ctx.lineTo(bitX, bitY);
+      ctx.moveTo(bitX - 1.3, bitY - 1.2);
+      ctx.lineTo(bitX + 0.9, bitY - 0.2);
+      ctx.stroke();
+      ctx.fillStyle = '#d8bc78';
+      ctx.beginPath();
+      ctx.arc(bitX, bitY, 0.55, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+    return;
+  }
+
+  const jacketHi = shadeHex(jacketBase, 22);
+  const jacketShadow = shadeHex(jacketBase, -26);
+
+  const saddleLeather = isTrail ? '#a8703d' : '#7b4c2b';
+  const saddleDark = shadeHex(saddleLeather, -24);
+  const padColor = isTrail ? '#c65c42' : '#f1eadb';
+
+  // Subtle rider posting / gallop cushion motion
+  const postLift = isJumping
+    ? -1.6
+    : isRacing
+      ? -1.2 + Math.sin(animPhase * 2) * 0.5
+      : isDressage
+        ? Math.sin(animPhase * 2) * 0.55
+        : Math.sin(animPhase * 2) * 0.35;
+
+  const torsoLean = isRacing
+    ? 0.62
+    : isJumping
+      ? 0.40
+      : discipline === 'jumping'
+        ? 0.18
+        : isDressage
+          ? 0.04
+          : 0.08;
+
+  ctx.save();
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // 1. Subtle leather girth strap + quilted saddle pad + oiled leather saddle
+  ctx.strokeStyle = 'rgba(72, 46, 28, 0.72)';
+  ctx.lineWidth = 0.85;
+  ctx.beginPath();
+  ctx.moveTo(seatX + 1.0, seatY + 1.2);
+  ctx.quadraticCurveTo(seatX + 1.6, seatY + 5.0, seatX + 0.6, seatY + 7.6);
+  ctx.stroke();
+
+  // Saddle pad
+  ctx.fillStyle = padColor;
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 0.55;
+  ctx.beginPath();
+  ctx.moveTo(seatX - 4.4, seatY - 0.6);
+  ctx.quadraticCurveTo(seatX, seatY + 0.6, seatX + 4.2, seatY - 0.8);
+  ctx.lineTo(seatX + 4.7, seatY + 3.6);
+  ctx.quadraticCurveTo(seatX, seatY + 4.8, seatX - 4.8, seatY + 3.4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  if (isTrail) {
+    // Subtle cream woven border on Western saddle blanket
+    ctx.strokeStyle = '#efe5cf';
+    ctx.lineWidth = 0.7;
+    ctx.beginPath();
+    ctx.moveTo(seatX - 4.1, seatY + 2.4);
+    ctx.quadraticCurveTo(seatX, seatY + 3.4, seatX + 4.1, seatY + 2.5);
+    ctx.stroke();
+  } else if (isDressage) {
+    // Gold dressage piping
+    ctx.strokeStyle = '#c8a85e';
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    ctx.moveTo(seatX - 4.2, seatY + 2.7);
+    ctx.quadraticCurveTo(seatX, seatY + 3.9, seatX + 4.2, seatY + 2.9);
+    ctx.stroke();
+  }
+
+  // Leather saddle seat & flap
+  const sadGrad = ctx.createLinearGradient(seatX - 3, seatY - 2, seatX + 3, seatY + 3.5);
+  sadGrad.addColorStop(0, shadeHex(saddleLeather, 16));
+  sadGrad.addColorStop(0.65, saddleLeather);
+  sadGrad.addColorStop(1, saddleDark);
+  ctx.fillStyle = sadGrad;
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 0.58;
+  ctx.beginPath();
+  ctx.moveTo(seatX - 3.9, seatY - 1.4);
+  ctx.quadraticCurveTo(seatX - 0.4, seatY + 0.5, seatX + 3.4, seatY - 1.3);
+  ctx.quadraticCurveTo(seatX + 4.0, seatY + 1.2, seatX + 2.6, seatY + 3.2);
+  ctx.quadraticCurveTo(seatX - 0.5, seatY + 3.8, seatX - 3.3, seatY + 2.4);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  if (isTrail) {
+    // Western saddle horn
+    ctx.fillStyle = saddleDark;
+    ctx.beginPath();
+    ctx.ellipse(seatX + 3.0, seatY - 1.9, 1.0, 0.7, -0.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // 2. Rider body anchored cleanly to the saddle
+  ctx.save();
+  ctx.translate(seatX - 0.3, seatY - 0.6 + postLift);
+
+  const kneeX = isRacing ? 3.0 : isJumping ? 2.8 : 2.3;
+  const kneeY = isRacing ? 0.8 : isJumping ? 2.0 : 2.6;
+  const bootX = isRacing ? 0.6 : isJumping ? 0.4 : 0.8;
+  const bootY = isRacing ? 3.5 : isJumping ? 5.6 : 6.7;
+
+  // Breeches / Denim thigh
+  const pantsBase = isTrail ? '#556e86' : '#ece4d2';
+  ctx.fillStyle = pantsBase;
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 0.58;
+  ctx.beginPath();
+  ctx.moveTo(-1.4, -0.8);
+  ctx.quadraticCurveTo(1.2, -0.6, kneeX + 0.9, kneeY);
+  ctx.quadraticCurveTo(kneeX + 0.1, kneeY + 1.6, -1.6, 1.3);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Tall riding boot & delicate silver stirrup
+  const bootGrad = ctx.createLinearGradient(bootX - 1.2, kneeY, bootX + 1.5, bootY);
+  bootGrad.addColorStop(0, isTrail ? '#7a5234' : '#4a433e');
+  bootGrad.addColorStop(1, isTrail ? '#54351f' : '#2b2623');
+  ctx.fillStyle = bootGrad;
+  ctx.beginPath();
+  ctx.moveTo(kneeX - 0.8, kneeY + 0.2);
+  ctx.lineTo(kneeX + 0.7, kneeY + 0.4);
+  ctx.lineTo(bootX + 0.9, bootY - 0.5);
+  ctx.lineTo(bootX + 2.4, bootY + 0.2);
+  ctx.quadraticCurveTo(bootX + 1.1, bootY + 1.2, bootX - 0.8, bootY + 0.5);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Stirrup leather & tiny metallic stirrup iron
+  ctx.strokeStyle = 'rgba(84, 54, 34, 0.75)';
+  ctx.lineWidth = 0.45;
+  ctx.beginPath();
+  ctx.moveTo(0.4, 0.2);
+  ctx.lineTo(bootX + 0.9, bootY - 0.1);
+  ctx.stroke();
+  ctx.strokeStyle = '#aeb3b8';
+  ctx.lineWidth = 0.55;
+  ctx.beginPath();
+  ctx.moveTo(bootX + 0.2, bootY + 0.5);
+  ctx.lineTo(bootX + 1.8, bootY + 0.5);
+  ctx.stroke();
+
+  // 3. Leaning watercolor torso, arm & head
+  ctx.save();
+  ctx.rotate(torsoLean);
+
+  // Coat tail for Dressage / English show coat
+  if (!isRacing && !isTrail) {
+    ctx.fillStyle = jacketShadow;
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 0.52;
+    ctx.beginPath();
+    ctx.moveTo(-2.1, -1.6);
+    ctx.lineTo(-3.4, 1.3);
+    ctx.lineTo(-1.1, 1.0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Slender tapered watercolor torso
+  const torsoH = isRacing ? 6.6 : 7.6;
+  const torsoGrad = ctx.createLinearGradient(-2.4, -torsoH, 2.4, 0.4);
+  torsoGrad.addColorStop(0, jacketHi);
+  torsoGrad.addColorStop(0.55, jacketBase);
+  torsoGrad.addColorStop(1, jacketShadow);
+  ctx.fillStyle = torsoGrad;
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 0.6;
+  ctx.beginPath();
+  ctx.moveTo(-2.0, -0.4);
+  ctx.quadraticCurveTo(-2.3, -torsoH * 0.55, -1.6, -torsoH);
+  ctx.quadraticCurveTo(0.2, -torsoH - 0.7, 1.9, -torsoH + 0.3);
+  ctx.quadraticCurveTo(2.4, -torsoH * 0.45, 1.5, -0.2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+
+  // Subtle cream stock tie / jockey sash accent
+  if (isRacing) {
+    ctx.strokeStyle = '#f3ebd8';
+    ctx.lineWidth = 1.05;
+    ctx.beginPath();
+    ctx.moveTo(-1.4, -torsoH + 1.0);
+    ctx.lineTo(1.5, -1.8);
+    ctx.stroke();
+  } else if (!facingAway && !isTrail) {
+    ctx.fillStyle = '#f3ede0';
+    ctx.beginPath();
+    ctx.moveTo(0.2, -torsoH + 0.2);
+    ctx.lineTo(1.5, -torsoH + 0.6);
+    ctx.lineTo(0.8, -torsoH + 2.4);
+    ctx.closePath();
+    ctx.fill();
+  }
+
+  // Gloved hand & bent watercolor arm reaching toward the reins
+  const handLocalX = isRacing ? 4.4 : isJumping ? 4.2 : 3.8;
+  const handLocalY = isRacing ? -3.4 : isJumping ? -3.0 : -2.6;
+  ctx.strokeStyle = jacketBase;
+  ctx.lineWidth = 1.85;
+  ctx.beginPath();
+  ctx.moveTo(0.4, -torsoH + 1.4);
+  ctx.quadraticCurveTo(1.8, -torsoH + 3.4, handLocalX, handLocalY);
+  ctx.stroke();
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 0.48;
+  ctx.beginPath();
+  ctx.moveTo(0.4, -torsoH + 0.6);
+  ctx.quadraticCurveTo(2.2, -torsoH + 2.7, handLocalX, handLocalY - 0.5);
+  ctx.stroke();
+  ctx.fillStyle = isTrail ? '#e3bb97' : '#3a332f';
+  ctx.beginPath();
+  ctx.arc(handLocalX, handLocalY, 0.75, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Compute world-relative hand position to connect fine leather reins cleanly to the bit
+  const cosL = Math.cos(torsoLean);
+  const sinL = Math.sin(torsoLean);
+  const handWorldX = seatX - 0.3 + (handLocalX * cosL - handLocalY * sinL);
+  const handWorldY = seatY - 0.6 + postLift + (handLocalX * sinL + handLocalY * cosL);
+
+  // Natural slender storybook head
+  const headX = isRacing ? 1.1 : 0.4;
+  const headY = -torsoH - 2.35;
+  const hairCol = '#5c4028';
+  // Back hair / ponytail tucked beneath helmet or hat
+  ctx.fillStyle = hairCol;
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 0.5;
+  ctx.beginPath();
+  ctx.arc(headX - 1.35, headY + 0.5, 1.35, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Face / back of head
+  const faceGrad = ctx.createRadialGradient(headX + 0.6, headY - 0.5, 0.3, headX, headY, 2.5);
+  if (facingAway) {
+    faceGrad.addColorStop(0, shadeHex(hairCol, 16));
+    faceGrad.addColorStop(1, shadeHex(hairCol, -18));
+  } else {
+    faceGrad.addColorStop(0, '#f3d4b6');
+    faceGrad.addColorStop(1, '#d8aa85');
+  }
+  ctx.fillStyle = faceGrad;
+  ctx.strokeStyle = ink;
+  ctx.lineWidth = 0.56;
+  ctx.beginPath();
+  ctx.ellipse(headX, headY, 2.25, 2.35, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  if (!facingAway) {
+    // Subtle storybook eye dot
+    ctx.fillStyle = ink;
+    ctx.beginPath();
+    ctx.arc(headX + 1.1, headY + 0.1, 0.32, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // Discipline Headwear
+  if (isTrail) {
+    // Warm felt Western cowboy hat
+    ctx.fillStyle = '#b48a5b';
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 0.56;
+    ctx.beginPath();
+    ctx.ellipse(headX, headY - 1.0, 4.3, 1.25, -0.06, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#c49b6c';
+    ctx.beginPath();
+    ctx.roundRect(headX - 1.9, headY - 3.3, 3.8, 2.4, 1.0);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#5c3c24';
+    ctx.fillRect(headX - 1.85, headY - 1.5, 3.7, 0.6);
+  } else {
+    // Velvet English helmet or Racing silk helmet
+    const helmCol = isRacing ? jacketBase : '#3a383e';
+    const helmGrad = ctx.createRadialGradient(headX - 0.6, headY - 1.9, 0.3, headX, headY - 0.6, 2.9);
+    helmGrad.addColorStop(0, shadeHex(helmCol, 28));
+    helmGrad.addColorStop(1, shadeHex(helmCol, -22));
+    ctx.fillStyle = helmGrad;
+    ctx.strokeStyle = ink;
+    ctx.lineWidth = 0.58;
+    ctx.beginPath();
+    ctx.arc(headX, headY - 0.45, 2.55, Math.PI * 0.92, Math.PI * 2.08);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Slim helmet visor peak
+    ctx.fillStyle = shadeHex(helmCol, -18);
+    ctx.beginPath();
+    ctx.moveTo(headX + 1.5, headY - 0.65);
+    ctx.quadraticCurveTo(headX + 3.2, headY - 0.5, headX + 3.7, headY + 0.05);
+    ctx.lineTo(headX + 1.8, headY - 0.05);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    if (isRacing && !facingAway) {
+      // Tiny racing goggles across brow
+      ctx.fillStyle = '#e7edf2';
+      ctx.strokeStyle = ink;
+      ctx.lineWidth = 0.4;
+      ctx.beginPath();
+      ctx.ellipse(headX + 1.45, headY - 0.65, 0.85, 0.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  }
+
+  ctx.restore(); // undo torsoLean
+  ctx.restore(); // undo seat translation
+
+  // 4. Delicate warm-leather reins & subtle bridle connecting hand to illustrated horse's bit
+  ctx.strokeStyle = 'rgba(74, 48, 30, 0.82)';
+  ctx.lineWidth = 0.58;
+  ctx.beginPath();
+  ctx.moveTo(handWorldX, handWorldY);
+  ctx.quadraticCurveTo(
+    (handWorldX + bitX) * 0.52,
+    Math.max(handWorldY, bitY) + 1.8,
+    bitX,
+    bitY
+  );
+  ctx.stroke();
+
+  if (!facingAway) {
+    // Delicate cheekpiece & noseband on horse's head
+    ctx.strokeStyle = 'rgba(74, 48, 30, 0.72)';
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    ctx.moveTo(bitX - 3.0, bitY - 3.5);
+    ctx.lineTo(bitX, bitY);
+    ctx.moveTo(bitX - 1.3, bitY - 1.2);
+    ctx.lineTo(bitX + 0.9, bitY - 0.2);
+    ctx.stroke();
+    // Tiny brass bit ring
+    ctx.fillStyle = '#d8bc78';
+    ctx.beginPath();
+    ctx.arc(bitX, bitY, 0.55, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   ctx.restore();
 }

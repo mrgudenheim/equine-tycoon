@@ -9,7 +9,13 @@ import {
 } from './render/camera';
 import { pickEntityAtIso } from './render/entitySprites';
 import { pickEdgeAtIso, pickExistingEdgeAtIso, pickTileAtIso } from './render/isoMath';
-import { renderWorld } from './render/renderer';
+import { renderWorld, type RenderOptions } from './render/renderer';
+import {
+  PixiWorldRenderer,
+  resolveRendererPreference,
+  type RendererPreference,
+} from './render/webgl/PixiWorldRenderer';
+import { preloadIllustratedAtlases } from './render/webgl/illustratedAtlas';
 import {
   applyTwoFingerGesture,
   TOUCH_DRAG_THRESHOLD_PX,
@@ -156,8 +162,15 @@ export function App() {
   const { isCompact } = useCompactViewport();
   const worldRef = useRef<WorldState>(createInitialAppWorld());
   const camRef = useRef<CameraState>(createInitialCameraForViewport(worldRef.current.size));
-  const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const canvasRef = useRef<HTMLDivElement | null>(null);
+  const canvas2dRef = useRef<HTMLCanvasElement | null>(null);
   const canvasSizeRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 });
+  const [rendererMode, setRendererMode] = useState<RendererPreference>(() =>
+    resolveRendererPreference()
+  );
+  const rendererModeRef = useRef<RendererPreference>(rendererMode);
+  rendererModeRef.current = rendererMode;
+  const pixiRendererRef = useRef<PixiWorldRenderer | null>(null);
 
   const [, setRenderTick] = useState(0);
   const bumpHud = useCallback(() => setRenderTick((n) => n + 1), []);
@@ -784,6 +797,48 @@ export function App() {
     [bumpHud, pushUndoSnapshot, showToast]
   );
 
+  // Initialize PixiJS v8 WebGL2 world renderer when in webgl2 mode (auto-falls back to Canvas 2D on failure)
+  useEffect(() => {
+    preloadIllustratedAtlases(isCompactRef.current);
+    if (rendererMode !== 'webgl2') {
+      pixiRendererRef.current?.destroy();
+      pixiRendererRef.current = null;
+      return;
+    }
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+
+    let cancelled = false;
+    const pixi = new PixiWorldRenderer();
+    pixiRendererRef.current = pixi;
+
+    void pixi
+      .init(canvas, isCompactRef.current, undefined, () => {
+        if (!cancelled) {
+          pixiRendererRef.current = null;
+          setRendererMode('canvas2d');
+        }
+      })
+      .then((ok) => {
+        if (cancelled) {
+          pixi.destroy();
+          return;
+        }
+        if (!ok) {
+          pixiRendererRef.current = null;
+          setRendererMode('canvas2d');
+        }
+      });
+
+    return () => {
+      cancelled = true;
+      pixi.destroy();
+      if (pixiRendererRef.current === pixi) {
+        pixiRendererRef.current = null;
+      }
+    };
+  }, [rendererMode]);
+
   // Track canvas CSS size via ResizeObserver instead of calling getBoundingClientRect() 60x/sec
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -806,7 +861,7 @@ export function App() {
     }
     window.addEventListener('resize', syncSize);
     return () => window.removeEventListener('resize', syncSize);
-  }, []);
+  }, [rendererMode]);
 
   // Main Render Loop (60 FPS cap on smartphones, paused behind opaque mobile modals) + 10 Hz Simulation Tick + WASD Camera Pan
   useEffect(() => {
@@ -864,40 +919,76 @@ export function App() {
           canvasSizeRef.current.width = viewW;
           canvasSizeRef.current.height = viewH;
         }
-        const targetW = Math.max(1, Math.round(viewW * dpr));
-        const targetH = Math.max(1, Math.round(viewH * dpr));
-        if (canvas.width !== targetW || canvas.height !== targetH) {
-          canvas.width = targetW;
-          canvas.height = targetH;
+        // Prune expired floating effects (> 1.8s old)
+        if (floatingEffectsRef.current.length > 0) {
+          floatingEffectsRef.current = floatingEffectsRef.current.filter(
+            (fx) => now - fx.createdAtMs < 1850
+          );
         }
-        const ctx = canvas.getContext('2d');
-        if (ctx) {
-          ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-          // Prune expired floating effects (> 1.8s old)
-          if (floatingEffectsRef.current.length > 0) {
-            floatingEffectsRef.current = floatingEffectsRef.current.filter(
-              (fx) => now - fx.createdAtMs < 1850
+        const renderOpts: RenderOptions = {
+          showGrid: gridRef.current,
+          cutawayRoofs: cutawayRef.current,
+          showFacilityOverlay: overlayRef.current,
+          showMaintenanceOverlay: maintOverlayRef.current,
+          activeTool: toolRef.current,
+          placementFacing: placementFacingRef.current,
+          zonePaintStaffId: zoneStaffRef.current,
+          activeTrackBuildId: activeTrackRef.current,
+          hoverTile: hoverTileRef.current,
+          hoverEdge: hoverEdgeRef.current,
+          hoverCheck: hoverCheckRef.current,
+          rectPreview: rectPreviewRef.current,
+          zoneRectPreview: zoneRectPreviewRef.current,
+          rectAnchor: rectAnchorRef.current,
+          selection: selectionRef.current,
+          floatingEffects: floatingEffectsRef.current,
+          timeSec: now / 1000,
+        };
+
+        if (rendererModeRef.current === 'webgl2') {
+          const pixi = pixiRendererRef.current;
+          if (pixi && pixi.isReady()) {
+            pixi.render(
+              viewW,
+              viewH,
+              dpr,
+              isCompactRef.current,
+              worldRef.current,
+              camRef.current,
+              renderOpts
             );
           }
-          renderWorld(ctx, viewW, viewH, worldRef.current, camRef.current, {
-            showGrid: gridRef.current,
-            cutawayRoofs: cutawayRef.current,
-            showFacilityOverlay: overlayRef.current,
-            showMaintenanceOverlay: maintOverlayRef.current,
-            activeTool: toolRef.current,
-            placementFacing: placementFacingRef.current,
-            zonePaintStaffId: zoneStaffRef.current,
-            activeTrackBuildId: activeTrackRef.current,
-            hoverTile: hoverTileRef.current,
-            hoverEdge: hoverEdgeRef.current,
-            hoverCheck: hoverCheckRef.current,
-            rectPreview: rectPreviewRef.current,
-            zoneRectPreview: zoneRectPreviewRef.current,
-            rectAnchor: rectAnchorRef.current,
-            selection: selectionRef.current,
-            floatingEffects: floatingEffectsRef.current,
-            timeSec: now / 1000,
-          });
+        } else {
+          const canvas2d = canvas2dRef.current;
+          if (!canvas2d) {
+            rafId = requestAnimationFrame(frame);
+            return;
+          }
+          const targetW = Math.max(1, Math.round(viewW * dpr));
+          const targetH = Math.max(1, Math.round(viewH * dpr));
+          if (canvas2d.width !== targetW || canvas2d.height !== targetH) {
+            canvas2d.width = targetW;
+            canvas2d.height = targetH;
+          }
+          const ctx = canvas2d.getContext('2d');
+          if (ctx) {
+            const t2dStart = performance.now();
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            renderWorld(ctx, viewW, viewH, worldRef.current, camRef.current, renderOpts);
+            const t2dMs = performance.now() - t2dStart;
+            canvas.dataset.renderer = 'canvas2d';
+            canvas.dataset.frameMs = t2dMs.toFixed(1);
+            window.__equineRendererStats = {
+              mode: 'canvas2d',
+              atlasTier: isCompactRef.current ? '1x' : '2x',
+              atlasLoaded: false,
+              dpr,
+              lastFrameMs: Number(t2dMs.toFixed(2)),
+              terrainVertexCount: 0,
+              terrainTriCount: 0,
+              mapSize: worldRef.current.size,
+            };
+          }
         }
       }
 
@@ -1008,7 +1099,7 @@ export function App() {
     }
   };
 
-  const handlePointerDown = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const handlePointerDown = (e: React.PointerEvent<HTMLElement>) => {
     if (e.pointerType === 'mouse') {
       altHeldRef.current = e.altKey;
       try {
@@ -1119,7 +1210,7 @@ export function App() {
     }
   };
 
-  const handlePointerMove = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const handlePointerMove = (e: React.PointerEvent<HTMLElement>) => {
     if (e.pointerType === 'mouse') {
       altHeldRef.current = e.altKey;
       if (isPanningRef.current) {
@@ -1215,7 +1306,7 @@ export function App() {
     }
   };
 
-  const handlePointerUpOrCancel = (e: React.PointerEvent<HTMLCanvasElement>) => {
+  const handlePointerUpOrCancel = (e: React.PointerEvent<HTMLElement>) => {
     if (e.pointerType === 'mouse') {
       if (e.type === 'pointerup' && rectDragStartRef.current && isBoxDragTool()) {
         updateHover(e.clientX, e.clientY, false);
@@ -1312,7 +1403,7 @@ export function App() {
     }
   };
 
-  const handleWheel = (e: React.WheelEvent<HTMLCanvasElement>) => {
+  const handleWheel = (e: React.WheelEvent<HTMLElement>) => {
     const canvas = canvasRef.current;
     if (!canvas) return;
     const rect = canvas.getBoundingClientRect();
@@ -1420,9 +1511,10 @@ export function App() {
 
   return (
     <div className={`game-shell ${isCompact ? 'is-compact' : ''}`}>
-      <canvas
+      <div
         ref={canvasRef}
         className={`game-canvas ${activeTool === 'inspect' ? 'inspect-cursor' : ''}`}
+        style={{ position: 'relative' }}
         onPointerDown={handlePointerDown}
         onPointerMove={handlePointerMove}
         onPointerUp={handlePointerUpOrCancel}
@@ -1436,7 +1528,21 @@ export function App() {
         }}
         onWheel={handleWheel}
         onContextMenu={(e) => e.preventDefault()}
-      />
+      >
+        {rendererMode === 'canvas2d' && (
+          <canvas
+            ref={canvas2dRef}
+            style={{
+              position: 'absolute',
+              inset: 0,
+              width: '100%',
+              height: '100%',
+              display: 'block',
+              pointerEvents: 'none',
+            }}
+          />
+        )}
+      </div>
 
       <div className="hud-layer">
         <TopBar

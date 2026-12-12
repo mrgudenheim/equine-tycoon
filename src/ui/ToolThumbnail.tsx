@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   drawEdgeStructure,
   drawGroundTile,
@@ -6,8 +6,50 @@ import {
 } from '../render/drawPrimitives';
 import type { ScreenPoint } from '../render/isoMath';
 import { STYLE_A_INK_OUTER, drawStyleAFoliagePuff } from '../render/styleA';
+import {
+  getAtlasThumbnailUrl,
+  getTerrainSurfaceThumbnailUrl,
+  subscribeAtlasReady,
+  type IllustratedAtlasName,
+} from '../render/webgl/illustratedAtlas';
 import { TOOL_DEFS } from '../sim/config';
 import type { BiomeId, BuildTool, ToolCategory } from '../sim/types';
+
+const ATLAS_THUMB_MAP: Record<string, [IllustratedAtlasName, string]> = {
+  obj_tree_oak: ['foliage_nature', 'tree_oak'],
+  obj_tree_pine: ['foliage_nature', 'tree_pine'],
+  obj_rock_boulder: ['foliage_nature', 'rock_boulder'],
+  obj_rock_outcrop: ['foliage_nature', 'rock_outcrop'],
+  obj_flowers: ['foliage_nature', 'flowers'],
+  obj_run_in_shed: ['fences_fixtures', 'run_in_shed'],
+  obj_hay_feeder: ['fences_fixtures', 'hay_feeder'],
+  obj_water_trough: ['fences_fixtures', 'water_trough'],
+  obj_auto_waterer: ['fences_fixtures', 'auto_waterer'],
+  obj_grandstand: ['fences_fixtures', 'grandstand'],
+  obj_treat_stand: ['fences_fixtures', 'treat_stand'],
+  obj_trailhead: ['fences_fixtures', 'trailhead'],
+  obj_bench: ['fences_fixtures', 'bench'],
+  obj_maintenance_shed: ['fences_fixtures', 'maintenance_shed'],
+  obj_hay_bin: ['fences_fixtures', 'hay_bin'],
+  obj_tack_rack: ['fences_fixtures', 'tack_rack'],
+  obj_wash_bay: ['fences_fixtures', 'wash_bay'],
+  obj_dressage_letters: ['fences_fixtures', 'dressage_letters'],
+  obj_hitching_post: ['fences_fixtures', 'hitching_post'],
+  obj_trash_bin: ['fences_fixtures', 'trash_bin'],
+  obj_jump_vertical: ['fences_fixtures', 'jump_vertical'],
+  obj_jump_oxer: ['fences_fixtures', 'jump_oxer'],
+  obj_jump_crossrail: ['fences_fixtures', 'jump_crossrail'],
+  obj_jump_water_tray: ['fences_fixtures', 'jump_water_tray'],
+  obj_xc_brush: ['fences_fixtures', 'xc_brush'],
+  obj_xc_log: ['fences_fixtures', 'xc_log'],
+  obj_xc_start: ['fences_fixtures', 'xc_start'],
+  obj_xc_water_splash: ['fences_fixtures', 'xc_water_splash'],
+  obj_xc_bank: ['fences_fixtures', 'xc_bank'],
+  track_start_place: ['fences_fixtures', 'race_arch_start'],
+  'cat:pastures': ['fences_fixtures', 'run_in_shed'],
+  'cat:courses': ['fences_fixtures', 'jump_oxer'],
+  'cat:scenery': ['foliage_nature', 'tree_oak'],
+};
 
 const thumbDataUrlCache = new Map<string, string>();
 
@@ -36,32 +78,32 @@ function drawCustomMiniIcon(
 ): boolean {
   if (key === 'barn_rect' || key === 'cat:barns') {
     // Mini 3D gabled red timber barn with white trim & sliding door
-    const s = 0.72;
+    const s = 0.58;
     ctx.save();
-    ctx.translate(cx, cy + 7);
+    ctx.translate(cx, cy + 12);
     ctx.scale(s, s);
     const pW = { sx: -24, sy: 0 };
     const pS = { sx: 0, sy: 12 };
     const pE = { sx: 24, sy: 0 };
     drawEdgeStructure(ctx, pW, pS, 'barn_door', 1, 100);
     drawEdgeStructure(ctx, pS, pE, 'barn_window', 1, 100);
-    // Crisp pitched shingled roof cap
+    // Crisp pitched shingled roof cap aligned to wallH = 42
     ctx.fillStyle = '#5c4638';
     ctx.strokeStyle = STYLE_A_INK_OUTER;
     ctx.lineWidth = 1.6;
     ctx.beginPath();
-    ctx.moveTo(-26, -28);
-    ctx.lineTo(0, -44);
-    ctx.lineTo(26, -28);
-    ctx.lineTo(0, -16);
+    ctx.moveTo(-26, -40);
+    ctx.lineTo(0, -56);
+    ctx.lineTo(26, -40);
+    ctx.lineTo(0, -28);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = '#755a48';
     ctx.beginPath();
-    ctx.moveTo(-26, -28);
-    ctx.lineTo(0, -44);
-    ctx.lineTo(0, -16);
+    ctx.moveTo(-26, -40);
+    ctx.lineTo(0, -56);
+    ctx.lineTo(0, -28);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
@@ -177,8 +219,8 @@ function drawCustomMiniIcon(
   return false;
 }
 
-function getToolThumbnailUrl(key: string, biome: BiomeId): string | null {
-  const cacheKey = `${key}:${biome}`;
+function getToolThumbnailUrl(key: string, biome: BiomeId, atlasVersion = 0): string | null {
+  const cacheKey = `${key}:${biome}:${atlasVersion}`;
   const cached = thumbDataUrlCache.get(cacheKey);
   if (cached) return cached;
   if (typeof document === 'undefined') return null;
@@ -243,8 +285,8 @@ function getToolThumbnailUrl(key: string, biome: BiomeId): string | null {
       ctx.restore();
     } else if (def.edge) {
       const isTall = def.edge.startsWith('barn_');
-      const sc = isTall ? 0.86 : 1.04;
-      const baseY = isTall ? cy + 12 : cy + 5;
+      const sc = isTall ? 0.72 : 1.04;
+      const baseY = isTall ? cy + 14 : cy + 5;
       ctx.save();
       ctx.translate(cx, baseY);
       ctx.scale(sc, sc);
@@ -285,8 +327,28 @@ export function ToolThumbnail({
   fallback: string;
   size?: 'tool' | 'cat';
 }) {
+  const [atlasVersion, setAtlasVersion] = useState(0);
+  useEffect(() => subscribeAtlasReady(() => setAtlasVersion((v) => v + 1)), []);
+
   const key = toolId ?? (categoryId ? `cat:${categoryId}` : '');
-  const src = useMemo(() => (key ? getToolThumbnailUrl(key, biome) : null), [key, biome]);
+  const src = useMemo(() => {
+    if (!key) return null;
+    const atlasMapping = ATLAS_THUMB_MAP[key];
+    if (atlasMapping) {
+      const atlasThumb = getAtlasThumbnailUrl(atlasMapping[0], atlasMapping[1]);
+      if (atlasThumb) return atlasThumb;
+    }
+    if (key === 'cat:paths') {
+      const cobbleThumb = getTerrainSurfaceThumbnailUrl('path_cobble');
+      if (cobbleThumb) return cobbleThumb;
+    }
+    const toolDef = TOOL_DEFS[key as BuildTool];
+    if (toolDef?.surface) {
+      const surfThumb = getTerrainSurfaceThumbnailUrl(toolDef.surface);
+      if (surfThumb) return surfThumb;
+    }
+    return getToolThumbnailUrl(key, biome, atlasVersion);
+  }, [key, biome, atlasVersion]);
 
   if (!src) {
     return <span style={{ fontSize: size === 'cat' ? 14 : 15 }}>{fallback}</span>;

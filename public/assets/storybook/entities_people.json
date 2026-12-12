@@ -1,0 +1,213 @@
+{
+  "name": "entities_people",
+  "version": 1,
+  "width": 992,
+  "height": 352,
+  "tiers": {
+    "2x": {
+      "file": "entities_people.webp",
+      "maskFile": "entities_people_mask.webp",
+      "width": 992,
+      "height": 352,
+      "scale": 2,
+      "bytes": 150644
+    },
+    "1x": {
+      "file": "entities_people_1x.webp",
+      "maskFile": "entities_people_mask_1x.webp",
+      "width": 496,
+      "height": 176,
+      "scale": 1,
+      "bytes": 52632
+    }
+  },
+  "frames": {
+    "utility_tractor": {
+      "x": 6,
+      "y": 6,
+      "w": 154,
+      "h": 166,
+      "logicalW": 42.67,
+      "logicalH": 46,
+      "anchorX": 0.5,
+      "anchorY": 0.8,
+      "kind": "structure"
+    },
+    "utility_tractor_back": {
+      "x": 166,
+      "y": 6,
+      "w": 168,
+      "h": 166,
+      "logicalW": 46.55,
+      "logicalH": 46,
+      "anchorX": 0.5,
+      "anchorY": 0.8,
+      "kind": "structure"
+    },
+    "staff_groom": {
+      "x": 340,
+      "y": 6,
+      "w": 77,
+      "h": 160,
+      "logicalW": 16.36,
+      "logicalH": 34,
+      "anchorX": 0.5,
+      "anchorY": 0.92,
+      "kind": "structure"
+    },
+    "staff_groom_back": {
+      "x": 423,
+      "y": 6,
+      "w": 92,
+      "h": 160,
+      "logicalW": 19.55,
+      "logicalH": 34,
+      "anchorX": 0.5,
+      "anchorY": 0.92,
+      "kind": "structure"
+    },
+    "staff_vet": {
+      "x": 521,
+      "y": 6,
+      "w": 64,
+      "h": 160,
+      "logicalW": 13.6,
+      "logicalH": 34,
+      "anchorX": 0.5,
+      "anchorY": 0.92,
+      "kind": "structure"
+    },
+    "staff_vet_back": {
+      "x": 591,
+      "y": 6,
+      "w": 73,
+      "h": 160,
+      "logicalW": 15.51,
+      "logicalH": 34,
+      "anchorX": 0.5,
+      "anchorY": 0.92,
+      "kind": "structure"
+    },
+    "staff_trainer": {
+      "x": 670,
+      "y": 6,
+      "w": 62,
+      "h": 160,
+      "logicalW": 13.17,
+      "logicalH": 34,
+      "anchorX": 0.5,
+      "anchorY": 0.92,
+      "kind": "structure"
+    },
+    "staff_farrier": {
+      "x": 738,
+      "y": 6,
+      "w": 59,
+      "h": 160,
+      "logicalW": 12.54,
+      "logicalH": 34,
+      "anchorX": 0.5,
+      "anchorY": 0.92,
+      "kind": "structure"
+    },
+    "guest_visitor": {
+      "x": 803,
+      "y": 6,
+      "w": 55,
+      "h": 160,
+      "logicalW": 11.69,
+      "logicalH": 34,
+      "anchorX": 0.5,
+      "anchorY": 0.92,
+      "kind": "structure"
+    },
+    "guest_visitor_back": {
+      "x": 864,
+      "y": 6,
+      "w": 63,
+      "h": 160,
+      "logicalW": 13.39,
+      "logicalH": 34,
+      "anchorX": 0.5,
+      "anchorY": 0.92,
+      "kind": "structure"
+    },
+    "guest_visitor_2": {
+      "x": 933,
+      "y": 6,
+      "w": 48,
+      "h": 160,
+      "logicalW": 10.2,
+      "logicalH": 34,
+      "anchorX": 0.5,
+      "anchorY": 0.92,
+      "kind": "structure"
+    },
+    "rider_english_front": {
+      "x": 6,
+      "y": 178,
+      "w": 81,
+      "h": 160,
+      "logicalW": 18.23,
+      "logicalH": 36,
+      "anchorX": 0.48,
+      "anchorY": 0.57,
+      "kind": "structure"
+    },
+    "rider_english_back": {
+      "x": 93,
+      "y": 178,
+      "w": 89,
+      "h": 160,
+      "logicalW": 20.03,
+      "logicalH": 36,
+      "anchorX": 0.48,
+      "anchorY": 0.56,
+      "kind": "structure"
+    },
+    "rider_western_front": {
+      "x": 188,
+      "y": 178,
+      "w": 87,
+      "h": 160,
+      "logicalW": 19.57,
+      "logicalH": 36,
+      "anchorX": 0.5,
+      "anchorY": 0.55,
+      "kind": "structure"
+    },
+    "rider_western_back": {
+      "x": 281,
+      "y": 178,
+      "w": 107,
+      "h": 156,
+      "logicalW": 24.01,
+      "logicalH": 35,
+      "anchorX": 0.52,
+      "anchorY": 0.55,
+      "kind": "structure"
+    },
+    "rider_jockey_back": {
+      "x": 394,
+      "y": 178,
+      "w": 109,
+      "h": 136,
+      "logicalW": 24.04,
+      "logicalH": 30,
+      "anchorX": 0.52,
+      "anchorY": 0.6,
+      "kind": "structure"
+    },
+    "rider_jockey_front": {
+      "x": 509,
+      "y": 178,
+      "w": 100,
+      "h": 130,
+      "logicalW": 22.31,
+      "logicalH": 29,
+      "anchorX": 0.47,
+      "anchorY": 0.63,
+      "kind": "structure"
+    }
+  }
+}

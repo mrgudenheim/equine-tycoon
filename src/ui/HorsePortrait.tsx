@@ -1,5 +1,6 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { drawHorseSprite } from '../render/entitySprites';
+import { subscribeAtlasReady } from '../render/webgl/illustratedAtlas';
 import type { Horse } from '../sim/types';
 
 interface HorsePortraitProps {
@@ -10,6 +11,11 @@ interface HorsePortraitProps {
 
 export function HorsePortrait({ horse, width = 68, height = 48 }: HorsePortraitProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const [atlasTick, setAtlasTick] = useState(0);
+
+  useEffect(() => {
+    return subscribeAtlasReady(() => setAtlasTick((n) => n + 1));
+  }, []);
 
   useEffect(() => {
     const canvas = canvasRef.current;
@@ -32,8 +38,8 @@ export function HorsePortrait({ horse, width = 68, height = 48 }: HorsePortraitP
       gait: 'idle',
       animPhase: 0,
     };
-    drawHorseSprite(ctx, width * 0.46, height * 0.84, previewHorse, 0, false, 1.30);
-  }, [horse, width, height]);
+    drawHorseSprite(ctx, width * 0.48, height * 0.88, previewHorse, 0, false, 1.18);
+  }, [horse, width, height, atlasTick]);
 
   return (
     <canvas

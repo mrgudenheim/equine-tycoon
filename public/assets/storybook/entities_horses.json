@@ -1,0 +1,158 @@
+{
+  "name": "entities_horses",
+  "version": 1,
+  "width": 1024,
+  "height": 256,
+  "tiers": {
+    "2x": {
+      "file": "entities_horses.webp",
+      "maskFile": "entities_horses_mask.webp",
+      "width": 1024,
+      "height": 256,
+      "scale": 2,
+      "bytes": 148582
+    },
+    "1x": {
+      "file": "entities_horses_1x.webp",
+      "maskFile": "entities_horses_mask_1x.webp",
+      "width": 512,
+      "height": 128,
+      "scale": 1,
+      "bytes": 53162
+    }
+  },
+  "frames": {
+    "horse_back_idle": {
+      "x": 6,
+      "y": 6,
+      "w": 97,
+      "h": 118,
+      "logicalW": 34.53,
+      "logicalH": 42,
+      "anchorX": 0.5,
+      "anchorY": 0.88,
+      "kind": "horse"
+    },
+    "horse_back_walk": {
+      "x": 109,
+      "y": 6,
+      "w": 108,
+      "h": 118,
+      "logicalW": 38.44,
+      "logicalH": 42,
+      "anchorX": 0.5,
+      "anchorY": 0.88,
+      "kind": "horse"
+    },
+    "horse_back_trot": {
+      "x": 223,
+      "y": 6,
+      "w": 117,
+      "h": 118,
+      "logicalW": 41.64,
+      "logicalH": 42,
+      "anchorX": 0.5,
+      "anchorY": 0.88,
+      "kind": "horse"
+    },
+    "horse_back_gallop": {
+      "x": 346,
+      "y": 6,
+      "w": 128,
+      "h": 118,
+      "logicalW": 45.56,
+      "logicalH": 42,
+      "anchorX": 0.5,
+      "anchorY": 0.88,
+      "kind": "horse"
+    },
+    "horse_idle": {
+      "x": 480,
+      "y": 6,
+      "w": 112,
+      "h": 116,
+      "logicalW": 40.55,
+      "logicalH": 42,
+      "anchorX": 0.5,
+      "anchorY": 0.88,
+      "kind": "horse"
+    },
+    "horse_walk_0": {
+      "x": 598,
+      "y": 6,
+      "w": 127,
+      "h": 116,
+      "logicalW": 45.98,
+      "logicalH": 42,
+      "anchorX": 0.5,
+      "anchorY": 0.88,
+      "kind": "horse"
+    },
+    "horse_jump": {
+      "x": 731,
+      "y": 6,
+      "w": 144,
+      "h": 114,
+      "logicalW": 52,
+      "logicalH": 41.17,
+      "anchorX": 0.5,
+      "anchorY": 0.88,
+      "kind": "horse"
+    },
+    "horse_graze": {
+      "x": 881,
+      "y": 6,
+      "w": 128,
+      "h": 112,
+      "logicalW": 45.71,
+      "logicalH": 40,
+      "anchorX": 0.5,
+      "anchorY": 0.88,
+      "kind": "horse"
+    },
+    "horse_walk_1": {
+      "x": 6,
+      "y": 130,
+      "w": 130,
+      "h": 112,
+      "logicalW": 47,
+      "logicalH": 40.49,
+      "anchorX": 0.5,
+      "anchorY": 0.88,
+      "kind": "horse"
+    },
+    "horse_trot_0": {
+      "x": 142,
+      "y": 130,
+      "w": 134,
+      "h": 112,
+      "logicalW": 48,
+      "logicalH": 40.12,
+      "anchorX": 0.5,
+      "anchorY": 0.88,
+      "kind": "horse"
+    },
+    "horse_trot_1": {
+      "x": 282,
+      "y": 130,
+      "w": 136,
+      "h": 112,
+      "logicalW": 49,
+      "logicalH": 40.35,
+      "anchorX": 0.5,
+      "anchorY": 0.88,
+      "kind": "horse"
+    },
+    "horse_gallop": {
+      "x": 424,
+      "y": 130,
+      "w": 144,
+      "h": 106,
+      "logicalW": 52,
+      "logicalH": 38.28,
+      "anchorX": 0.5,
+      "anchorY": 0.88,
+      "kind": "horse"
+    }
+  }
+}

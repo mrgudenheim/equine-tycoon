@@ -1,0 +1,323 @@
+{
+  "name": "architecture_modular",
+  "version": 1,
+  "width": 976,
+  "height": 528,
+  "tiers": {
+    "2x": {
+      "file": "architecture_modular.webp",
+      "maskFile": "architecture_modular_mask.webp",
+      "width": 976,
+      "height": 528,
+      "scale": 2,
+      "bytes": 169202
+    },
+    "1x": {
+      "file": "architecture_modular_1x.webp",
+      "maskFile": "architecture_modular_mask_1x.webp",
+      "width": 488,
+      "height": 264,
+      "scale": 1,
+      "bytes": 61894
+    }
+  },
+  "frames": {
+    "arena_gate_arch": {
+      "x": 6,
+      "y": 6,
+      "w": 168,
+      "h": 168,
+      "logicalW": 72,
+      "logicalH": 72,
+      "anchorX": 0.5,
+      "anchorY": 1,
+      "kind": "structure"
+    },
+    "shed_door_wall": {
+      "x": 180,
+      "y": 6,
+      "w": 148,
+      "h": 168,
+      "logicalW": 63.43,
+      "logicalH": 72,
+      "anchorX": 0.5,
+      "anchorY": 1,
+      "kind": "structure"
+    },
+    "barn_door_frame": {
+      "x": 334,
+      "y": 6,
+      "w": 160,
+      "h": 160,
+      "logicalW": 68,
+      "logicalH": 68,
+      "anchorX": 0.5,
+      "anchorY": 1,
+      "kind": "structure"
+    },
+    "barn_door_leaf": {
+      "x": 500,
+      "y": 6,
+      "w": 87,
+      "h": 160,
+      "logicalW": 36.98,
+      "logicalH": 68,
+      "anchorX": 0.5,
+      "anchorY": 1,
+      "kind": "structure"
+    },
+    "barn_wall_seg": {
+      "x": 593,
+      "y": 6,
+      "w": 168,
+      "h": 157,
+      "logicalW": 72,
+      "logicalH": 67.29,
+      "anchorX": 0.5,
+      "anchorY": 1,
+      "kind": "structure"
+    },
+    "barn_window_seg": {
+      "x": 767,
+      "y": 6,
+      "w": 168,
+      "h": 157,
+      "logicalW": 72,
+      "logicalH": 67.29,
+      "anchorX": 0.5,
+      "anchorY": 1,
+      "kind": "structure"
+    },
+    "roof_gable_hayloft": {
+      "x": 6,
+      "y": 180,
+      "w": 110,
+      "h": 148,
+      "logicalW": 46.08,
+      "logicalH": 62,
+      "anchorX": 0.5,
+      "anchorY": 1,
+      "kind": "structure"
+    },
+    "stall_wall_side": {
+      "x": 122,
+      "y": 180,
+      "w": 146,
+      "h": 128,
+      "logicalW": 61.59,
+      "logicalH": 54,
+      "anchorX": 0.5,
+      "anchorY": 1,
+      "kind": "structure"
+    },
+    "stall_wall_back": {
+      "x": 274,
+      "y": 180,
+      "w": 168,
+      "h": 127,
+      "logicalW": 71.43,
+      "logicalH": 54,
+      "anchorX": 0.5,
+      "anchorY": 1,
+      "kind": "structure"
+    },
+    "arena_gate_leaf": {
+      "x": 448,
+      "y": 180,
+      "w": 163,
+      "h": 124,
+      "logicalW": 65.73,
+      "logicalH": 50,
+      "anchorX": 0.5,
+      "anchorY": 1,
+      "kind": "structure"
+    },
+    "post_white": {
+      "x": 617,
+      "y": 180,
+      "w": 23,
+      "h": 116,
+      "logicalW": 8.33,
+      "logicalH": 42,
+      "anchorX": 0.5,
+      "anchorY": 0.94,
+      "kind": "structure"
+    },
+    "post_stone": {
+      "x": 646,
+      "y": 180,
+      "w": 47,
+      "h": 116,
+      "logicalW": 16.21,
+      "logicalH": 40,
+      "anchorX": 0.5,
+      "anchorY": 0.92,
+      "kind": "structure"
+    },
+    "post_arena": {
+      "x": 699,
+      "y": 180,
+      "w": 24,
+      "h": 116,
+      "logicalW": 8.69,
+      "logicalH": 42,
+      "anchorX": 0.5,
+      "anchorY": 0.94,
+      "kind": "structure"
+    },
+    "stall_post_brass": {
+      "x": 729,
+      "y": 180,
+      "w": 25,
+      "h": 116,
+      "logicalW": 9.05,
+      "logicalH": 42,
+      "anchorX": 0.5,
+      "anchorY": 0.94,
+      "kind": "structure"
+    },
+    "pasture_gate_leaf": {
+      "x": 760,
+      "y": 180,
+      "w": 168,
+      "h": 113,
+      "logicalW": 68,
+      "logicalH": 45.74,
+      "anchorX": 0.5,
+      "anchorY": 1,
+      "kind": "structure"
+    },
+    "post_wood": {
+      "x": 934,
+      "y": 180,
+      "w": 26,
+      "h": 110,
+      "logicalW": 9.45,
+      "logicalH": 40,
+      "anchorX": 0.5,
+      "anchorY": 0.94,
+      "kind": "structure"
+    },
+    "stall_wall_front_left": {
+      "x": 6,
+      "y": 334,
+      "w": 72,
+      "h": 95,
+      "logicalW": 28,
+      "logicalH": 36.94,
+      "anchorX": 0.5,
+      "anchorY": 1,
+      "kind": "structure"
+    },
+    "stall_wall_front_right": {
+      "x": 84,
+      "y": 334,
+      "w": 72,
+      "h": 94,
+      "logicalW": 28,
+      "logicalH": 36.56,
+      "anchorX": 0.5,
+      "anchorY": 1,
+      "kind": "structure"
+    },
+    "stall_dutch_door": {
+      "x": 162,
+      "y": 334,
+      "w": 120,
+      "h": 94,
+      "logicalW": 48,
+      "logicalH": 37.6,
+      "anchorX": 0.5,
+      "anchorY": 1,
+      "kind": "structure"
+    },
+    "stall_bedding": {
+      "x": 288,
+      "y": 334,
+      "w": 160,
+      "h": 92,
+      "logicalW": 64,
+      "logicalH": 36.8,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "kind": "structure"
+    },
+    "fence_stone_seg": {
+      "x": 454,
+      "y": 334,
+      "w": 164,
+      "h": 81,
+      "logicalW": 72,
+      "logicalH": 35.56,
+      "anchorX": 0.5,
+      "anchorY": 1,
+      "kind": "structure"
+    },
+    "fence_wood_seg": {
+      "x": 624,
+      "y": 334,
+      "w": 157,
+      "h": 80,
+      "logicalW": 66.72,
+      "logicalH": 34,
+      "anchorX": 0.5,
+      "anchorY": 1,
+      "kind": "structure"
+    },
+    "fence_white_seg": {
+      "x": 787,
+      "y": 334,
+      "w": 160,
+      "h": 80,
+      "logicalW": 68,
+      "logicalH": 34,
+      "anchorX": 0.5,
+      "anchorY": 1,
+      "kind": "structure"
+    },
+    "roof_gable_finial": {
+      "x": 6,
+      "y": 435,
+      "w": 168,
+      "h": 77,
+      "logicalW": 74,
+      "logicalH": 33.92,
+      "anchorX": 0.5,
+      "anchorY": 0,
+      "kind": "structure"
+    },
+    "arena_rail_seg": {
+      "x": 180,
+      "y": 435,
+      "w": 163,
+      "h": 76,
+      "logicalW": 68.63,
+      "logicalH": 32,
+      "anchorX": 0.5,
+      "anchorY": 1,
+      "kind": "structure"
+    },
+    "roof_ridge_cap": {
+      "x": 349,
+      "y": 435,
+      "w": 168,
+      "h": 22,
+      "logicalW": 76,
+      "logicalH": 9.95,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "kind": "structure"
+    },
+    "roof_bargeboard": {
+      "x": 523,
+      "y": 435,
+      "w": 168,
+      "h": 20,
+      "logicalW": 76,
+      "logicalH": 9.05,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "kind": "structure"
+    }
+  }
+}

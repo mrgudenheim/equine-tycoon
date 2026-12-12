@@ -1,0 +1,114 @@
+{
+  "name": "foliage_nature",
+  "version": 1,
+  "width": 976,
+  "height": 224,
+  "tiers": {
+    "2x": {
+      "file": "foliage_nature.webp",
+      "maskFile": "foliage_nature_mask.webp",
+      "width": 976,
+      "height": 224,
+      "scale": 2,
+      "bytes": 125416
+    },
+    "1x": {
+      "file": "foliage_nature_1x.webp",
+      "maskFile": "foliage_nature_mask_1x.webp",
+      "width": 488,
+      "height": 112,
+      "scale": 1,
+      "bytes": 39812
+    }
+  },
+  "frames": {
+    "tree_pine": {
+      "x": 6,
+      "y": 6,
+      "w": 137,
+      "h": 212,
+      "logicalW": 63.33,
+      "logicalH": 98,
+      "anchorX": 0.5,
+      "anchorY": 0.92,
+      "kind": "foliage"
+    },
+    "tree_cypress": {
+      "x": 149,
+      "y": 6,
+      "w": 62,
+      "h": 210,
+      "logicalW": 28.34,
+      "logicalH": 96,
+      "anchorX": 0.5,
+      "anchorY": 0.94,
+      "kind": "foliage"
+    },
+    "tree_oak": {
+      "x": 217,
+      "y": 6,
+      "w": 200,
+      "h": 198,
+      "logicalW": 90.91,
+      "logicalH": 90,
+      "anchorX": 0.5,
+      "anchorY": 0.9,
+      "kind": "foliage"
+    },
+    "tree_saguaro": {
+      "x": 423,
+      "y": 6,
+      "w": 85,
+      "h": 180,
+      "logicalW": 38.72,
+      "logicalH": 82,
+      "anchorX": 0.5,
+      "anchorY": 0.94,
+      "kind": "foliage"
+    },
+    "rock_outcrop": {
+      "x": 514,
+      "y": 6,
+      "w": 129,
+      "h": 116,
+      "logicalW": 53.38,
+      "logicalH": 48,
+      "anchorX": 0.5,
+      "anchorY": 0.82,
+      "kind": "rock"
+    },
+    "rock_boulder": {
+      "x": 649,
+      "y": 6,
+      "w": 116,
+      "h": 83,
+      "logicalW": 46,
+      "logicalH": 32.91,
+      "anchorX": 0.5,
+      "anchorY": 0.8,
+      "kind": "rock"
+    },
+    "tall_grass_tuft": {
+      "x": 771,
+      "y": 6,
+      "w": 88,
+      "h": 75,
+      "logicalW": 34,
+      "logicalH": 28.98,
+      "anchorX": 0.5,
+      "anchorY": 0.84,
+      "kind": "foliage"
+    },
+    "flowers": {
+      "x": 865,
+      "y": 6,
+      "w": 96,
+      "h": 73,
+      "logicalW": 38,
+      "logicalH": 28.9,
+      "anchorX": 0.5,
+      "anchorY": 0.8,
+      "kind": "foliage"
+    }
+  }
+}

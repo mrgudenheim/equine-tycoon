@@ -17,6 +17,131 @@ import {
   getCobblestonePattern,
 } from './storybookAtlas';
 import {
+  getArchitecturalMaterialCanvas,
+  getBiomeIllustratedSprite,
+  getModularArchSprite,
+  getModularStallBackCanvas,
+  getModularStallBeddingCanvas,
+  type ArchitecturalMaterialName,
+} from './webgl/illustratedAtlas';
+
+const archPatternCache = new WeakMap<
+  CanvasRenderingContext2D,
+  Map<string, { pattern: CanvasPattern; w: number; h: number }>
+>();
+
+/**
+ * Fill a 2D isometric quad `(p0 -> p1 -> p2 -> p3)` with a seamless hand-painted watercolor
+ * architectural material (`mat_roof_shingles`, `mat_barn_siding`, `mat_stone_masonry`,
+ * `mat_timber_planks`), sheared via DOMMatrix to align cleanly with the 3D isometric plane.
+ * Returns true if the illustrated material filled the quad, or false if not yet loaded.
+ */
+function fillArchitecturalQuad(
+  ctx: CanvasRenderingContext2D,
+  p0: ScreenPoint,
+  p1: ScreenPoint,
+  p2: ScreenPoint,
+  p3: ScreenPoint,
+  matName: ArchitecturalMaterialName,
+  tileU: number,
+  tileV: number,
+  shadeOverlay?: string
+): boolean {
+  const matCanvas = getArchitecturalMaterialCanvas(matName);
+  if (!matCanvas || typeof DOMMatrix === 'undefined') return false;
+
+  let map = archPatternCache.get(ctx);
+  if (!map) {
+    map = new Map();
+    archPatternCache.set(ctx, map);
+  }
+  const key = `${matName}:${matCanvas.width}`;
+  let entry = map.get(key);
+  if (!entry) {
+    const pattern = ctx.createPattern(matCanvas, 'repeat');
+    if (!pattern) return false;
+    entry = { pattern, w: matCanvas.width, h: matCanvas.height };
+    map.set(key, entry);
+  }
+
+  const uDen = Math.max(0.05, entry.w * tileU);
+  const vDen = Math.max(0.05, entry.h * tileV);
+  const a = (p1.sx - p0.sx) / uDen;
+  const b = (p1.sy - p0.sy) / uDen;
+  const c = (p3.sx - p0.sx) / vDen;
+  const d = (p3.sy - p0.sy) / vDen;
+  // Guard against degenerate zero-area quads
+  if (Math.abs(a * d - b * c) < 1e-6) return false;
+
+  entry.pattern.setTransform(new DOMMatrix([a, b, c, d, p0.sx, p0.sy]));
+
+  ctx.beginPath();
+  ctx.moveTo(p0.sx, p0.sy);
+  ctx.lineTo(p1.sx, p1.sy);
+  ctx.lineTo(p2.sx, p2.sy);
+  ctx.lineTo(p3.sx, p3.sy);
+  ctx.closePath();
+  ctx.fillStyle = entry.pattern;
+  ctx.fill();
+
+  if (shadeOverlay) {
+    ctx.fillStyle = shadeOverlay;
+    ctx.fill();
+  }
+  return true;
+}
+
+/**
+ * Draw an orthographic front-elevation modular illustrated sprite (`fence_*_seg`, `barn_*`,
+ * `stall_wall_*`, `pasture_gate_leaf`, `arena_gate_*`) sheared cleanly onto any 3D isometric
+ * edge `(p1 -> p2)` between vertical heights `zBot` and `zTop`. Handles arbitrary slopes,
+ * swinging gates, sliding barn doors, and mirrored orientations with zero corner seams!
+ */
+function drawShearedArchSprite(
+  ctx: CanvasRenderingContext2D,
+  sprite: HTMLCanvasElement,
+  p1: ScreenPoint,
+  p2: ScreenPoint,
+  zBot: number,
+  zTop: number,
+  srcU0 = 0,
+  srcU1 = 1,
+  srcV0 = 0,
+  srcV1 = 1
+): void {
+  const sw = sprite.width;
+  const sh = sprite.height;
+  const sx = sw * srcU0;
+  const sy = sh * srcV0;
+  const cropW = sw * (srcU1 - srcU0);
+  const cropH = sh * (srcV1 - srcV0);
+  const dx = p2.sx - p1.sx;
+  const dy = p2.sy - p1.sy;
+  const h = zTop - zBot;
+  if (cropW < 0.5 || cropH < 0.5 || Math.hypot(dx, dy) < 0.5 || h < 0.5) return;
+
+  ctx.save();
+  ctx.transform(dx / cropW, dy / cropW, 0, h / cropH, p1.sx, p1.sy - zTop);
+  ctx.drawImage(sprite, sx, sy, cropW, cropH, 0, 0, cropW, cropH);
+  ctx.restore();
+}
+
+/**
+ * Draw an upright 3/4 isometric illustrated corner post / stone pillar (`post_wood`,
+ * `post_white`, `post_stone`, `post_arena`, `stall_post_brass`) anchored cleanly at `pt`.
+ */
+function drawUprightArchPost(
+  ctx: CanvasRenderingContext2D,
+  sprite: HTMLCanvasElement,
+  pt: ScreenPoint,
+  targetH: number,
+  anchorY = 0.94
+): void {
+  const aspect = sprite.width / Math.max(1, sprite.height);
+  const drawW = targetH * aspect;
+  ctx.drawImage(sprite, pt.sx - drawW * 0.5, pt.sy - targetH * anchorY, drawW, targetH);
+}
+import {
   STORYBOOK_INK_DETAIL,
   STORYBOOK_INK_PRIMARY,
   STORYBOOK_INK_SOFT,
@@ -83,6 +208,45 @@ export function drawBatchedTallGrass(
   biome: BiomeId = 'meadow'
 ): void {
   if (count <= 0) return;
+
+  // Phase B: Illustrated biome-tinted watercolor tall-grass & sedge clumps (replaces geometric V blades!)
+  const tuftSprite = getBiomeIllustratedSprite('foliage_nature', 'tall_grass_tuft', biome, false);
+  if (tuftSprite) {
+    const sway0 = Math.sin(timeSec * 1.9) * 0.055;
+    const sway1 = Math.sin(timeSec * 1.9 + 1.8) * 0.055;
+    const baseW = tuftSprite.logicalW;
+    const baseH = tuftSprite.logicalH;
+    const ax = tuftSprite.anchorX;
+    const ay = tuftSprite.anchorY;
+
+    for (let t = 0; t < count; t++) {
+      const cx = xs[t];
+      const cy = ys[t];
+      const tier = tiers[t];
+      const shear = phases[t] === 0 ? sway0 : sway1;
+      const sc1 = tier === 1 ? 0.56 : 0.78;
+      const w1 = baseW * sc1;
+      const h1 = baseH * sc1;
+      ctx.save();
+      ctx.translate(cx - (tier === 2 ? 4.5 : 0), cy + (tier === 2 ? 1.5 : 0.5));
+      ctx.transform(1, 0, shear, 1, 0, 0);
+      ctx.drawImage(tuftSprite.canvas, -w1 * ax, -h1 * ay, w1, h1);
+      ctx.restore();
+
+      if (tier === 2 && zoom >= 0.52) {
+        const sc2 = 0.62;
+        const w2 = baseW * sc2;
+        const h2 = baseH * sc2;
+        ctx.save();
+        ctx.translate(cx + 6.5, cy - 2.0);
+        ctx.transform(-1, 0, -shear * 0.85, 1, 0, 0);
+        ctx.drawImage(tuftSprite.canvas, -w2 * ax, -h2 * ay, w2, h2);
+        ctx.restore();
+      }
+    }
+    return;
+  }
+
   const palette = BIOME_TALL_GRASS_PALETTE[biome] ?? BIOME_TALL_GRASS_PALETTE.meadow;
   const sway0 = Math.sin(timeSec * 2) * 1.15;
   const sway1 = Math.sin(timeSec * 2 + 1.8) * 1.15;
@@ -235,7 +399,8 @@ export function drawGroundTile(
   cliffTopSide: 0 | 1 | 2 | 3 = 0,
   bridgeConnMask = 0,
   waterfallNeighborMask = 0,
-  surfaceConnMask = 0
+  surfaceConnMask = 0,
+  skipBaseDiamond = false
 ): void {
   const bDef = BIOME_DEFS[biome] ?? BIOME_DEFS.meadow;
 
@@ -527,36 +692,38 @@ export function drawGroundTile(
         Math.round(slopeShade + overgrownShade + meadowNoise)
       );
 
-  ctx.beginPath();
-  ctx.moveTo(quad[0].sx, quad[0].sy);
-  ctx.lineTo(quad[1].sx, quad[1].sy);
-  ctx.lineTo(quad[2].sx, quad[2].sy);
-  ctx.lineTo(quad[3].sx, quad[3].sy);
-  ctx.closePath();
-  ctx.fillStyle = fill;
-  ctx.fill();
-
-  // Soft frosted winter snow dusting across outdoor grass, dirt & bridle trails
-  if (isSnowy && (surface === 'grass' || surface === 'dirt' || surface === 'bridle_trail')) {
-    const snowAlpha = surface === 'grass' ? 0.56 : 0.32;
-    ctx.fillStyle = `rgba(242, 248, 255, ${snowAlpha})`;
+  if (!skipBaseDiamond) {
+    ctx.beginPath();
+    ctx.moveTo(quad[0].sx, quad[0].sy);
+    ctx.lineTo(quad[1].sx, quad[1].sy);
+    ctx.lineTo(quad[2].sx, quad[2].sy);
+    ctx.lineTo(quad[3].sx, quad[3].sy);
+    ctx.closePath();
+    ctx.fillStyle = fill;
     ctx.fill();
-  }
 
-  // Stroke the tile diamond border immediately while the diamond path is active
-  if (surface === 'barn_floor') {
-    ctx.strokeStyle = 'rgba(64, 50, 38, 0.30)';
-    ctx.lineWidth = 0.85;
-    ctx.stroke();
-  } else if (showGrid && !isWaterSurface) {
-    ctx.strokeStyle = 'rgba(44, 58, 28, 0.13)';
-    ctx.lineWidth = 0.75;
-    ctx.stroke();
-  } else {
-    // Seamless anti-seam stroke matching fill (keeps streams, ponds & meadows completely organic!)
-    ctx.strokeStyle = fill;
-    ctx.lineWidth = 1.05;
-    ctx.stroke();
+    // Soft frosted winter snow dusting across outdoor grass, dirt & bridle trails
+    if (isSnowy && (surface === 'grass' || surface === 'dirt' || surface === 'bridle_trail')) {
+      const snowAlpha = surface === 'grass' ? 0.56 : 0.32;
+      ctx.fillStyle = `rgba(242, 248, 255, ${snowAlpha})`;
+      ctx.fill();
+    }
+
+    // Stroke the tile diamond border immediately while the diamond path is active
+    if (surface === 'barn_floor') {
+      ctx.strokeStyle = 'rgba(64, 50, 38, 0.30)';
+      ctx.lineWidth = 0.85;
+      ctx.stroke();
+    } else if (showGrid && !isWaterSurface) {
+      ctx.strokeStyle = 'rgba(44, 58, 28, 0.13)';
+      ctx.lineWidth = 0.75;
+      ctx.stroke();
+    } else {
+      // Seamless anti-seam stroke matching fill (keeps streams, ponds & meadows completely organic!)
+      ctx.strokeStyle = fill;
+      ctx.lineWidth = 1.05;
+      ctx.stroke();
+    }
   }
 
   const cx = (quad[0].sx + quad[2].sx) * 0.5;
@@ -1618,12 +1785,32 @@ export function drawGroundTile(
       z01: number,
       color: string
     ) => {
+      const p0 = { sx: bX(u0, v0), sy: bY(u0, v0, z00) };
+      const p1 = { sx: bX(u1, v0), sy: bY(u1, v0, z10) };
+      const p2 = { sx: bX(u1, v1), sy: bY(u1, v1, z11) };
+      const p3 = { sx: bX(u0, v1), sy: bY(u0, v1, z01) };
+      if (
+        !isSnowy &&
+        fillArchitecturalQuad(
+          ctx,
+          p0,
+          p1,
+          p2,
+          p3,
+          'mat_timber_planks',
+          Math.max(0.25, (u1 - u0) * 0.85),
+          Math.max(0.25, (v1 - v0) * 0.85),
+          color === deckAlt ? 'rgba(66, 40, 18, 0.14)' : 'rgba(255, 244, 224, 0.05)'
+        )
+      ) {
+        return;
+      }
       ctx.fillStyle = color;
       ctx.beginPath();
-      ctx.moveTo(bX(u0, v0), bY(u0, v0, z00));
-      ctx.lineTo(bX(u1, v0), bY(u1, v0, z10));
-      ctx.lineTo(bX(u1, v1), bY(u1, v1, z11));
-      ctx.lineTo(bX(u0, v1), bY(u0, v1, z01));
+      ctx.moveTo(p0.sx, p0.sy);
+      ctx.lineTo(p1.sx, p1.sy);
+      ctx.lineTo(p2.sx, p2.sy);
+      ctx.lineTo(p3.sx, p3.sy);
       ctx.closePath();
       ctx.fill();
     };
@@ -2173,6 +2360,328 @@ export function drawWoodBridgeFrontRail(
 /**
  * Draw RCT-style earthy island cliff walls on the two front-facing borders of the map.
  */
+/**
+ * Lightweight transparent overlay details rendered on top of the WebGL2 GPU terrain & water pass:
+ * - Floating pond lily pads, pink lotus blossoms, swaying shoreline reeds & mossy water-bend pebbles
+ * - Subtle curved schooling hoof-track impressions on arena sand
+ * (Bridges still use drawGroundTile(..., skipBaseDiamond = true) for their 3D arched timber decks.)
+ */
+export function drawWebGLSurfaceDetails(
+  ctx: CanvasRenderingContext2D,
+  quad: [ScreenPoint, ScreenPoint, ScreenPoint, ScreenPoint],
+  surface: SurfaceType,
+  wx: number,
+  wy: number,
+  timeSec: number,
+  biome: BiomeId,
+  isSnowy: boolean,
+  heightSpan: number,
+  surfaceConnMask: number,
+  footingQuality = 100,
+  waterFlowKind = 0,
+  waterInMask = 0,
+  waterOutMask = 0,
+  cameraRotation: 0 | 1 | 2 | 3 = 0,
+  isPondTile = false,
+  manure = 0
+): void {
+  const cx = (quad[0].sx + quad[2].sx) * 0.5;
+  const cy = (quad[0].sy + quad[2].sy) * 0.5;
+
+  // Illustrated subtle paddock manure pile when pasture needs harrowing/picking
+  if ((surface === 'grass' || surface === 'dirt') && manure > 42) {
+    const manureSpr = getBiomeIllustratedSprite('fences_fixtures', 'manure_pile', biome, isSnowy);
+    const ox = (((wx * 7 + wy * 13) % 5) - 2) * 2.2;
+    const oy = (((wx * 11 + wy * 5) % 3) - 1) * 1.4;
+    if (manureSpr) {
+      const sc = manure > 72 ? 0.92 : 0.74;
+      const mw = manureSpr.logicalW * sc;
+      const mh = manureSpr.logicalH * sc;
+      ctx.drawImage(
+        manureSpr.canvas,
+        cx + ox - mw * manureSpr.anchorX,
+        cy + oy - mh * manureSpr.anchorY,
+        mw,
+        mh
+      );
+    }
+  }
+
+  if (surface === 'water' && heightSpan < 2) {
+    const q0 = quad[0], q1 = quad[1], q2 = quad[2], q3 = quad[3];
+    const wX = (u: number, v: number) =>
+      (1 - u) * (1 - v) * q0.sx + u * (1 - v) * q1.sx + u * v * q2.sx + (1 - u) * v * q3.sx;
+    const wY = (u: number, v: number) =>
+      (1 - u) * (1 - v) * q0.sy + u * (1 - v) * q1.sy + u * v * q2.sy + (1 - u) * v * q3.sy;
+
+    // 1. Flowing creeks & streams: razor-thin hand-inked Bézier calligraphy streamlines + creek stones
+    // matching the reference creek crop (zero fuzzy blobs, curves cleanly around 90-degree bends!)
+    let effectiveIn = waterInMask;
+    let effectiveOut = waterOutMask;
+    let isFlowingCreek = waterFlowKind >= 1;
+
+    // Flat 1-tile-wide decorative creek fallback (derive upstream -> downstream sides from conn mask)
+    if (!isFlowingCreek && !isPondTile) {
+      const worldSides: number[] = [];
+      for (let s = 0; s < 4; s++) {
+        if ((surfaceConnMask & (1 << s)) !== 0) {
+          worldSides.push((s + cameraRotation) & 3);
+        }
+      }
+      if (worldSides.length === 2) {
+        // Order consistently downstream (N/W -> E/S)
+        const rank = (wd: number) => (wd === 0 || wd === 3 ? 0 : 1);
+        let a = worldSides[0];
+        let b = worldSides[1];
+        if (rank(a) > rank(b) || (rank(a) === rank(b) && a > b)) {
+          const tmp = a;
+          a = b;
+          b = tmp;
+        }
+        effectiveIn = 1 << a;
+        effectiveOut = 1 << b;
+        isFlowingCreek = true;
+      }
+    }
+
+    if (isFlowingCreek && !isSnowy) {
+      const isRapids = heightSpan === 1;
+      const speed = isRapids ? 0.58 : 0.34;
+      const tileOffset = (wx * 0.27 + wy * 0.19) % 1;
+      const halfPi = Math.PI * 0.5;
+
+      // Two-pass calligraphy: subtle cool-teal current depth ribbon + crisp pale-white highlight stroke
+      const drawStreamPass = (
+        strokeColor: string,
+        lineWidth: number,
+        phaseShift: number,
+        lateralShift: number,
+        lenScale: number
+      ) => {
+        ctx.strokeStyle = strokeColor;
+        ctx.lineWidth = lineWidth;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+
+        let branchIdx = 0;
+        for (let id = 0; id < 4; id++) {
+          if ((effectiveIn & (1 << id)) === 0) continue;
+          for (let od = 0; od < 4; od++) {
+            if (od === id || (effectiveOut & (1 << od)) === 0) continue;
+
+            const inSide = (id - cameraRotation + 4) & 3;
+            const outSide = (od - cameraRotation + 4) & 3;
+            const isBend = ((inSide + 1) & 3) === outSide || ((outSide + 1) & 3) === inSide;
+            const branchPhase = branchIdx * 0.23;
+            branchIdx++;
+
+            if (isBend) {
+              const innerIdx = ((inSide + 1) & 3) === outSide ? outSide : inSide;
+              const inOtherIdx = inSide === innerIdx ? (inSide + 1) & 3 : inSide;
+              const outOtherIdx = outSide === innerIdx ? (outSide + 1) & 3 : outSide;
+              const outerIdx = (innerIdx + 2) & 3;
+              const cIn = quad[innerIdx];
+              const cEntry = quad[inOtherIdx];
+              const cExit = quad[outOtherIdx];
+              const cOut = quad[outerIdx];
+
+              const bendRadii = [0.34 + lateralShift * 0.03, 0.62 + lateralShift * 0.03];
+              const steps = 6;
+              for (let i = 0; i < bendRadii.length; i++) {
+                const r = bendRadii[i];
+                const phase = (timeSec * speed + tileOffset + branchPhase + phaseShift + i * 0.47) % 1;
+                const halfLen = 0.22 * lenScale;
+                const t0 = Math.max(0.05, phase - halfLen);
+                const t1 = Math.min(0.95, phase + halfLen);
+                if (t1 <= t0 + 0.07) continue;
+                for (let s = 0; s <= steps; s++) {
+                  const theta = (t0 + ((t1 - t0) * s) / steps) * halfPi;
+                  const u = r * Math.cos(theta);
+                  const v = r * Math.sin(theta);
+                  const omu = 1 - u;
+                  const omv = 1 - v;
+                  const sx =
+                    omu * omv * cIn.sx + u * omv * cEntry.sx + omu * v * cExit.sx + u * v * cOut.sx;
+                  const sy =
+                    omu * omv * cIn.sy + u * omv * cEntry.sy + omu * v * cExit.sy + u * v * cOut.sy;
+                  if (s === 0) ctx.moveTo(sx, sy);
+                  else ctx.lineTo(sx, sy);
+                }
+              }
+            } else {
+              const inA = quad[inSide];
+              const inB = quad[(inSide + 1) & 3];
+              const outA = quad[outSide];
+              const outB = quad[(outSide + 1) & 3];
+              const p0x = (inA.sx + inB.sx) * 0.5;
+              const p0y = (inA.sy + inB.sy) * 0.5;
+              const p2x = (outA.sx + outB.sx) * 0.5;
+              const p2y = (outA.sy + outB.sy) * 0.5;
+              const dx = p2x - p0x;
+              const dy = p2y - p0y;
+              const dLen = Math.hypot(dx, dy) || 1;
+              const nx = -dy / dLen;
+              const ny = dx / dLen;
+
+              const lanes = [-3.6 + lateralShift, 1.8 + lateralShift];
+              for (let i = 0; i < lanes.length; i++) {
+                const lat = lanes[i];
+                const phase = (timeSec * speed + tileOffset + branchPhase + phaseShift + i * 0.51) % 1;
+                const halfLen = 0.20 * lenScale;
+                const t0 = Math.max(0.06, phase - halfLen);
+                const t1 = Math.min(0.94, phase + halfLen);
+                if (t1 <= t0 + 0.06) continue;
+                const tm = (t0 + t1) * 0.5;
+                const curveBow = Math.sin(phase * Math.PI * 2 + i * 1.7) * 1.1;
+                ctx.moveTo(p0x + dx * t0 + nx * lat, p0y + dy * t0 + ny * lat);
+                ctx.quadraticCurveTo(
+                  p0x + dx * tm + nx * (lat + curveBow),
+                  p0y + dy * tm + ny * (lat + curveBow),
+                  p0x + dx * t1 + nx * lat,
+                  p0y + dy * t1 + ny * lat
+                );
+              }
+            }
+          }
+        }
+        ctx.stroke();
+      };
+
+      // Subtle cool-teal current depth accent
+      drawStreamPass('rgba(64, 140, 154, 0.26)', 1.5, 0.16, 1.1, 1.15);
+      // Delicate crisp pale-cream/white hand-inked surface flow line
+      drawStreamPass(
+        isRapids ? 'rgba(244, 253, 252, 0.80)' : 'rgba(238, 251, 250, 0.68)',
+        isRapids ? 1.25 : 1.05,
+        0.0,
+        0.0,
+        1.0
+      );
+
+      // Occasional rounded gray-tan river stone nestled in the creek with a delicate water-wake ring (like reference!)
+      const stoneHash = ((wx * 29 + wy * 47) ^ (wx * 11)) & 7;
+      if (stoneHash === 0 && heightSpan === 0) {
+        const sx = cx + ((wx & 1) ? 3.2 : -3.4);
+        const sy = cy + ((wy & 1) ? 1.2 : -1.1);
+        // Subtle water-wake highlight hugging the stone's base
+        ctx.strokeStyle = 'rgba(240, 252, 251, 0.72)';
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.ellipse(sx, sy + 0.8, 4.9, 2.7, 0, 0.15, Math.PI * 1.85);
+        ctx.stroke();
+        // Hand-inked rounded creek stone
+        ctx.fillStyle = '#aba69c';
+        ctx.strokeStyle = STORYBOOK_INK_PRIMARY;
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        ctx.ellipse(sx, sy, 3.6, 2.2, -0.08, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = 'rgba(235, 232, 222, 0.55)';
+        ctx.beginPath();
+        ctx.ellipse(sx - 0.9, sy - 0.6, 1.6, 0.85, -0.1, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    // 2. Calm ponds: floating lily pads & occasional pink lotus blossom
+    if (isPondTile && !isFlowingCreek && heightSpan === 0 && !isSnowy && biome !== 'desert' && biome !== 'iceland') {
+      const lilyHash = ((wx * 37 + wy * 59) ^ (wx * 13)) & 15;
+      if (lilyHash < 5) {
+        const bob = Math.sin(timeSec * 1.6 + wx * 0.8 + wy * 1.1) * 0.6;
+        const lx = cx + (lilyHash - 2.0) * 3.4;
+        const ly = cy + ((lilyHash & 1) ? 2.2 : -1.6) + bob;
+        const drawPad = (px: number, py: number, rx: number, ry: number, notch: number) => {
+          // Whisper-soft tranquil concentric water ring hugging the calm pond lily pad
+          ctx.strokeStyle = 'rgba(244, 251, 249, 0.42)';
+          ctx.lineWidth = 0.65;
+          ctx.beginPath();
+          ctx.ellipse(px, py + 0.4, rx + 1.8, ry + 1.0, 0, 0, Math.PI * 2);
+          ctx.stroke();
+
+          ctx.fillStyle = STORYBOOK_MATERIALS.lilyPadBase;
+          ctx.strokeStyle = STORYBOOK_INK_SOFT;
+          ctx.lineWidth = 0.65;
+          ctx.beginPath();
+          ctx.moveTo(px, py);
+          ctx.ellipse(px, py, rx, ry, 0, notch + 0.35, notch + Math.PI * 2 - 0.25);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = STORYBOOK_MATERIALS.lilyPadHi;
+          ctx.beginPath();
+          ctx.ellipse(px - rx * 0.25, py - ry * 0.2, rx * 0.35, ry * 0.28, 0, 0, Math.PI * 2);
+          ctx.fill();
+        };
+        drawPad(lx, ly, 4.1, 2.2, 0.4);
+        if (lilyHash === 0 || lilyHash === 2 || lilyHash === 4) {
+          drawPad(lx + 5.2, ly + 2.0, 3.0, 1.6, 2.2);
+        }
+        if (lilyHash === 1 || lilyHash === 3) {
+          ctx.fillStyle = STORYBOOK_MATERIALS.lotusPink;
+          ctx.strokeStyle = STORYBOOK_INK_SOFT;
+          ctx.lineWidth = 0.55;
+          ctx.beginPath();
+          ctx.arc(lx - 0.3, ly - 1.2, 1.85, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+          ctx.fillStyle = '#fae184';
+          ctx.beginPath();
+          ctx.arc(lx - 0.3, ly - 1.2, 0.65, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    // 3. Swaying bankside reeds along dry shoreline edges
+    if (heightSpan === 0 && !isSnowy && biome !== 'desert' && biome !== 'iceland') {
+      const reedHash = (wx * 17 + wy * 23) & 7;
+      if (reedHash < 4) {
+        const sway = Math.sin(timeSec * 1.9 + wx * 0.7 + wy * 0.5) * 1.1;
+        for (let side = 0; side < 4; side++) {
+          if ((surfaceConnMask & (1 << side)) !== 0) continue;
+          if (((wx + wy + side) & 1) !== 0) continue;
+          const u = side === 0 || side === 2 ? 0.52 : side === 1 ? 0.90 : 0.10;
+          const v = side === 1 || side === 3 ? 0.52 : side === 2 ? 0.90 : 0.10;
+          const rx = wX(u, v);
+          const ry = wY(u, v);
+          ctx.strokeStyle = '#5e7e42';
+          ctx.lineWidth = 1.05;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(rx - 2, ry);
+          ctx.quadraticCurveTo(rx - 2.6 + sway, ry - 4.8, rx - 3.2 + sway * 1.2, ry - 8.2);
+          ctx.moveTo(rx + 0.5, ry + 0.4);
+          ctx.quadraticCurveTo(rx + 0.8 + sway, ry - 5.2, rx + 1.4 + sway * 1.3, ry - 9.2);
+          ctx.moveTo(rx + 2.6, ry + 0.2);
+          ctx.quadraticCurveTo(rx + 3.2 + sway, ry - 4.0, rx + 3.8 + sway, ry - 7.0);
+          ctx.stroke();
+        }
+      }
+    }
+  } else if (surface === 'sand' || surface === 'fiber_sand') {
+    const isFiber = surface === 'fiber_sand';
+    const trackHash = (wx * 11 + wy * 17) & 7;
+    if (trackHash < 3) {
+      ctx.strokeStyle = isFiber ? 'rgba(164, 146, 118, 0.24)' : 'rgba(158, 124, 74, 0.26)';
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      ctx.arc(cx + (trackHash - 1) * 4, cy + 0.5, 2.1, 0.4, Math.PI * 1.65);
+      ctx.stroke();
+    }
+    if (footingQuality < 65) {
+      ctx.strokeStyle = 'rgba(132, 98, 56, 0.38)';
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(cx - 10, cy - 2);
+      ctx.lineTo(cx + 8, cy + 3);
+      ctx.moveTo(cx - 7, cy + 4);
+      ctx.lineTo(cx + 9, cy - 2);
+      ctx.stroke();
+    }
+  }
+}
+
 export function drawIslandSkirt(
   ctx: CanvasRenderingContext2D,
   p1: ScreenPoint,
@@ -2246,133 +2755,384 @@ export function drawEdgeStructure(
     return Math.max(-1, Math.min(1, norm * 2.4)) * range;
   };
 
-  if (type === 'fence_wood' || type === 'fence_white') {
-    const h = 13.5;
-    const isWhite = type === 'fence_white';
-    const postColor = isWhite
-      ? isWorn ? '#cfc6b0' : STORYBOOK_MATERIALS.creamWoodBase
-      : isWorn ? '#7a593a' : STORYBOOK_MATERIALS.oakBase;
-    const railColor = isWhite
-      ? isWorn ? '#dad1bc' : STORYBOOK_MATERIALS.creamWoodHi
-      : isWorn ? '#946d46' : STORYBOOK_MATERIALS.oakHi;
-    const railHi = isWhite ? '#fffdf8' : celShiftHex(railColor, 16);
-    const stroke = isWhite ? '#584b3e' : STORYBOOK_INK_PRIMARY;
+  // Shared 3D Storybook Botanical beveled timber rail & square post helpers
+  // (replaces fat rounded vector strokes with plane-aligned watercolor `mat_timber_planks` + delicate sepia ink)
+  const inkSepia = STORYBOOK_INK_PRIMARY;
+  let orthoTx = ux;
+  let orthoTy = -uy;
+  if (orthoTy > 0) {
+    orthoTx = -orthoTx;
+    orthoTy = -orthoTy;
+  }
+  const orthoLen = Math.hypot(orthoTx, orthoTy) || 1;
+  const bevX = (orthoTx / orthoLen) * 1.9;
+  const bevY = (orthoTy / orthoLen) * 1.9;
 
-    // Grounded lower-right soft storybook cast shadow along fence base & post feet
+  const drawTexturedBoardQuad = (
+    a: ScreenPoint,
+    b: ScreenPoint,
+    zBot: number,
+    zTop: number,
+    isWhiteWood: boolean,
+    worn: boolean,
+    rightFace: boolean,
+    withTopBevel = true
+  ) => {
+    const p0 = { sx: a.sx, sy: a.sy - zTop };
+    const p1 = { sx: b.sx, sy: b.sy - zTop };
+    const p2 = { sx: b.sx, sy: b.sy - zBot };
+    const p3 = { sx: a.sx, sy: a.sy - zBot };
+    const boardLen = Math.max(8, Math.hypot(b.sx - a.sx, b.sy - a.sy));
+    const boardH = Math.max(2, zTop - zBot);
+
+    const overlay = isWhiteWood
+      ? rightFace
+        ? worn
+          ? 'rgba(202, 192, 174, 0.78)'
+          : 'rgba(224, 216, 200, 0.78)'
+        : worn
+          ? 'rgba(222, 213, 196, 0.78)'
+          : 'rgba(249, 245, 236, 0.82)'
+      : rightFace
+        ? worn
+          ? 'rgba(72, 48, 28, 0.42)'
+          : 'rgba(84, 54, 28, 0.28)'
+        : worn
+          ? 'rgba(88, 60, 34, 0.26)'
+          : 'rgba(136, 92, 48, 0.10)';
+
+    const didTex = fillArchitecturalQuad(
+      ctx,
+      p0,
+      p1,
+      p2,
+      p3,
+      'mat_timber_planks',
+      Math.max(0.18, boardLen / 46),
+      Math.max(0.08, boardH / 28),
+      overlay
+    );
+    if (!didTex) {
+      ctx.beginPath();
+      ctx.moveTo(p0.sx, p0.sy);
+      ctx.lineTo(p1.sx, p1.sy);
+      ctx.lineTo(p2.sx, p2.sy);
+      ctx.lineTo(p3.sx, p3.sy);
+      ctx.closePath();
+      ctx.fillStyle = isWhiteWood
+        ? rightFace
+          ? STORYBOOK_MATERIALS.creamWoodShadow
+          : STORYBOOK_MATERIALS.creamWoodBase
+        : rightFace
+          ? STORYBOOK_MATERIALS.oakShadow
+          : STORYBOOK_MATERIALS.oakBase;
+      ctx.fill();
+    }
+
+    // Subtle sunlit top bevel strip for authentic 3D thickness
+    if (withTopBevel) {
+      ctx.beginPath();
+      ctx.moveTo(p0.sx, p0.sy);
+      ctx.lineTo(p1.sx, p1.sy);
+      ctx.lineTo(p1.sx + bevX, p1.sy + bevY);
+      ctx.lineTo(p0.sx + bevX, p0.sy + bevY);
+      ctx.closePath();
+      ctx.fillStyle = isWhiteWood
+        ? worn
+          ? '#e8e0cf'
+          : '#fdfaf3'
+        : worn
+          ? '#b89468'
+          : STORYBOOK_MATERIALS.oakHi;
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(64, 50, 38, 0.55)';
+      ctx.lineWidth = 0.55;
+      ctx.stroke();
+    }
+
+    // Delicate warm-sepia hand-inked contour around board face
+    ctx.beginPath();
+    ctx.moveTo(p0.sx, p0.sy);
+    ctx.lineTo(p1.sx, p1.sy);
+    ctx.lineTo(p2.sx, p2.sy);
+    ctx.lineTo(p3.sx, p3.sy);
+    ctx.closePath();
+    ctx.strokeStyle = isWhiteWood ? 'rgba(64, 50, 38, 0.68)' : 'rgba(64, 50, 38, 0.78)';
+    ctx.lineWidth = 0.62;
+    ctx.lineJoin = 'round';
+    ctx.stroke();
+  };
+
+  const drawSquareWoodPost = (
+    px: number,
+    py: number,
+    postH: number,
+    halfW: number,
+    isWhiteWood: boolean,
+    worn: boolean,
+    withCapFinial: 'pyramid' | 'brass' = 'pyramid'
+  ) => {
+    const dySide = halfW * 0.52;
+    // Left sunlit vertical post face
+    const lTop0 = { sx: px - halfW, sy: py - dySide - postH };
+    const lTop1 = { sx: px, sy: py - postH };
+    const lBot1 = { sx: px, sy: py };
+    const lBot0 = { sx: px - halfW, sy: py - dySide };
+
+    const leftOverlay = isWhiteWood
+      ? worn
+        ? 'rgba(220, 211, 194, 0.78)'
+        : 'rgba(248, 243, 233, 0.82)'
+      : worn
+        ? 'rgba(92, 62, 34, 0.24)'
+        : 'rgba(130, 88, 46, 0.08)';
+    if (
+      !fillArchitecturalQuad(
+        ctx,
+        lTop0,
+        lTop1,
+        lBot1,
+        lBot0,
+        'mat_timber_planks',
+        0.12,
+        Math.max(0.18, postH / 32),
+        leftOverlay
+      )
+    ) {
+      ctx.beginPath();
+      ctx.moveTo(lTop0.sx, lTop0.sy);
+      ctx.lineTo(lTop1.sx, lTop1.sy);
+      ctx.lineTo(lBot1.sx, lBot1.sy);
+      ctx.lineTo(lBot0.sx, lBot0.sy);
+      ctx.closePath();
+      ctx.fillStyle = isWhiteWood ? STORYBOOK_MATERIALS.creamWoodBase : STORYBOOK_MATERIALS.oakBase;
+      ctx.fill();
+    }
+
+    // Right shaded vertical post face
+    const rTop1 = { sx: px + halfW, sy: py - dySide - postH };
+    const rBot1 = { sx: px + halfW, sy: py - dySide };
+    const rightOverlay = isWhiteWood
+      ? worn
+        ? 'rgba(188, 178, 160, 0.80)'
+        : 'rgba(216, 207, 190, 0.80)'
+      : worn
+        ? 'rgba(66, 42, 22, 0.44)'
+        : 'rgba(72, 46, 22, 0.30)';
+    if (
+      !fillArchitecturalQuad(
+        ctx,
+        lTop1,
+        rTop1,
+        rBot1,
+        lBot1,
+        'mat_timber_planks',
+        0.12,
+        Math.max(0.18, postH / 32),
+        rightOverlay
+      )
+    ) {
+      ctx.beginPath();
+      ctx.moveTo(lTop1.sx, lTop1.sy);
+      ctx.lineTo(rTop1.sx, rTop1.sy);
+      ctx.lineTo(rBot1.sx, rBot1.sy);
+      ctx.lineTo(lBot1.sx, lBot1.sy);
+      ctx.closePath();
+      ctx.fillStyle = isWhiteWood ? STORYBOOK_MATERIALS.creamWoodShadow : STORYBOOK_MATERIALS.oakShadow;
+      ctx.fill();
+    }
+
+    // Crisp sepia outer contour + center arris crease
+    ctx.strokeStyle = isWhiteWood ? 'rgba(64, 50, 38, 0.70)' : 'rgba(64, 50, 38, 0.82)';
+    ctx.lineWidth = 0.65;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    ctx.moveTo(lTop0.sx, lTop0.sy);
+    ctx.lineTo(lBot0.sx, lBot0.sy);
+    ctx.lineTo(lBot1.sx, lBot1.sy);
+    ctx.lineTo(rBot1.sx, rBot1.sy);
+    ctx.lineTo(rTop1.sx, rTop1.sy);
+    ctx.stroke();
+
+    ctx.strokeStyle = 'rgba(64, 50, 38, 0.32)';
+    ctx.lineWidth = 0.5;
+    ctx.beginPath();
+    ctx.moveTo(lTop1.sx, lTop1.sy);
+    ctx.lineTo(lBot1.sx, lBot1.sy);
+    ctx.stroke();
+
+    // Sculpted top post cap (diamond bevel or gleaming brass ball finial)
+    const capTopY = py - postH - dySide * 2;
+    ctx.fillStyle = isWhiteWood ? '#fdfaf3' : STORYBOOK_MATERIALS.oakHi;
+    ctx.strokeStyle = isWhiteWood ? 'rgba(64, 50, 38, 0.68)' : inkSepia;
+    ctx.lineWidth = 0.62;
+    ctx.beginPath();
+    ctx.moveTo(px, capTopY - 0.5);
+    ctx.lineTo(px + halfW + 0.35, py - dySide - postH);
+    ctx.lineTo(px, py - postH + 0.35);
+    ctx.lineTo(px - halfW - 0.35, py - dySide - postH);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    if (withCapFinial === 'brass') {
+      const fGrad = ctx.createRadialGradient(px - 0.6, capTopY - 1.7, 0.3, px, capTopY - 1.1, 2.2);
+      fGrad.addColorStop(0, '#fae6a8');
+      fGrad.addColorStop(0.6, STORYBOOK_MATERIALS.goldAccent);
+      fGrad.addColorStop(1, '#8c6928');
+      ctx.fillStyle = fGrad;
+      ctx.strokeStyle = inkSepia;
+      ctx.lineWidth = 0.6;
+      ctx.beginPath();
+      ctx.arc(px, capTopY - 1.2, 1.85, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    }
+  };
+
+  if (type === 'fence_wood' || type === 'fence_white') {
+    const h = 13.8;
+    const isWhite = type === 'fence_white';
+    const shadeKey =
+      isRightFacing && isWorn
+        ? 'right_worn'
+        : isRightFacing
+          ? 'right'
+          : isWorn
+            ? 'worn'
+            : 'none';
+    const modSeg = getModularArchSprite(isWhite ? 'fence_white_seg' : 'fence_wood_seg', shadeKey);
+    const modPost = getModularArchSprite(isWhite ? 'post_white' : 'post_wood', isWorn ? 'worn' : 'none');
+
+    // Soft grounded grass cast shadow along fence base
     ctx.save();
     ctx.strokeStyle = STYLE_A_SHADOW_GRASS;
-    ctx.lineWidth = 3.8;
+    ctx.lineWidth = 3.6;
     ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(p1.sx + 2.2, p1.sy + 1.0);
-    ctx.lineTo(p2.sx + 2.2, p2.sy + 1.0);
+    ctx.moveTo(p1.sx + 2.0, p1.sy + 1.0);
+    ctx.lineTo(p2.sx + 2.0, p2.sy + 1.0);
     ctx.stroke();
     ctx.restore();
 
-    // Horizontal rails (if broken, omit middle section to clearly show a gap!)
-    const railFracs = isWhite ? [0.24, 0.5, 0.74, 0.94] : [0.3, 0.61, 0.9];
-    ctx.lineCap = 'round';
-    for (let ri = 0; ri < railFracs.length; ri++) {
-      const f = railFracs[ri];
-      const yOff = h * f;
+    if (modSeg && modPost) {
+      const postH = isWhite ? 16.4 : 15.6;
+      const backPt = p1.sy <= p2.sy ? p1 : p2;
+      const frontPt = p1.sy <= p2.sy ? p2 : p1;
+      drawUprightArchPost(ctx, modPost, backPt, postH);
       if (isBroken) {
-        const mx = p1.sx + (p2.sx - p1.sx) * 0.34;
-        const my = p1.sy + (p2.sy - p1.sy) * 0.34;
-        ctx.beginPath();
-        ctx.moveTo(p1.sx, p1.sy - yOff);
-        ctx.lineTo(mx, my - yOff + 5);
-        ctx.strokeStyle = stroke;
-        ctx.lineWidth = 3.1;
-        ctx.stroke();
-        ctx.strokeStyle = railColor;
-        ctx.lineWidth = 1.9;
-        ctx.stroke();
-        continue;
+        const stubEnd: ScreenPoint = { sx: p1.sx + ux * 0.36, sy: p1.sy + uy * 0.36 + 3.6 };
+        drawShearedArchSprite(ctx, modSeg, p1, stubEnd, 1.8, 12.6, 0, 0.42);
+      } else if (isWorn) {
+        const midPt: ScreenPoint = { sx: (p1.sx + p2.sx) * 0.5, sy: (p1.sy + p2.sy) * 0.5 + 1.3 };
+        drawShearedArchSprite(ctx, modSeg, p1, midPt, 2.0, 12.6, 0, 0.5);
+        drawShearedArchSprite(ctx, modSeg, midPt, p2, 2.0, 12.6, 0.5, 1.0);
+      } else {
+        drawShearedArchSprite(ctx, modSeg, p1, p2, 2.0, 12.6);
       }
-      const sag = isWorn && ri === railFracs.length - 1 ? 2.5 : 0;
-      const mx = (p1.sx + p2.sx) * 0.5;
-      const my = (p1.sy + p2.sy) * 0.5;
-      ctx.beginPath();
-      ctx.moveTo(p1.sx, p1.sy - yOff);
-      ctx.quadraticCurveTo(mx, my - yOff + sag, p2.sx, p2.sy - yOff);
-      ctx.strokeStyle = stroke;
-      ctx.lineWidth = 3.1;
-      ctx.stroke();
-      ctx.strokeStyle = isRightFacing ? celShiftHex(railColor, -10) : railColor;
-      ctx.lineWidth = 1.95;
-      ctx.stroke();
-      // Delicate sunlit upper rail highlight
-      ctx.strokeStyle = railHi;
-      ctx.lineWidth = 0.6;
-      ctx.beginPath();
-      ctx.moveTo(p1.sx, p1.sy - yOff - 0.45);
-      ctx.quadraticCurveTo(mx, my - yOff + sag - 0.45, p2.sx, p2.sy - yOff - 0.45);
-      ctx.stroke();
+      drawUprightArchPost(ctx, modPost, frontPt, postH);
+    } else {
+      // Procedural fallback before atlas loads
+      const railZ = isWhite
+        ? [
+            [2.4, 4.4],
+            [6.3, 8.3],
+            [10.2, 12.4],
+          ]
+        : [
+            [2.6, 4.7],
+            [6.6, 8.7],
+            [10.5, 12.7],
+          ];
+
+      for (let ri = 0; ri < railZ.length; ri++) {
+        const [zb, zt] = railZ[ri];
+        if (isBroken) {
+          const stubEnd: ScreenPoint = {
+            sx: p1.sx + ux * 0.34,
+            sy: p1.sy + uy * 0.34 + 3.8,
+          };
+          drawTexturedBoardQuad(p1, stubEnd, zb, zt, isWhite, true, isRightFacing, false);
+          continue;
+        }
+        if (isWorn && ri === railZ.length - 1) {
+          const midPt: ScreenPoint = { sx: (p1.sx + p2.sx) * 0.5, sy: (p1.sy + p2.sy) * 0.5 + 1.8 };
+          drawTexturedBoardQuad(p1, midPt, zb, zt, isWhite, true, isRightFacing, true);
+          drawTexturedBoardQuad(midPt, p2, zb, zt, isWhite, true, isRightFacing, true);
+        } else {
+          drawTexturedBoardQuad(p1, p2, zb, zt, isWhite, isWorn, isRightFacing, true);
+        }
+      }
+
+      for (const t of isBroken ? [0, 1] : [0, 0.5, 1]) {
+        const px = p1.sx + ux * t;
+        const py = p1.sy + uy * t;
+        drawSquareWoodPost(px, py, h + 0.8, 1.85, isWhite, isWorn, 'pyramid');
+      }
     }
 
-    // Sculpted 3D vertical fence posts with chamfered post caps
-    for (const t of isBroken ? [0, 1] : [0, 0.5, 1]) {
-      const px = p1.sx + (p2.sx - p1.sx) * t;
-      const py = p1.sy + (p2.sy - p1.sy) * t;
-      ctx.beginPath();
-      ctx.moveTo(px, py);
-      ctx.lineTo(px, py - h - 2.0);
-      ctx.strokeStyle = stroke;
-      ctx.lineWidth = 3.9;
-      ctx.stroke();
-      ctx.strokeStyle = isRightFacing ? celShiftHex(postColor, -10) : postColor;
-      ctx.lineWidth = 2.4;
-      ctx.stroke();
-      // Sunlit top post cap diamond
-      ctx.fillStyle = isWhite ? STORYBOOK_MATERIALS.creamWoodHi : celShiftHex(postColor, 20);
-      ctx.strokeStyle = stroke;
-      ctx.lineWidth = 0.72;
-      ctx.beginPath();
-      ctx.moveTo(px, py - h - 3.6);
-      ctx.lineTo(px + 2.0, py - h - 2.5);
-      ctx.lineTo(px, py - h - 1.4);
-      ctx.lineTo(px - 2.0, py - h - 2.5);
-      ctx.closePath();
-      ctx.fill();
-      ctx.stroke();
-    }
     if (isBroken) {
       const mx = (p1.sx + p2.sx) * 0.5;
       const my = (p1.sy + p2.sy) * 0.5 - h - 6;
-      ctx.fillStyle = '#c84238';
-      ctx.strokeStyle = STYLE_A_INK_OUTER;
-      ctx.lineWidth = 0.9;
+      ctx.fillStyle = '#c2463a';
+      ctx.strokeStyle = inkSepia;
+      ctx.lineWidth = 0.85;
       ctx.beginPath();
-      ctx.arc(mx, my, 6, 0, Math.PI * 2);
+      ctx.arc(mx, my, 5.6, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-      ctx.fillStyle = '#fff';
-      ctx.font = 'bold 9px sans-serif';
+      ctx.fillStyle = '#fdf8ee';
+      ctx.font = 'bold 8.5px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText('!', mx, my + 3);
     }
   } else if (type === 'arena_rail') {
-    const h = 8;
+    const h = 7.6;
+    const shadeKey =
+      isRightFacing && isWorn
+        ? 'right_worn'
+        : isRightFacing
+          ? 'right'
+          : isWorn
+            ? 'worn'
+            : 'none';
+    const modSeg = getModularArchSprite('arena_rail_seg', shadeKey);
+    const modPost = getModularArchSprite('post_arena', isWorn ? 'worn' : 'none');
+
+    // Soft sand-contact ambient occlusion shadow under the wooden arena curbing
+    ctx.save();
+    ctx.strokeStyle = 'rgba(92, 74, 48, 0.22)';
+    ctx.lineWidth = 2.8;
+    ctx.lineCap = 'round';
     ctx.beginPath();
-    ctx.moveTo(p1.sx, p1.sy);
-    ctx.lineTo(p2.sx, p2.sy);
-    ctx.lineTo(p2.sx, p2.sy - h);
-    ctx.lineTo(p1.sx, p1.sy - h);
-    ctx.closePath();
-    ctx.fillStyle = isRightFacing ? STORYBOOK_MATERIALS.creamWoodShadow : STORYBOOK_MATERIALS.creamWoodBase;
-    ctx.fill();
-    ctx.strokeStyle = STORYBOOK_INK_PRIMARY;
-    ctx.lineWidth = 0.8;
+    ctx.moveTo(p1.sx + 1.2, p1.sy + 0.7);
+    ctx.lineTo(p2.sx + 1.2, p2.sy + 0.7);
     ctx.stroke();
-    // Sunlit top cap rail
-    ctx.beginPath();
-    ctx.moveTo(p1.sx, p1.sy - h);
-    ctx.lineTo(p2.sx, p2.sy - h);
-    ctx.strokeStyle = STORYBOOK_MATERIALS.creamWoodHi;
-    ctx.lineWidth = 1.9;
-    ctx.stroke();
+    ctx.restore();
+
+    if (modSeg && modPost) {
+      const backPt = p1.sy <= p2.sy ? p1 : p2;
+      const frontPt = p1.sy <= p2.sy ? p2 : p1;
+      drawUprightArchPost(ctx, modPost, backPt, 12.6);
+      drawShearedArchSprite(ctx, modSeg, p1, p2, 0.2, 9.6);
+      drawUprightArchPost(ctx, modPost, frontPt, 12.6);
+    } else {
+      drawTexturedBoardQuad(p1, p2, 0, h, true, isWorn, isRightFacing, true);
+      ctx.strokeStyle = 'rgba(64, 50, 38, 0.22)';
+      ctx.lineWidth = 0.55;
+      ctx.beginPath();
+      ctx.moveTo(p1.sx, p1.sy - 2.0);
+      ctx.lineTo(p2.sx, p2.sy - 2.0);
+      ctx.stroke();
+
+      for (const t of [0, 0.5, 1]) {
+        const px = p1.sx + ux * t;
+        const py = p1.sy + uy * t;
+        drawSquareWoodPost(px, py, h + 1.6, 1.55, true, isWorn, 'pyramid');
+      }
+    }
   } else if (type === 'arena_gate') {
-    const h = 11.5;
+    const h = 11.2;
     const archH = 22;
     const leafLen = 0.44;
     const theta = openAmt * (Math.PI * 0.5);
@@ -2390,111 +3150,165 @@ export function drawEdgeStructure(
       sy: hR.sy - uy * (leafLen * cosT) + perpY * (leafLen * sinT),
     };
 
-    const drawArenaPost = (pt: ScreenPoint) => {
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(pt.sx, pt.sy);
-      ctx.lineTo(pt.sx, pt.sy - archH);
-      ctx.strokeStyle = STORYBOOK_INK_PRIMARY;
-      ctx.lineWidth = 4.2;
-      ctx.stroke();
-      ctx.strokeStyle = STORYBOOK_MATERIALS.creamWoodBase;
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
-      // Gleaming brass finial cap
-      ctx.fillStyle = STORYBOOK_MATERIALS.goldAccent;
-      ctx.strokeStyle = STORYBOOK_INK_PRIMARY;
-      ctx.lineWidth = 0.65;
-      ctx.beginPath();
-      ctx.arc(pt.sx, pt.sy - archH - 1.2, 1.9, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    };
+    const modArch = getModularArchSprite(
+      'arena_gate_arch',
+      isRightFacing ? 'right' : isWorn ? 'worn' : 'none'
+    );
+    const modLeaf = getModularArchSprite('arena_gate_leaf', isWorn ? 'worn' : 'none');
 
-    const drawArenaLeaf = (hinge: ScreenPoint, tip: ScreenPoint) => {
-      const dx = tip.sx - hinge.sx;
-      const dy = tip.sy - hinge.sy;
-      if (openAmt > 0.04) {
-        ctx.save();
-        ctx.strokeStyle = 'rgba(42, 34, 24, 0.2)';
-        ctx.lineWidth = 2.6;
-        ctx.lineCap = 'round';
+    if (modArch && modLeaf) {
+      const drawModLeaf = (hinge: ScreenPoint, tip: ScreenPoint) => {
+        if (openAmt > 0.04) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(54, 42, 26, 0.20)';
+          ctx.lineWidth = 2.4;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(hinge.sx, hinge.sy + 0.6);
+          ctx.lineTo(tip.sx, tip.sy + 0.6);
+          ctx.stroke();
+          ctx.restore();
+        }
+        drawShearedArchSprite(ctx, modLeaf, hinge, tip, 0.6, 12.4);
+      };
+
+      const parts: { sy: number; draw: () => void }[] = [
+        { sy: (p1.sy + p2.sy) * 0.5 + (openAmt < 0.02 ? 0.06 : 0), draw: () => drawShearedArchSprite(ctx, modArch, p1, p2, 0, 27.2) },
+        { sy: (hL.sy + tipL.sy) * 0.5, draw: () => drawModLeaf(hL, tipL) },
+        { sy: (hR.sy + tipR.sy) * 0.5, draw: () => drawModLeaf(hR, tipR) },
+      ];
+      parts.sort((a, b) => a.sy - b.sy);
+      for (const part of parts) part.draw();
+    } else {
+      const drawArenaPost = (pt: ScreenPoint) => {
+        drawSquareWoodPost(pt.sx, pt.sy, archH, 2.15, true, isWorn, 'brass');
+      };
+
+      const drawArenaLeaf = (hinge: ScreenPoint, tip: ScreenPoint) => {
+        const dx = tip.sx - hinge.sx;
+        const dy = tip.sy - hinge.sy;
+        const leafRight = dx * dy < 0;
+        if (openAmt > 0.04) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(54, 42, 26, 0.20)';
+          ctx.lineWidth = 2.4;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(hinge.sx, hinge.sy + 0.6);
+          ctx.lineTo(tip.sx, tip.sy + 0.6);
+          ctx.stroke();
+          ctx.restore();
+        }
+        drawTexturedBoardQuad(hinge, tip, 1.2, h, false, isWorn, leafRight, false);
+        drawTexturedBoardQuad(hinge, tip, h - 1.4, h + 0.4, true, isWorn, leafRight, true);
+        ctx.strokeStyle = 'rgba(64, 50, 38, 0.30)';
+        ctx.lineWidth = 0.55;
         ctx.beginPath();
-        ctx.moveTo(hinge.sx, hinge.sy + 0.6);
-        ctx.lineTo(tip.sx, tip.sy + 0.6);
+        for (const pf of [0.33, 0.67]) {
+          ctx.moveTo(hinge.sx + dx * pf, hinge.sy + dy * pf - 1.5);
+          ctx.lineTo(hinge.sx + dx * pf, hinge.sy + dy * pf - h + 1.6);
+        }
         ctx.stroke();
-        ctx.restore();
-      }
-      const panelFill = shadeHex(STORYBOOK_MATERIALS.oakBase, leafShadeDelta(dx, dy, 10));
+        const lx = hinge.sx + dx * 0.86;
+        const ly = hinge.sy + dy * 0.86 - h * 0.52;
+        ctx.fillStyle = STORYBOOK_MATERIALS.goldAccent;
+        ctx.strokeStyle = inkSepia;
+        ctx.lineWidth = 0.45;
+        ctx.beginPath();
+        ctx.arc(lx, ly, 1.25, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      };
+
+      const parts: { sy: number; draw: () => void }[] = [
+        { sy: p1.sy + (openAmt < 0.02 ? 0.05 : 0), draw: () => drawArenaPost(p1) },
+        { sy: p2.sy + (openAmt < 0.02 ? 0.05 : 0), draw: () => drawArenaPost(p2) },
+        { sy: (hL.sy + tipL.sy) * 0.5, draw: () => drawArenaLeaf(hL, tipL) },
+        { sy: (hR.sy + tipR.sy) * 0.5, draw: () => drawArenaLeaf(hR, tipR) },
+      ];
+      parts.sort((a, b) => a.sy - b.sy);
+      for (const part of parts) part.draw();
+
+      const midX = (p1.sx + p2.sx) * 0.5;
+      const midY = (p1.sy + p2.sy) * 0.5;
+      const archGrad = ctx.createLinearGradient(p1.sx, p1.sy - archH - 6, p2.sx, p2.sy - archH + 3);
+      archGrad.addColorStop(0, '#628458');
+      archGrad.addColorStop(0.5, STORYBOOK_MATERIALS.forestGreenBase);
+      archGrad.addColorStop(1, '#3d5a38');
       ctx.beginPath();
-      ctx.moveTo(hinge.sx, hinge.sy - 1.2);
-      ctx.lineTo(tip.sx, tip.sy - 1.2);
-      ctx.lineTo(tip.sx, tip.sy - h);
-      ctx.lineTo(hinge.sx, hinge.sy - h);
+      ctx.moveTo(p1.sx, p1.sy - archH + 3.0);
+      ctx.quadraticCurveTo(midX, midY - archH - 4.0, p2.sx, p2.sy - archH + 3.0);
+      ctx.lineTo(p2.sx, p2.sy - archH - 0.6);
+      ctx.quadraticCurveTo(midX, midY - archH - 7.8, p1.sx, p1.sy - archH - 0.6);
       ctx.closePath();
-      ctx.fillStyle = panelFill;
+      ctx.fillStyle = archGrad;
       ctx.fill();
-      ctx.strokeStyle = STORYBOOK_INK_PRIMARY;
-      ctx.lineWidth = 0.85;
+      ctx.strokeStyle = inkSepia;
+      ctx.lineWidth = 0.72;
       ctx.stroke();
-      // Vertical plank accent lines
-      ctx.strokeStyle = 'rgba(64, 50, 38, 0.35)';
-      ctx.lineWidth = 0.65;
       ctx.beginPath();
-      for (const pf of [0.33, 0.67]) {
-        ctx.moveTo(hinge.sx + dx * pf, hinge.sy + dy * pf - 1.4);
-        ctx.lineTo(hinge.sx + dx * pf, hinge.sy + dy * pf - h + 0.4);
-      }
+      ctx.moveTo(p1.sx, p1.sy - archH - 0.4);
+      ctx.quadraticCurveTo(midX, midY - archH - 7.5, p2.sx, p2.sy - archH - 0.4);
+      ctx.strokeStyle = STORYBOOK_MATERIALS.creamWoodHi;
+      ctx.lineWidth = 1.05;
       ctx.stroke();
-      // Warm cream top cap rail
-      ctx.beginPath();
-      ctx.moveTo(hinge.sx, hinge.sy - h);
-      ctx.lineTo(tip.sx, tip.sy - h);
-      ctx.strokeStyle = STORYBOOK_MATERIALS.creamWoodBase;
-      ctx.lineWidth = 1.8;
-      ctx.stroke();
-      // Brass latch knob near the meeting tip
-      const lx = hinge.sx + dx * 0.86;
-      const ly = hinge.sy + dy * 0.86 - h * 0.54;
-      ctx.fillStyle = STORYBOOK_MATERIALS.goldAccent;
-      ctx.beginPath();
-      ctx.arc(lx, ly, 1.4, 0, Math.PI * 2);
-      ctx.fill();
-    };
-
-    const parts: { sy: number; draw: () => void }[] = [
-      { sy: p1.sy + (openAmt < 0.02 ? 0.05 : 0), draw: () => drawArenaPost(p1) },
-      { sy: p2.sy + (openAmt < 0.02 ? 0.05 : 0), draw: () => drawArenaPost(p2) },
-      { sy: (hL.sy + tipL.sy) * 0.5, draw: () => drawArenaLeaf(hL, tipL) },
-      { sy: (hR.sy + tipR.sy) * 0.5, draw: () => drawArenaLeaf(hR, tipR) },
-    ];
-    parts.sort((a, b) => a.sy - b.sy);
-    for (const part of parts) part.draw();
-
-    // Storybook arched forest-green & cream overhead entrance lintel bridging the two posts
-    const midX = (p1.sx + p2.sx) * 0.5;
-    const midY = (p1.sy + p2.sy) * 0.5;
-    ctx.beginPath();
-    ctx.moveTo(p1.sx, p1.sy - archH + 3.2);
-    ctx.quadraticCurveTo(midX, midY - archH - 4.2, p2.sx, p2.sy - archH + 3.2);
-    ctx.lineTo(p2.sx, p2.sy - archH - 0.6);
-    ctx.quadraticCurveTo(midX, midY - archH - 8.0, p1.sx, p1.sy - archH - 0.6);
-    ctx.closePath();
-    ctx.fillStyle = STORYBOOK_MATERIALS.forestGreenBase;
-    ctx.fill();
-    ctx.strokeStyle = STORYBOOK_INK_PRIMARY;
-    ctx.lineWidth = 0.85;
-    ctx.stroke();
-    // Cream arch crest highlight
-    ctx.beginPath();
-    ctx.moveTo(p1.sx, p1.sy - archH - 0.6);
-    ctx.quadraticCurveTo(midX, midY - archH - 8.0, p2.sx, p2.sy - archH - 0.6);
-    ctx.strokeStyle = STORYBOOK_MATERIALS.creamWoodBase;
-    ctx.lineWidth = 1.25;
-    ctx.stroke();
+    }
   } else if (type === 'fence_stone') {
     const h = 13.5;
     const capBot = 11.2;
+    const shadeKey =
+      isRightFacing && isWorn
+        ? 'right_worn'
+        : isRightFacing
+          ? 'right'
+          : isWorn
+            ? 'worn'
+            : 'none';
+    const modStoneSeg = getModularArchSprite('fence_stone_seg', shadeKey);
+    const modStonePost = getModularArchSprite('post_stone', isWorn ? 'worn' : 'none');
+
+    if (modStoneSeg && modStonePost) {
+      // Ground-contact soft ambient occlusion shadow under stone wall
+      ctx.save();
+      ctx.strokeStyle = 'rgba(42, 34, 24, 0.24)';
+      ctx.lineWidth = 3.8;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(p1.sx + 1.4, p1.sy + 0.9);
+      ctx.lineTo(p2.sx + 1.4, p2.sy + 0.9);
+      ctx.stroke();
+      ctx.restore();
+
+      const backPt = p1.sy <= p2.sy ? p1 : p2;
+      const frontPt = p1.sy <= p2.sy ? p2 : p1;
+      drawUprightArchPost(ctx, modStonePost, backPt, 15.2, 0.91);
+      if (isBroken) {
+        drawShearedArchSprite(ctx, modStoneSeg, p1, ptOnEdge(0.32), 0, 12.6, 0, 0.34);
+        drawShearedArchSprite(ctx, modStoneSeg, ptOnEdge(0.30), ptOnEdge(0.72), 0, 4.4, 0.30, 0.72, 0.56, 1.0);
+        drawShearedArchSprite(ctx, modStoneSeg, ptOnEdge(0.70), p2, 0, 12.6, 0.68, 1.0);
+      } else {
+        drawShearedArchSprite(ctx, modStoneSeg, p1, p2, 0, 12.8);
+      }
+      drawUprightArchPost(ctx, modStonePost, frontPt, 15.2, 0.91);
+
+      if (isBroken) {
+        const mx = (p1.sx + p2.sx) * 0.5;
+        const my = (p1.sy + p2.sy) * 0.5 - capBot - 6;
+        ctx.fillStyle = '#c2463a';
+        ctx.strokeStyle = inkSepia;
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        ctx.arc(mx, my, 5.6, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#fdf8ee';
+        ctx.font = 'bold 8.5px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText('!', mx, my + 3);
+      }
+      ctx.restore();
+      return;
+    }
     // Exact orthogonal isometric thickness vector pointing toward the back (negative screen Y)
     let tx = ux;
     let ty = -uy;
@@ -2554,19 +3368,43 @@ export function drawEdgeStructure(
       ctx.stroke();
       ctx.restore();
 
-      // Warm mortar backing quad for the front masonry face
-      ctx.beginPath();
-      ctx.moveTo(fx(tStart), fy(tStart, 0));
-      ctx.lineTo(fx(tEnd), fy(tEnd, 0));
-      ctx.lineTo(fx(tEnd), fy(tEnd, bodyTop));
-      ctx.lineTo(fx(tStart), fy(tStart, bodyTop));
-      ctx.closePath();
-      ctx.fillStyle = mortarCol;
-      ctx.fill();
+      // Warm hand-painted fieldstone masonry face (Phase C watercolor texture + mortar depth!)
+      const stP0 = { sx: fx(tStart), sy: fy(tStart, bodyTop) };
+      const stP1 = { sx: fx(tEnd), sy: fy(tEnd, bodyTop) };
+      const stP2 = { sx: fx(tEnd), sy: fy(tEnd, 0) };
+      const stP3 = { sx: fx(tStart), sy: fy(tStart, 0) };
+      const texturedStone = fillArchitecturalQuad(
+        ctx,
+        stP0,
+        stP1,
+        stP2,
+        stP3,
+        'mat_stone_masonry',
+        Math.max(0.25, span * 0.62),
+        0.34,
+        isRightFacing
+          ? isWorn
+            ? 'rgba(54, 42, 30, 0.28)'
+            : 'rgba(54, 42, 30, 0.16)'
+          : isWorn
+            ? 'rgba(54, 42, 30, 0.14)'
+            : 'rgba(255, 248, 232, 0.06)'
+      );
+      if (!texturedStone) {
+        // Warm mortar backing quad for the front masonry face
+        ctx.beginPath();
+        ctx.moveTo(fx(tStart), fy(tStart, 0));
+        ctx.lineTo(fx(tEnd), fy(tEnd, 0));
+        ctx.lineTo(fx(tEnd), fy(tEnd, bodyTop));
+        ctx.lineTo(fx(tStart), fy(tStart, bodyTop));
+        ctx.closePath();
+        ctx.fillStyle = mortarCol;
+        ctx.fill();
+      }
 
-      // Irregular hand-inked dry-stack fieldstones (chamfered organic rounded polygons!)
+      // Irregular hand-inked dry-stack fieldstones (fallback when arch_materials is not yet loaded)
       const courseH = bodyTop / courseCount;
-      for (let c = 0; c < courseCount; c++) {
+      for (let c = 0; !texturedStone && c < courseCount; c++) {
         const baseZ0 = c * courseH + 0.28;
         const baseZ1 = (c + 1) * courseH - 0.24;
         const baseBlocks = Math.max(1, Math.round((c === 0 ? 3.2 : c === 1 ? 4.3 : 3.6) * span));
@@ -2823,24 +3661,49 @@ export function drawEdgeStructure(
       sy: hinge.sy + uy * (leafLen * cosT) + perpY * (leafLen * sinT),
     };
 
+    const modPost = getModularArchSprite('post_wood', isWorn ? 'worn' : 'none');
+    const modGateLeaf = getModularArchSprite(
+      'pasture_gate_leaf',
+      isWorn ? 'worn' : isRightFacing ? 'right' : 'none'
+    );
+
+    if (modPost && modGateLeaf) {
+      const sag = isBroken ? 3.2 : 0;
+      const tipSag: ScreenPoint = { sx: tip.sx, sy: tip.sy + sag };
+      const drawModGate = () => {
+        if (effectiveOpen > 0.04) {
+          ctx.save();
+          ctx.strokeStyle = 'rgba(42, 34, 24, 0.22)';
+          ctx.lineWidth = 2.8;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(hinge.sx, hinge.sy + 0.8);
+          ctx.lineTo(tip.sx, tip.sy + 0.8);
+          ctx.stroke();
+          ctx.restore();
+        }
+        drawShearedArchSprite(ctx, modGateLeaf, hinge, tipSag, 1.2, 14.4);
+      };
+      const parts: { sy: number; draw: () => void }[] = [
+        { sy: p1.sy + (effectiveOpen < 0.02 ? 0.05 : 0), draw: () => drawUprightArchPost(ctx, modPost, p1, 16.6) },
+        { sy: p2.sy + (effectiveOpen < 0.02 ? 0.05 : 0), draw: () => drawUprightArchPost(ctx, modPost, p2, 16.6) },
+        { sy: (hinge.sy + tip.sy) * 0.5, draw: drawModGate },
+      ];
+      parts.sort((a, b) => a.sy - b.sy);
+      for (const part of parts) part.draw();
+      ctx.restore();
+      return;
+    }
+
     const drawTimberPost = (pt: ScreenPoint, isHingePost: boolean) => {
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(pt.sx, pt.sy);
-      ctx.lineTo(pt.sx, pt.sy - h - 3);
-      ctx.strokeStyle = '#332010';
-      ctx.lineWidth = 5;
-      ctx.stroke();
-      ctx.strokeStyle = isWorn ? '#4d321a' : '#5c3a1e';
-      ctx.lineWidth = 2.8;
-      ctx.stroke();
-      // Iron hinge collar / latch plate
-      ctx.fillStyle = '#242424';
+      drawSquareWoodPost(pt.sx, pt.sy, h + 1.8, 2.0, false, isWorn, 'pyramid');
+      // Subtle wrought-iron hinge collar / latch plate
+      ctx.fillStyle = '#4a4038';
       if (isHingePost) {
-        ctx.fillRect(pt.sx - 2, pt.sy - 5, 4, 1.8);
-        ctx.fillRect(pt.sx - 2, pt.sy - h + 1.5, 4, 1.8);
+        ctx.fillRect(pt.sx - 1.6, pt.sy - 5, 3.2, 1.3);
+        ctx.fillRect(pt.sx - 1.6, pt.sy - h + 1.5, 3.2, 1.3);
       } else {
-        ctx.fillRect(pt.sx - 1.8, pt.sy - h * 0.6, 3.6, 2.2);
+        ctx.fillRect(pt.sx - 1.4, pt.sy - h * 0.58, 2.8, 1.5);
       }
     };
 
@@ -2848,11 +3711,13 @@ export function drawEdgeStructure(
       const dx = tip.sx - hinge.sx;
       const dy = tip.sy - hinge.sy;
       const sag = isBroken ? 3.2 : 0;
+      const leafRight = dx * dy < 0;
+      const tipSag: ScreenPoint = { sx: tip.sx, sy: tip.sy + sag };
 
       if (effectiveOpen > 0.04) {
         ctx.save();
-        ctx.strokeStyle = 'rgba(28, 22, 14, 0.24)';
-        ctx.lineWidth = 3;
+        ctx.strokeStyle = 'rgba(42, 34, 24, 0.22)';
+        ctx.lineWidth = 2.8;
         ctx.lineCap = 'round';
         ctx.beginPath();
         ctx.moveTo(hinge.sx, hinge.sy + 0.8);
@@ -2861,54 +3726,73 @@ export function drawEdgeStructure(
         ctx.restore();
       }
 
-      const oakFill = shadeHex(isWorn ? '#ad7738' : '#c98a42', leafShadeDelta(dx, dy, 12));
-      const strokeBar = (
-        ax: number,
-        ay: number,
-        bx: number,
-        by: number,
-        outerW: number,
-        innerW: number,
-        color = oakFill
-      ) => {
+      // Diagonal wooden cross-brace (hinge bottom -> latch top)
+      const diagA: ScreenPoint = { sx: hinge.sx, sy: hinge.sy - 2.6 };
+      const diagB: ScreenPoint = { sx: tip.sx, sy: tip.sy - h + 1.4 + sag };
+      const braceHalf = 1.05;
+      const braceP0 = { sx: diagA.sx, sy: diagA.sy - braceHalf };
+      const braceP1 = { sx: diagB.sx, sy: diagB.sy - braceHalf };
+      const braceP2 = { sx: diagB.sx, sy: diagB.sy + braceHalf };
+      const braceP3 = { sx: diagA.sx, sy: diagA.sy + braceHalf };
+      if (
+        !fillArchitecturalQuad(
+          ctx,
+          braceP0,
+          braceP1,
+          braceP2,
+          braceP3,
+          'mat_timber_planks',
+          0.45,
+          0.12,
+          leafRight ? 'rgba(72, 46, 22, 0.30)' : 'rgba(130, 88, 46, 0.10)'
+        )
+      ) {
+        ctx.fillStyle = shadeHex(STORYBOOK_MATERIALS.oakBase, leafShadeDelta(dx, dy, 10));
         ctx.beginPath();
-        ctx.moveTo(ax, ay);
-        ctx.lineTo(bx, by);
-        ctx.strokeStyle = '#3b2310';
-        ctx.lineWidth = outerW;
-        ctx.stroke();
-        ctx.strokeStyle = color;
-        ctx.lineWidth = innerW;
-        ctx.stroke();
-      };
-
-      ctx.lineCap = 'round';
-      // Diagonal farm-gate cross brace (hinge bottom -> latch top)
-      strokeBar(hinge.sx, hinge.sy - 3, tip.sx, tip.sy - h + 1 + sag, 3.4, 1.9);
-      // 3 horizontal oak rails
-      strokeBar(hinge.sx, hinge.sy - 3, tip.sx, tip.sy - 3 + sag, 3.6, 2.1);
-      strokeBar(hinge.sx, hinge.sy - h * 0.56, tip.sx, tip.sy - h * 0.56 + sag * 0.8, 3.3, 1.8);
-      strokeBar(hinge.sx, hinge.sy - h + 1, tip.sx, tip.sy - h + 1 + sag, 3.8, 2.2);
-      // Vertical end stiles
-      strokeBar(hinge.sx, hinge.sy - 2.4, hinge.sx, hinge.sy - h + 0.5, 3.6, 2.0);
-      strokeBar(tip.sx, tip.sy - 2.4 + sag, tip.sx, tip.sy - h + 0.5 + sag, 3.6, 2.0);
-
-      // Dark iron strap hinges near hinge post
-      ctx.strokeStyle = '#242424';
-      ctx.lineWidth = 1.6;
+        ctx.moveTo(braceP0.sx, braceP0.sy);
+        ctx.lineTo(braceP1.sx, braceP1.sy);
+        ctx.lineTo(braceP2.sx, braceP2.sy);
+        ctx.lineTo(braceP3.sx, braceP3.sy);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.strokeStyle = 'rgba(64, 50, 38, 0.72)';
+      ctx.lineWidth = 0.58;
       ctx.beginPath();
-      ctx.moveTo(hinge.sx, hinge.sy - 4.2);
-      ctx.lineTo(hinge.sx + dx * 0.16, hinge.sy + dy * 0.16 - 4.2);
-      ctx.moveTo(hinge.sx, hinge.sy - h + 2.2);
-      ctx.lineTo(hinge.sx + dx * 0.16, hinge.sy + dy * 0.16 - h + 2.2);
+      ctx.moveTo(braceP0.sx, braceP0.sy);
+      ctx.lineTo(braceP1.sx, braceP1.sy);
+      ctx.lineTo(braceP2.sx, braceP2.sy);
+      ctx.lineTo(braceP3.sx, braceP3.sy);
+      ctx.closePath();
       ctx.stroke();
 
-      // Iron latch handle near latch end
-      const lx = hinge.sx + dx * 0.9;
-      const ly = hinge.sy + dy * 0.9 - h * 0.56 + sag * 0.8;
-      ctx.fillStyle = '#222222';
+      // 3 textured horizontal beveled oak gate rails
+      drawTexturedBoardQuad(hinge, tipSag, 2.2, 4.3, false, isWorn, leafRight, true);
+      drawTexturedBoardQuad(hinge, tipSag, h * 0.52 - 0.9, h * 0.52 + 1.1, false, isWorn, leafRight, true);
+      drawTexturedBoardQuad(hinge, tipSag, h - 2.3, h, false, isWorn, leafRight, true);
+
+      // Vertical end stiles
+      const stileEndL: ScreenPoint = { sx: hinge.sx + dx * 0.08, sy: hinge.sy + dy * 0.08 };
+      const stileStartR: ScreenPoint = { sx: tipSag.sx - dx * 0.08, sy: tipSag.sy - dy * 0.08 };
+      drawTexturedBoardQuad(hinge, stileEndL, 1.8, h + 0.3, false, isWorn, leafRight, false);
+      drawTexturedBoardQuad(stileStartR, tipSag, 1.8, h + 0.3, false, isWorn, leafRight, false);
+
+      // Delicate wrought-iron strap hinges near hinge post
+      ctx.strokeStyle = '#4a4038';
+      ctx.lineWidth = 1.15;
       ctx.beginPath();
-      ctx.arc(lx, ly, 2.0, 0, Math.PI * 2);
+      ctx.moveTo(hinge.sx, hinge.sy - 3.6);
+      ctx.lineTo(hinge.sx + dx * 0.16, hinge.sy + dy * 0.16 - 3.6);
+      ctx.moveTo(hinge.sx, hinge.sy - h + 1.5);
+      ctx.lineTo(hinge.sx + dx * 0.16, hinge.sy + dy * 0.16 - h + 1.5);
+      ctx.stroke();
+
+      // Wrought-iron latch ring
+      const lx = hinge.sx + dx * 0.9;
+      const ly = hinge.sy + dy * 0.9 - h * 0.54 + sag * 0.8;
+      ctx.fillStyle = '#4a4038';
+      ctx.beginPath();
+      ctx.arc(lx, ly, 1.35, 0, Math.PI * 2);
       ctx.fill();
     };
 
@@ -2920,7 +3804,7 @@ export function drawEdgeStructure(
     parts.sort((a, b) => a.sy - b.sy);
     for (const part of parts) part.draw();
   } else if (type === 'barn_wall' || type === 'barn_window') {
-    const h = 30;
+    const h = 42;
     const wallFill = isRightFacing ? STORYBOOK_MATERIALS.barnRedShadow : STORYBOOK_MATERIALS.barnRedBase;
     const trimColor = STORYBOOK_MATERIALS.creamWoodBase;
 
@@ -2934,28 +3818,51 @@ export function drawEdgeStructure(
     ctx.stroke();
     ctx.restore();
 
-    // Main dusty crimson barn wall quad
-    ctx.beginPath();
-    ctx.moveTo(p1.sx, p1.sy);
-    ctx.lineTo(p2.sx, p2.sy);
-    ctx.lineTo(p2.sx, p2.sy - h);
-    ctx.lineTo(p1.sx, p1.sy - h);
-    ctx.closePath();
-    ctx.fillStyle = wallFill;
-    ctx.fill();
-
-    // Vertical board-and-batten timber barn siding seams
-    ctx.strokeStyle = isRightFacing ? 'rgba(56, 20, 14, 0.28)' : 'rgba(66, 24, 16, 0.22)';
-    ctx.lineWidth = 0.72;
-    ctx.beginPath();
-    for (let i = 1; i <= 4; i++) {
-      const t = i / 5;
-      const bx = p1.sx + ux * t;
-      const by = p1.sy + uy * t;
-      ctx.moveTo(bx, by - 5);
-      ctx.lineTo(bx, by - h + 3);
+    const modWall = getModularArchSprite(
+      type === 'barn_window' ? 'barn_window_seg' : 'barn_wall_seg',
+      isRightFacing ? 'right' : 'none'
+    );
+    if (modWall) {
+      drawShearedArchSprite(ctx, modWall, ptOnEdge(-0.01), ptOnEdge(1.01), 0, h, 0.025, 0.975);
+      ctx.restore();
+      return;
     }
-    ctx.stroke();
+
+    // Main dusty crimson barn wall quad with Phase C hand-painted board-and-batten watercolor siding!
+    const texturedWall = fillArchitecturalQuad(
+      ctx,
+      { sx: p1.sx, sy: p1.sy - h },
+      { sx: p2.sx, sy: p2.sy - h },
+      p2,
+      p1,
+      'mat_barn_siding',
+      0.72,
+      0.56,
+      isRightFacing ? 'rgba(54, 18, 12, 0.24)' : 'rgba(255, 240, 224, 0.05)'
+    );
+    if (!texturedWall) {
+      ctx.beginPath();
+      ctx.moveTo(p1.sx, p1.sy);
+      ctx.lineTo(p2.sx, p2.sy);
+      ctx.lineTo(p2.sx, p2.sy - h);
+      ctx.lineTo(p1.sx, p1.sy - h);
+      ctx.closePath();
+      ctx.fillStyle = wallFill;
+      ctx.fill();
+
+      // Vertical board-and-batten timber barn siding seams
+      ctx.strokeStyle = isRightFacing ? 'rgba(56, 20, 14, 0.28)' : 'rgba(66, 24, 16, 0.22)';
+      ctx.lineWidth = 0.72;
+      ctx.beginPath();
+      for (let i = 1; i <= 4; i++) {
+        const t = i / 5;
+        const bx = p1.sx + ux * t;
+        const by = p1.sy + uy * t;
+        ctx.moveTo(bx, by - 5);
+        ctx.lineTo(bx, by - h + 3);
+      }
+      ctx.stroke();
+    }
 
     // Fine warm sepia outer wall contour
     ctx.strokeStyle = STYLE_A_INK_OUTER;
@@ -3003,96 +3910,295 @@ export function drawEdgeStructure(
     ctx.stroke();
 
     if (type === 'barn_window') {
-      // 4-pane framed storybook barn window with cream mullions & wooden flower box!
-      const lx1 = p1.sx + ux * 0.24;
-      const ly1 = p1.sy + uy * 0.24;
-      const lx2 = p1.sx + ux * 0.76;
-      const ly2 = p1.sy + uy * 0.76;
+      // Storybook Botanical Ligne Claire framed barn window: recessed 6-pane watercolor glass,
+      // cream-painted timber casing with header & sill, and watercolor timber flower box with blooms!
+      const lx1 = p1.sx + ux * 0.22;
+      const ly1 = p1.sy + uy * 0.22;
+      const lx2 = p1.sx + ux * 0.78;
+      const ly2 = p1.sy + uy * 0.78;
+      const winBot = 11.4;
+      const winTop = 23.4;
 
+      // 1. Soft exterior wall drop-shadow behind casing & sill
       ctx.beginPath();
-      ctx.moveTo(lx1, ly1 - 11.5);
-      ctx.lineTo(lx2, ly2 - 11.5);
-      ctx.lineTo(lx2, ly2 - 23.2);
-      ctx.lineTo(lx1, ly1 - 23.2);
+      ctx.moveTo(lx1 - ux * 0.03, ly1 - uy * 0.03 - (winBot - 1.3));
+      ctx.lineTo(lx2 + ux * 0.04, ly2 + uy * 0.04 - (winBot - 1.3));
+      ctx.lineTo(lx2 + ux * 0.04, ly2 + uy * 0.04 - (winTop + 0.5));
+      ctx.lineTo(lx1 - ux * 0.03, ly1 - uy * 0.03 - (winTop + 0.5));
       ctx.closePath();
-      ctx.fillStyle = isRightFacing ? '#93bcc9' : '#afd5e0';
+      ctx.fillStyle = 'rgba(42, 24, 16, 0.26)';
       ctx.fill();
-      ctx.strokeStyle = trimColor;
-      ctx.lineWidth = 1.9;
-      ctx.lineJoin = 'round';
-      ctx.stroke();
 
-      // Window mullions
-      const mx = (lx1 + lx2) * 0.5;
-      const my = (ly1 + ly2) * 0.5;
-      ctx.strokeStyle = trimColor;
-      ctx.lineWidth = 1.15;
-      ctx.beginPath();
-      ctx.moveTo(mx, my - 11.5);
-      ctx.lineTo(mx, my - 23.2);
-      ctx.moveTo(lx1, ly1 - 17.3);
-      ctx.lineTo(lx2, ly2 - 17.3);
-      ctx.stroke();
-
-      // Storybook wooden window planter box brimming with foliage & tiny blossoms
-      const bx1 = lx1 - ux * 0.04;
-      const by1 = ly1 - uy * 0.04;
-      const bx2 = lx2 + ux * 0.04;
-      const by2 = ly2 + uy * 0.04;
-      ctx.beginPath();
-      ctx.moveTo(bx1, by1 - 8.2);
-      ctx.lineTo(bx2, by2 - 8.2);
-      ctx.lineTo(bx2, by2 - 11.4);
-      ctx.lineTo(bx1, by1 - 11.4);
-      ctx.closePath();
-      ctx.fillStyle = isRightFacing ? STORYBOOK_MATERIALS.oakShadow : STORYBOOK_MATERIALS.oakBase;
-      ctx.fill();
-      ctx.strokeStyle = STORYBOOK_INK_PRIMARY;
-      ctx.lineWidth = 0.7;
-      ctx.stroke();
-      // Tiny greenery & storybook flowers along the planter box top
-      for (const ff of [0.18, 0.38, 0.58, 0.8]) {
-        const fxP = bx1 + (bx2 - bx1) * ff;
-        const fyP = by1 + (by2 - by1) * ff - 11.7;
-        ctx.fillStyle = '#628e45';
+      // 2. Outer cream-painted timber window casing (textured with mat_timber_planks!)
+      const frameP0: ScreenPoint = { sx: lx1 - ux * 0.035, sy: ly1 - uy * 0.035 - (winTop + 1.0) };
+      const frameP1: ScreenPoint = { sx: lx2 + ux * 0.035, sy: ly2 + uy * 0.035 - (winTop + 1.0) };
+      const frameP2: ScreenPoint = { sx: lx2 + ux * 0.035, sy: ly2 + uy * 0.035 - (winBot - 0.8) };
+      const frameP3: ScreenPoint = { sx: lx1 - ux * 0.035, sy: ly1 - uy * 0.035 - (winBot - 0.8) };
+      if (
+        !fillArchitecturalQuad(
+          ctx,
+          frameP0,
+          frameP1,
+          frameP2,
+          frameP3,
+          'mat_timber_planks',
+          0.35,
+          0.35,
+          isRightFacing ? 'rgba(218, 206, 186, 0.80)' : 'rgba(246, 238, 222, 0.82)'
+        )
+      ) {
+        ctx.fillStyle = isRightFacing ? '#d8ccb8' : trimColor;
         ctx.beginPath();
-        ctx.ellipse(fxP, fyP, 2.2, 1.35, 0, 0, Math.PI * 2);
+        ctx.moveTo(frameP0.sx, frameP0.sy);
+        ctx.lineTo(frameP1.sx, frameP1.sy);
+        ctx.lineTo(frameP2.sx, frameP2.sy);
+        ctx.lineTo(frameP3.sx, frameP3.sy);
+        ctx.closePath();
         ctx.fill();
       }
-      const bloomCols = ['#e78aa0', '#f3d168', '#fbf6ea'];
-      for (let bi = 0; bi < 3; bi++) {
-        const ff = 0.24 + bi * 0.26;
-        const fxP = bx1 + (bx2 - bx1) * ff;
-        const fyP = by1 + (by2 - by1) * ff - 12.2;
-        ctx.fillStyle = bloomCols[bi];
+      ctx.strokeStyle = STORYBOOK_INK_PRIMARY;
+      ctx.lineWidth = 0.78;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
+      ctx.moveTo(frameP0.sx, frameP0.sy);
+      ctx.lineTo(frameP1.sx, frameP1.sy);
+      ctx.lineTo(frameP2.sx, frameP2.sy);
+      ctx.lineTo(frameP3.sx, frameP3.sy);
+      ctx.closePath();
+      ctx.stroke();
+
+      // Protruding top wooden header lintel cap
+      const hdrP0: ScreenPoint = { sx: lx1 - ux * 0.055, sy: ly1 - uy * 0.055 - (winTop + 1.7) };
+      const hdrP1: ScreenPoint = { sx: lx2 + ux * 0.055, sy: ly2 + uy * 0.055 - (winTop + 1.7) };
+      const hdrP2: ScreenPoint = { sx: lx2 + ux * 0.055, sy: ly2 + uy * 0.055 - (winTop + 0.5) };
+      const hdrP3: ScreenPoint = { sx: lx1 - ux * 0.055, sy: ly1 - uy * 0.055 - (winTop + 0.5) };
+      ctx.beginPath();
+      ctx.moveTo(hdrP0.sx, hdrP0.sy);
+      ctx.lineTo(hdrP1.sx, hdrP1.sy);
+      ctx.lineTo(hdrP2.sx, hdrP2.sy);
+      ctx.lineTo(hdrP3.sx, hdrP3.sy);
+      ctx.closePath();
+      ctx.fillStyle = isRightFacing ? '#cdc0aa' : '#efe7d4';
+      ctx.fill();
+      ctx.strokeStyle = STORYBOOK_INK_PRIMARY;
+      ctx.lineWidth = 0.68;
+      ctx.stroke();
+
+      // 3. Recessed multi-pane watercolor glass (rich dusty sky-slate + subtle warm interior glow, no diagonal glare line)
+      const gx1 = lx1 + ux * 0.03;
+      const gy1 = ly1 + uy * 0.03;
+      const gx2 = lx2 - ux * 0.03;
+      const gy2 = ly2 - uy * 0.03;
+      const gTop = winTop - 0.1;
+      const gBot = winBot + 0.2;
+
+      ctx.beginPath();
+      ctx.moveTo(gx1, gy1 - gBot);
+      ctx.lineTo(gx2, gy2 - gBot);
+      ctx.lineTo(gx2, gy2 - gTop);
+      ctx.lineTo(gx1, gy1 - gTop);
+      ctx.closePath();
+      const glassGrad = ctx.createLinearGradient(gx1, gy1 - gTop, gx1, gy1 - gBot);
+      if (isRightFacing) {
+        glassGrad.addColorStop(0, '#5a7685');
+        glassGrad.addColorStop(0.55, '#7c9aa8');
+        glassGrad.addColorStop(1, '#687f86');
+      } else {
+        glassGrad.addColorStop(0, '#7294a3');
+        glassGrad.addColorStop(0.55, '#9ab8c4');
+        glassGrad.addColorStop(1, '#859fa3');
+      }
+      ctx.fillStyle = glassGrad;
+      ctx.fill();
+
+      // Subtle warm interior barn-lantern glow along bottom panes & top sash recess shadow
+      ctx.save();
+      ctx.clip();
+      const warmGlow = ctx.createLinearGradient(gx1, gy1 - gBot, gx1, gy1 - (gBot + 5.5));
+      warmGlow.addColorStop(0, 'rgba(236, 198, 126, 0.30)');
+      warmGlow.addColorStop(1, 'rgba(236, 198, 126, 0)');
+      ctx.fillStyle = warmGlow;
+      ctx.fillRect(
+        Math.min(gx1, gx2) - 4,
+        Math.min(gy1, gy2) - gTop - 4,
+        Math.abs(gx2 - gx1) + 8,
+        Math.abs(gy2 - gy1) + (gTop - gBot) + 8
+      );
+      // Recessed shadow under top lintel
+      ctx.beginPath();
+      ctx.moveTo(gx1, gy1 - gTop);
+      ctx.lineTo(gx2, gy2 - gTop);
+      ctx.lineTo(gx2, gy2 - (gTop - 2.1));
+      ctx.lineTo(gx1, gy1 - (gTop - 2.1));
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(38, 30, 24, 0.28)';
+      ctx.fill();
+      ctx.restore();
+
+      // Crisp recessed inner frame contour
+      ctx.strokeStyle = STORYBOOK_INK_PRIMARY;
+      ctx.lineWidth = 0.72;
+      ctx.beginPath();
+      ctx.moveTo(gx1, gy1 - gBot);
+      ctx.lineTo(gx2, gy2 - gBot);
+      ctx.lineTo(gx2, gy2 - gTop);
+      ctx.lineTo(gx1, gy1 - gTop);
+      ctx.closePath();
+      ctx.stroke();
+
+      // 4. Delicate 6-pane cream wooden muntins (2 vertical + 1 horizontal) with sepia shadow edge
+      const gMidZ = (gBot + gTop) * 0.5;
+      const drawMuntin = (xA: number, yA: number, xB: number, yB: number) => {
+        ctx.strokeStyle = 'rgba(54, 42, 32, 0.42)';
+        ctx.lineWidth = 1.65;
         ctx.beginPath();
-        ctx.arc(fxP, fyP, 1.05, 0, Math.PI * 2);
+        ctx.moveTo(xA, yA + 0.35);
+        ctx.lineTo(xB, yB + 0.35);
+        ctx.stroke();
+        ctx.strokeStyle = isRightFacing ? '#dcd1be' : '#f2ead9';
+        ctx.lineWidth = 1.05;
+        ctx.beginPath();
+        ctx.moveTo(xA, yA);
+        ctx.lineTo(xB, yB);
+        ctx.stroke();
+      };
+      for (const ft of [1 / 3, 2 / 3]) {
+        const mx = gx1 + (gx2 - gx1) * ft;
+        const my = gy1 + (gy2 - gy1) * ft;
+        drawMuntin(mx, my - gBot, mx, my - gTop);
+      }
+      drawMuntin(gx1, gy1 - gMidZ, gx2, gy2 - gMidZ);
+
+      // 5. Storybook 3D watercolor timber window planter box + illustrated wildflowers!
+      const bx1 = lx1 - ux * 0.05;
+      const by1 = ly1 - uy * 0.05;
+      const bx2 = lx2 + ux * 0.05;
+      const by2 = ly2 + uy * 0.05;
+
+      // Soft cast shadow beneath flower box + two small timber corbel brackets
+      ctx.beginPath();
+      ctx.moveTo(bx1, by1 - 7.1);
+      ctx.lineTo(bx2, by2 - 7.1);
+      ctx.lineTo(bx2, by2 - 8.6);
+      ctx.lineTo(bx1, by1 - 8.6);
+      ctx.closePath();
+      ctx.fillStyle = 'rgba(42, 24, 16, 0.28)';
+      ctx.fill();
+
+      for (const bt of [0.16, 0.84]) {
+        const cxB = bx1 + (bx2 - bx1) * bt;
+        const cyB = by1 + (by2 - by1) * bt;
+        ctx.fillStyle = isRightFacing ? '#68452a' : '#855a38';
+        ctx.strokeStyle = STORYBOOK_INK_PRIMARY;
+        ctx.lineWidth = 0.55;
+        ctx.beginPath();
+        ctx.moveTo(cxB - 1.1, cyB - 8.2);
+        ctx.lineTo(cxB + 1.1, cyB - 8.2);
+        ctx.lineTo(cxB + 0.6, cyB - 6.6);
+        ctx.lineTo(cxB - 0.6, cyB - 6.6);
+        ctx.closePath();
         ctx.fill();
+        ctx.stroke();
+      }
+
+      // Planter box front timber face textured with mat_timber_planks
+      const boxP0: ScreenPoint = { sx: bx1, sy: by1 - 11.4 };
+      const boxP1: ScreenPoint = { sx: bx2, sy: by2 - 11.4 };
+      const boxP2: ScreenPoint = { sx: bx2, sy: by2 - 8.0 };
+      const boxP3: ScreenPoint = { sx: bx1, sy: by1 - 8.0 };
+      if (
+        !fillArchitecturalQuad(
+          ctx,
+          boxP0,
+          boxP1,
+          boxP2,
+          boxP3,
+          'mat_timber_planks',
+          0.42,
+          0.16,
+          isRightFacing ? 'rgba(68, 42, 20, 0.34)' : 'rgba(136, 92, 48, 0.14)'
+        )
+      ) {
+        ctx.fillStyle = isRightFacing ? STORYBOOK_MATERIALS.oakShadow : STORYBOOK_MATERIALS.oakBase;
+        ctx.beginPath();
+        ctx.moveTo(boxP0.sx, boxP0.sy);
+        ctx.lineTo(boxP1.sx, boxP1.sy);
+        ctx.lineTo(boxP2.sx, boxP2.sy);
+        ctx.lineTo(boxP3.sx, boxP3.sy);
+        ctx.closePath();
+        ctx.fill();
+      }
+      ctx.strokeStyle = STORYBOOK_INK_PRIMARY;
+      ctx.lineWidth = 0.68;
+      ctx.beginPath();
+      ctx.moveTo(boxP0.sx, boxP0.sy);
+      ctx.lineTo(boxP1.sx, boxP1.sy);
+      ctx.lineTo(boxP2.sx, boxP2.sy);
+      ctx.lineTo(boxP3.sx, boxP3.sy);
+      ctx.closePath();
+      ctx.stroke();
+
+      // Real illustrated botanical flowers spilling out of the window box (with painterly fallback!)
+      const winFlowers = getBiomeIllustratedSprite('foliage_nature', 'flowers', 'meadow', false);
+      const boxMidX = (bx1 + bx2) * 0.5;
+      const boxMidY = (by1 + by2) * 0.5 - 10.6;
+      const boxSpan = Math.hypot(bx2 - bx1, by2 - by1);
+      if (winFlowers) {
+        const angle = Math.atan2(by2 - by1, bx2 - bx1);
+        const fw = Math.max(12, boxSpan * 0.92);
+        const fh = fw * (winFlowers.logicalH / Math.max(1, winFlowers.logicalW)) * 0.66;
+        ctx.save();
+        ctx.translate(boxMidX, boxMidY - 0.5);
+        ctx.rotate(angle);
+        ctx.drawImage(winFlowers.canvas, -fw * 0.5, -fh * 0.78, fw, fh);
+        ctx.restore();
+      } else {
+        for (const ff of [0.16, 0.36, 0.56, 0.78]) {
+          const fxP = bx1 + (bx2 - bx1) * ff;
+          const fyP = by1 + (by2 - by1) * ff - 11.7;
+          ctx.fillStyle = '#5e8544';
+          ctx.strokeStyle = STORYBOOK_INK_PRIMARY;
+          ctx.lineWidth = 0.45;
+          ctx.beginPath();
+          ctx.ellipse(fxP, fyP, 2.3, 1.4, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
+        const bloomCols = ['#de879b', '#ebd070', '#f6efe0'];
+        for (let bi = 0; bi < 3; bi++) {
+          const ff = 0.24 + bi * 0.26;
+          const fxP = bx1 + (bx2 - bx1) * ff;
+          const fyP = by1 + (by2 - by1) * ff - 12.4;
+          ctx.fillStyle = bloomCols[bi];
+          ctx.beginPath();
+          ctx.arc(fxP, fyP, 1.05, 0, Math.PI * 2);
+          ctx.fill();
+        }
       }
     }
   } else if (type === 'barn_door') {
-    const h = 30;
-    const doorTop = 24;
-    const railZ = 25.2;
+    const h = 42;
+    const doorTop = 33.5;
+    const railZ = 35.8;
     const wallFill = isRightFacing ? STORYBOOK_MATERIALS.barnRedShadow : STORYBOOK_MATERIALS.barnRedBase;
     const plinthFill = isRightFacing ? '#877f72' : '#9c9485';
     const trimColor = STORYBOOK_MATERIALS.creamWoodBase;
     const leafFill = isRightFacing ? '#7a2820' : '#96342a';
 
-    const jL = ptOnEdge(0.14);
-    const jR = ptOnEdge(0.86);
+    const jL = ptOnEdge(0.04);
+    const jR = ptOnEdge(0.96);
     const isExteriorView = portal ? perpY >= 0 : true;
     const hasPrev = Boolean(portal?.hasBarnWallPrev);
     const hasNext = Boolean(portal?.hasBarnWallNext);
 
-    const slideL = (hasPrev ? 0.32 : 0.14) * openAmt;
-    const slideR = (hasNext ? 0.32 : 0.14) * openAmt;
-    const leftT0 = 0.14 - slideL;
+    const slideL = (hasPrev ? 0.46 : 0.22) * openAmt;
+    const slideR = (hasNext ? 0.46 : 0.22) * openAmt;
+    const leftT0 = 0.01 - slideL;
     const leftT1 = 0.5 - slideL;
     const rightT0 = 0.5 + slideR;
-    const rightT1 = 0.86 + slideR;
-    const railStart = hasPrev ? -0.22 : 0.04;
-    const railEnd = hasNext ? 1.22 : 0.96;
+    const rightT1 = 0.99 + slideR;
+    const railStart = hasPrev ? -0.44 : 0.02;
+    const railEnd = hasNext ? 1.44 : 0.98;
 
     const drawWallQuad = (
       targetCtx: CanvasRenderingContext2D,
@@ -3100,8 +4206,25 @@ export function drawEdgeStructure(
       b: ScreenPoint,
       zBot: number,
       zTop: number,
-      fill: string
+      fill: string,
+      useSiding = false
     ) => {
+      if (
+        useSiding &&
+        fillArchitecturalQuad(
+          targetCtx,
+          { sx: a.sx, sy: a.sy - zTop },
+          { sx: b.sx, sy: b.sy - zTop },
+          { sx: b.sx, sy: b.sy - zBot },
+          { sx: a.sx, sy: a.sy - zBot },
+          'mat_barn_siding',
+          Math.max(0.15, Math.hypot(b.sx - a.sx, b.sy - a.sy) / 52),
+          Math.max(0.15, (zTop - zBot) / 52),
+          isRightFacing ? 'rgba(54, 18, 12, 0.24)' : 'rgba(255, 240, 224, 0.05)'
+        )
+      ) {
+        return;
+      }
       targetCtx.beginPath();
       targetCtx.moveTo(a.sx, a.sy - zBot);
       targetCtx.lineTo(b.sx, b.sy - zBot);
@@ -3135,12 +4258,18 @@ export function drawEdgeStructure(
       }
 
       // Low doorway threshold sill
+      const modDoorFrame = getModularArchSprite('barn_door_frame', isRightFacing ? 'right' : 'none');
+      if (modDoorFrame) {
+        drawShearedArchSprite(ctx, modDoorFrame, ptOnEdge(-0.01), ptOnEdge(1.01), 0, h, 0.01, 0.99);
+        return;
+      }
+
       drawWallQuad(ctx, jL, jR, 0, 1.8, plinthFill);
 
       // Left jamb wall, right jamb wall, and top header wall (genuinely open aperture in the middle!)
-      drawWallQuad(ctx, p1, jL, 0, h, wallFill);
-      drawWallQuad(ctx, jR, p2, 0, h, wallFill);
-      drawWallQuad(ctx, p1, p2, doorTop, h, wallFill);
+      drawWallQuad(ctx, p1, jL, 0, h, wallFill, true);
+      drawWallQuad(ctx, jR, p2, 0, h, wallFill, true);
+      drawWallQuad(ctx, p1, p2, doorTop, h, wallFill, true);
 
       // Stone base plinth under left and right jambs
       drawWallQuad(ctx, p1, jL, 0, 5, plinthFill);
@@ -3207,12 +4336,12 @@ export function drawEdgeStructure(
       targetCtx.moveTo(a.sx, a.sy - railZ - 0.5);
       targetCtx.lineTo(b.sx, b.sy - railZ - 0.5);
       targetCtx.stroke();
-      targetCtx.fillStyle = '#1c1b1a';
+      targetCtx.fillStyle = '#322b26';
       if (capStart) {
-        targetCtx.fillRect(a.sx - 1.2, a.sy - railZ - 2, 2.4, 4);
+        targetCtx.fillRect(a.sx - 0.7, a.sy - railZ - 1.3, 1.4, 2.6);
       }
       if (capEnd) {
-        targetCtx.fillRect(b.sx - 1.2, b.sy - railZ - 2, 2.4, 4);
+        targetCtx.fillRect(b.sx - 0.7, b.sy - railZ - 1.3, 1.4, 2.6);
       }
       targetCtx.restore();
     };
@@ -3246,6 +4375,23 @@ export function drawEdgeStructure(
         targetCtx.closePath();
         targetCtx.fillStyle = 'rgba(24, 10, 6, 0.28)';
         targetCtx.fill();
+      }
+
+      const modLeaf = getModularArchSprite('barn_door_leaf', isRightFacing ? 'right' : 'none');
+      if (modLeaf) {
+        const leafSpan = Math.max(0.02, t1 - t0);
+        const u0 = Math.max(0, Math.min(1, (a0 - t0) / leafSpan));
+        const u1 = Math.max(0, Math.min(1, (a1 - t0) / leafSpan));
+        const topZ = withExteriorHardware ? railZ + 1.5 : doorTop + 0.2;
+        const v0 = withExteriorHardware ? 0 : 0.08;
+        // Mirror left leaf horizontally so its iron pull handle meets symmetrically at center!
+        if (isLeftLeaf) {
+          drawShearedArchSprite(targetCtx, modLeaf, pB, pA, 0.8, topZ, 1 - u1, 1 - u0, v0, 1);
+        } else {
+          drawShearedArchSprite(targetCtx, modLeaf, pA, pB, 0.8, topZ, u0, u1, v0, 1);
+        }
+        targetCtx.restore();
+        return;
       }
 
       // Main sliding red-timber door leaf
@@ -3324,8 +4470,8 @@ export function drawEdgeStructure(
 
     if (!isExteriorView) {
       // Looking from INSIDE the barn: exterior sliding leaves tuck cleanly behind the interior wall jambs!
-      drawSlidingBarnLeaf(ctx, leftT0, leftT1, true, false, [0.14, 0.86]);
-      drawSlidingBarnLeaf(ctx, rightT0, rightT1, false, false, [0.14, 0.86]);
+      drawSlidingBarnLeaf(ctx, leftT0, leftT1, true, false, [0.04, 0.96]);
+      drawSlidingBarnLeaf(ctx, rightT0, rightT1, false, false, [0.04, 0.96]);
       drawBarnDoorFrame();
     } else {
       // Looking from OUTSIDE the barn: full rolling steel track + X-braced leaves gliding onto adjacent walls!
@@ -3425,13 +4571,13 @@ export function drawBarnRoof(
   const c3 = vertexToIso(minX, maxY + 1, zBase, rot, size);
   const bMinX = Math.min(c0.sx, c1.sx, c2.sx, c3.sx) - 24;
   const bMaxX = Math.max(c0.sx, c1.sx, c2.sx, c3.sx) + 24;
-  const bMinY = Math.min(c0.sy, c1.sy, c2.sy, c3.sy) - 72;
+  const bMinY = Math.min(c0.sy, c1.sy, c2.sy, c3.sy) - 98;
   const bMaxY = Math.max(c0.sy, c1.sy, c2.sy, c3.sy) + 12;
   if (bMaxX < viewMinX || bMinX > viewMaxX || bMaxY < viewMinY || bMinY > viewMaxY) {
     return;
   }
 
-  const wallH = 30;
+  const wallH = 42;
   const isRectangular = barnTiles.length === spanX * spanY;
 
   if (isRectangular && spanX >= 2 && spanY >= 2) {
@@ -3442,17 +4588,12 @@ export function drawBarnRoof(
     const ridgeAlongX = spanX >= spanY;
     const shortSpan = Math.min(spanX, spanY);
     const longSpan = Math.max(spanX, spanY);
-    // Adaptive Barn Roof Geometry: classic pitched Gable on compact barns (<= 3 tiles wide),
-    // grand Dutch-barn Gambrel (double-slope curb roof) on wider barns (4+ tiles wide)!
-    const isGambrel = shortSpan >= 4;
-    const ridgeLift = isGambrel
-      ? Math.min(34, Math.max(23, Math.round(shortSpan * 5.8)))
-      : Math.min(24, Math.max(13, Math.round(shortSpan * 5.2)));
-    const eaveZ = wallH - 1.6;
-    const knuckleZ = wallH + ridgeLift * 0.62;
+    // Universal classic pitched Gable Barn Roof for all barn sizes!
+    const ridgeLift = Math.min(34, Math.max(13, Math.round(shortSpan * 5.2)));
+    const eaveZ = wallH - 0.6;
     const peakZ = wallH + ridgeLift;
-    const ovSide = 0.1;
-    const ovEnd = 0.07;
+    const ovSide = 0.06;
+    const ovEnd = 0.04;
 
     const pt = (wx: number, wy: number, zOff: number): ScreenPoint => {
       const p = vertexToIso(wx, wy, zBase, rot, size);
@@ -3466,13 +4607,10 @@ export function drawBarnRoof(
       r0: ScreenPoint;
       depthY: number;
       sunlit: boolean;
-      steepLower?: boolean;
     }
     interface GableEnd {
       a: ScreenPoint;
       b: ScreenPoint;
-      knuckleA?: ScreenPoint;
-      knuckleB?: ScreenPoint;
       peak: ScreenPoint;
       depthY: number;
     }
@@ -3488,8 +4626,8 @@ export function drawBarnRoof(
     let side1DepthY: number;
     let side0Slopes: RoofSlope[];
     let side1Slopes: RoofSlope[];
-    let side0Rake: [ScreenPoint, ScreenPoint, ScreenPoint?];
-    let side1Rake: [ScreenPoint, ScreenPoint, ScreenPoint?];
+    let side0Rake: [ScreenPoint, ScreenPoint];
+    let side1Rake: [ScreenPoint, ScreenPoint];
 
     if (ridgeAlongX) {
       const midY = (y0 + y1) * 0.5;
@@ -3506,61 +4644,27 @@ export function drawBarnRoof(
       side0DepthY = (nE0.sy + nE1.sy) * 0.5;
       side1DepthY = (sE0.sy + sE1.sy) * 0.5;
 
-      const wA = pt(x0, y0, wallH);
-      const wB = pt(x0, y1, wallH);
-      const wPeak = pt(x0, midY, peakZ - 0.5);
-      const eA = pt(x1, y0, wallH);
-      const eB = pt(x1, y1, wallH);
-      const ePeak = pt(x1, midY, peakZ - 0.5);
+      const gableInset = 0.02;
+      const gableBaseZ = wallH - 1.6;
+      const wA = pt(x0, y0 + gableInset, gableBaseZ);
+      const wB = pt(x0, y1 - gableInset, gableBaseZ);
+      const wPeak = pt(x0, midY, peakZ - 1.2);
+      const eA = pt(x1, y0 + gableInset, gableBaseZ);
+      const eB = pt(x1, y1 - gableInset, gableBaseZ);
+      const ePeak = pt(x1, midY, peakZ - 1.2);
 
-      if (isGambrel) {
-        const knOff = (y1 - y0) * 0.24;
-        const nK0 = pt(x0 - ovEnd, y0 + knOff, knuckleZ);
-        const nK1 = pt(x1 + ovEnd, y0 + knOff, knuckleZ);
-        const sK0 = pt(x0 - ovEnd, y1 - knOff, knuckleZ);
-        const sK1 = pt(x1 + ovEnd, y1 - knOff, knuckleZ);
-        side0Slopes = [
-          { e0: nE0, e1: nE1, r1: nK1, r0: nK0, depthY: side0DepthY, sunlit: false, steepLower: true },
-          { e0: nK0, e1: nK1, r1: rEnd, r0: rStart, depthY: side0DepthY, sunlit: false },
-        ];
-        side1Slopes = [
-          { e0: sE0, e1: sE1, r1: sK1, r0: sK0, depthY: side1DepthY, sunlit: false, steepLower: true },
-          { e0: sK0, e1: sK1, r1: rEnd, r0: rStart, depthY: side1DepthY, sunlit: false },
-        ];
-        side0Rake = [nE0, nK0, nE1];
-        side1Rake = [sE0, sK0, sE1];
-        gables = [
-          {
-            a: wA,
-            b: wB,
-            knuckleA: pt(x0, y0 + knOff, knuckleZ - 0.3),
-            knuckleB: pt(x0, y1 - knOff, knuckleZ - 0.3),
-            peak: wPeak,
-            depthY: (wA.sy + wB.sy) * 0.5,
-          },
-          {
-            a: eA,
-            b: eB,
-            knuckleA: pt(x1, y0 + knOff, knuckleZ - 0.3),
-            knuckleB: pt(x1, y1 - knOff, knuckleZ - 0.3),
-            peak: ePeak,
-            depthY: (eA.sy + eB.sy) * 0.5,
-          },
-        ];
-      } else {
-        side0Slopes = [
-          { e0: nE0, e1: nE1, r1: rEnd, r0: rStart, depthY: side0DepthY, sunlit: false },
-        ];
-        side1Slopes = [
-          { e0: sE0, e1: sE1, r1: rEnd, r0: rStart, depthY: side1DepthY, sunlit: false },
-        ];
-        side0Rake = [nE0, nE1];
-        side1Rake = [sE0, sE1];
-        gables = [
-          { a: wA, b: wB, peak: wPeak, depthY: (wA.sy + wB.sy) * 0.5 },
-          { a: eA, b: eB, peak: ePeak, depthY: (eA.sy + eB.sy) * 0.5 },
-        ];
-      }
+      side0Slopes = [
+        { e0: nE0, e1: nE1, r1: rEnd, r0: rStart, depthY: side0DepthY, sunlit: false },
+      ];
+      side1Slopes = [
+        { e0: sE0, e1: sE1, r1: rEnd, r0: rStart, depthY: side1DepthY, sunlit: false },
+      ];
+      side0Rake = [nE0, nE1];
+      side1Rake = [sE0, sE1];
+      gables = [
+        { a: wA, b: wB, peak: wPeak, depthY: (wA.sy + wB.sy) * 0.5 },
+        { a: eA, b: eB, peak: ePeak, depthY: (eA.sy + eB.sy) * 0.5 },
+      ];
     } else {
       const midX = (x0 + x1) * 0.5;
       rStart = pt(midX, y0 - ovEnd, peakZ);
@@ -3576,61 +4680,27 @@ export function drawBarnRoof(
       side0DepthY = (wE0.sy + wE1.sy) * 0.5;
       side1DepthY = (eE0.sy + eE1.sy) * 0.5;
 
-      const nA = pt(x0, y0, wallH);
-      const nB = pt(x1, y0, wallH);
-      const nPeak = pt(midX, y0, peakZ - 0.5);
-      const sA = pt(x0, y1, wallH);
-      const sB = pt(x1, y1, wallH);
-      const sPeak = pt(midX, y1, peakZ - 0.5);
+      const gableInset = 0.02;
+      const gableBaseZ = wallH - 1.6;
+      const nA = pt(x0 + gableInset, y0, gableBaseZ);
+      const nB = pt(x1 - gableInset, y0, gableBaseZ);
+      const nPeak = pt(midX, y0, peakZ - 1.2);
+      const sA = pt(x0 + gableInset, y1, gableBaseZ);
+      const sB = pt(x1 - gableInset, y1, gableBaseZ);
+      const sPeak = pt(midX, y1, peakZ - 1.2);
 
-      if (isGambrel) {
-        const knOff = (x1 - x0) * 0.24;
-        const wK0 = pt(x0 + knOff, y0 - ovEnd, knuckleZ);
-        const wK1 = pt(x0 + knOff, y1 + ovEnd, knuckleZ);
-        const eK0 = pt(x1 - knOff, y0 - ovEnd, knuckleZ);
-        const eK1 = pt(x1 - knOff, y1 + ovEnd, knuckleZ);
-        side0Slopes = [
-          { e0: wE0, e1: wE1, r1: wK1, r0: wK0, depthY: side0DepthY, sunlit: false, steepLower: true },
-          { e0: wK0, e1: wK1, r1: rEnd, r0: rStart, depthY: side0DepthY, sunlit: false },
-        ];
-        side1Slopes = [
-          { e0: eE0, e1: eE1, r1: eK1, r0: eK0, depthY: side1DepthY, sunlit: false, steepLower: true },
-          { e0: eK0, e1: eK1, r1: rEnd, r0: rStart, depthY: side1DepthY, sunlit: false },
-        ];
-        side0Rake = [wE0, wK0, wE1];
-        side1Rake = [eE0, eK0, eE1];
-        gables = [
-          {
-            a: nA,
-            b: nB,
-            knuckleA: pt(x0 + knOff, y0, knuckleZ - 0.3),
-            knuckleB: pt(x1 - knOff, y0, knuckleZ - 0.3),
-            peak: nPeak,
-            depthY: (nA.sy + nB.sy) * 0.5,
-          },
-          {
-            a: sA,
-            b: sB,
-            knuckleA: pt(x0 + knOff, y1, knuckleZ - 0.3),
-            knuckleB: pt(x1 - knOff, y1, knuckleZ - 0.3),
-            peak: sPeak,
-            depthY: (sA.sy + sB.sy) * 0.5,
-          },
-        ];
-      } else {
-        side0Slopes = [
-          { e0: wE0, e1: wE1, r1: rEnd, r0: rStart, depthY: side0DepthY, sunlit: false },
-        ];
-        side1Slopes = [
-          { e0: eE0, e1: eE1, r1: rEnd, r0: rStart, depthY: side1DepthY, sunlit: false },
-        ];
-        side0Rake = [wE0, wE1];
-        side1Rake = [eE0, eE1];
-        gables = [
-          { a: nA, b: nB, peak: nPeak, depthY: (nA.sy + nB.sy) * 0.5 },
-          { a: sA, b: sB, peak: sPeak, depthY: (sA.sy + sB.sy) * 0.5 },
-        ];
-      }
+      side0Slopes = [
+        { e0: wE0, e1: wE1, r1: rEnd, r0: rStart, depthY: side0DepthY, sunlit: false },
+      ];
+      side1Slopes = [
+        { e0: eE0, e1: eE1, r1: rEnd, r0: rStart, depthY: side1DepthY, sunlit: false },
+      ];
+      side0Rake = [wE0, wE1];
+      side1Rake = [eE0, eE1];
+      gables = [
+        { a: nA, b: nB, peak: nPeak, depthY: (nA.sy + nB.sy) * 0.5 },
+        { a: sA, b: sB, peak: sPeak, depthY: (sA.sy + sB.sy) * 0.5 },
+      ];
     }
 
     // Light comes from upper-left: whichever side has smaller average screen X is more sunlit
@@ -3657,97 +4727,110 @@ export function drawBarnRoof(
       ctx.lineTo(sl.e1.sx, sl.e1.sy + 2.2);
       ctx.stroke();
 
-      // Base shingled roof plane with directional watercolor ridge-to-eave gradient!
-      ctx.beginPath();
-      ctx.moveTo(sl.r0.sx, sl.r0.sy);
-      ctx.lineTo(sl.r1.sx, sl.r1.sy);
-      ctx.lineTo(sl.e1.sx, sl.e1.sy);
-      ctx.lineTo(sl.e0.sx, sl.e0.sy);
-      ctx.closePath();
-      if (isSnowy) {
-        ctx.fillStyle = sl.sunlit ? '#f2f6fa' : '#d8e3ee';
-      } else {
-        const grad = ctx.createLinearGradient(
-          (sl.r0.sx + sl.r1.sx) * 0.5,
-          (sl.r0.sy + sl.r1.sy) * 0.5,
-          (sl.e0.sx + sl.e1.sx) * 0.5,
-          (sl.e0.sy + sl.e1.sy) * 0.5
+      // Hand-painted watercolor cedar shingles projected directly along the 3D gable slope!
+      const texturedRoof =
+        !isSnowy &&
+        fillArchitecturalQuad(
+          ctx,
+          sl.r0,
+          sl.r1,
+          sl.e1,
+          sl.e0,
+          'mat_roof_shingles',
+          Math.max(1, longSpan * 0.52),
+          Math.max(0.75, shortSpan * 0.28),
+          sl.sunlit ? 'rgba(255, 244, 220, 0.06)' : 'rgba(46, 30, 18, 0.20)'
         );
-        if (sl.sunlit) {
-          grad.addColorStop(0, sl.steepLower ? '#aa8663' : '#be9b76');
-          grad.addColorStop(1, sl.steepLower ? '#88674a' : '#9c7a59');
+
+      if (!texturedRoof) {
+        // Fallback directional watercolor ridge-to-eave gradient + courses (Snowy winter or pre-load)
+        ctx.beginPath();
+        ctx.moveTo(sl.r0.sx, sl.r0.sy);
+        ctx.lineTo(sl.r1.sx, sl.r1.sy);
+        ctx.lineTo(sl.e1.sx, sl.e1.sy);
+        ctx.lineTo(sl.e0.sx, sl.e0.sy);
+        ctx.closePath();
+        if (isSnowy) {
+          ctx.fillStyle = sl.sunlit ? '#f2f6fa' : '#d8e3ee';
         } else {
-          grad.addColorStop(0, sl.steepLower ? '#84654a' : '#967658');
-          grad.addColorStop(1, sl.steepLower ? '#694e38' : '#785c44');
+          const grad = ctx.createLinearGradient(
+            (sl.r0.sx + sl.r1.sx) * 0.5,
+            (sl.r0.sy + sl.r1.sy) * 0.5,
+            (sl.e0.sx + sl.e1.sx) * 0.5,
+            (sl.e0.sy + sl.e1.sy) * 0.5
+          );
+          if (sl.sunlit) {
+            grad.addColorStop(0, '#be9b76');
+            grad.addColorStop(1, '#9c7a59');
+          } else {
+            grad.addColorStop(0, '#967658');
+            grad.addColorStop(1, '#785c44');
+          }
+          ctx.fillStyle = grad;
         }
-        ctx.fillStyle = grad;
-      }
-      ctx.fill();
+        ctx.fill();
 
-      // Hand-painted multi-tone individual cedar shakes aligned strictly along the 3D roof slope!
-      const courses = sl.steepLower
-        ? Math.max(4, Math.min(7, shortSpan + 2))
-        : Math.max(5, Math.min(9, shortSpan + 3));
-      const tabs = Math.max(6, longSpan * 3);
-      if (!isSnowy) {
-        for (let c = 0; c < courses; c++) {
-          const v0 = c / courses;
-          const v1 = (c + 1) / courses;
-          const stagger = (c % 2) * 0.5;
-          for (let t = 0; t < tabs; t++) {
-            const hash = ((c * 31 + t * 17 + (sl.steepLower ? 7 : 0)) ^ (t * 13)) & 7;
-            if (hash > 2) continue;
-            const u0 = Math.max(0.005, (t + stagger) / tabs);
-            const u1 = Math.min(0.995, (t + 1 + stagger) / tabs);
-            if (u1 <= u0 + 0.01) continue;
-            ctx.fillStyle =
-              hash === 0
-                ? 'rgba(235, 208, 166, 0.24)'
-                : hash === 1
-                  ? 'rgba(72, 48, 30, 0.22)'
-                  : 'rgba(196, 152, 102, 0.18)';
-            ctx.beginPath();
-            ctx.moveTo(bX(u0, v0), bY(u0, v0));
-            ctx.lineTo(bX(u1, v0), bY(u1, v0));
-            ctx.lineTo(bX(u1, v1), bY(u1, v1));
-            ctx.lineTo(bX(u0, v1), bY(u0, v1));
-            ctx.closePath();
-            ctx.fill();
+        const courses = Math.max(5, Math.min(9, shortSpan + 3));
+        const tabs = Math.max(6, longSpan * 3);
+        if (!isSnowy) {
+          for (let c = 0; c < courses; c++) {
+            const v0 = c / courses;
+            const v1 = (c + 1) / courses;
+            const stagger = (c % 2) * 0.5;
+            for (let t = 0; t < tabs; t++) {
+              const hash = ((c * 31 + t * 17) ^ (t * 13)) & 7;
+              if (hash > 2) continue;
+              const u0 = Math.max(0.005, (t + stagger) / tabs);
+              const u1 = Math.min(0.995, (t + 1 + stagger) / tabs);
+              if (u1 <= u0 + 0.01) continue;
+              ctx.fillStyle =
+                hash === 0
+                  ? 'rgba(235, 208, 166, 0.24)'
+                  : hash === 1
+                    ? 'rgba(72, 48, 30, 0.22)'
+                    : 'rgba(196, 152, 102, 0.18)';
+              ctx.beginPath();
+              ctx.moveTo(bX(u0, v0), bY(u0, v0));
+              ctx.lineTo(bX(u1, v0), bY(u1, v0));
+              ctx.lineTo(bX(u1, v1), bY(u1, v1));
+              ctx.lineTo(bX(u0, v1), bY(u0, v1));
+              ctx.closePath();
+              ctx.fill();
+            }
           }
         }
-      }
 
-      // Crisp overlapping shingle course lines + staggered vertical shake joints
-      ctx.strokeStyle = isSnowy
-        ? 'rgba(130, 155, 178, 0.30)'
-        : sl.sunlit
-          ? 'rgba(64, 46, 30, 0.42)'
-          : 'rgba(44, 30, 18, 0.50)';
-      ctx.lineWidth = 0.85;
-      ctx.beginPath();
-      for (let c = 1; c < courses; c++) {
-        const v = c / courses;
-        ctx.moveTo(bX(0, v), bY(0, v));
-        ctx.lineTo(bX(1, v), bY(1, v));
-      }
-      if (!isSnowy) {
-        for (let c = 0; c < courses; c++) {
-          const v0 = c / courses;
-          const v1 = (c + 1) / courses;
-          const stagger = (c % 2) * 0.5;
-          for (let t = 1; t < tabs; t++) {
-            const u = (t + stagger) / tabs;
-            if (u <= 0.02 || u >= 0.98) continue;
-            ctx.moveTo(bX(u, v0), bY(u, v0));
-            ctx.lineTo(bX(u, v1), bY(u, v1));
+        ctx.strokeStyle = isSnowy
+          ? 'rgba(130, 155, 178, 0.30)'
+          : sl.sunlit
+            ? 'rgba(64, 46, 30, 0.42)'
+            : 'rgba(44, 30, 18, 0.50)';
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        for (let c = 1; c < courses; c++) {
+          const v = c / courses;
+          ctx.moveTo(bX(0, v), bY(0, v));
+          ctx.lineTo(bX(1, v), bY(1, v));
+        }
+        if (!isSnowy) {
+          for (let c = 0; c < courses; c++) {
+            const v0 = c / courses;
+            const v1 = (c + 1) / courses;
+            const stagger = (c % 2) * 0.5;
+            for (let t = 1; t < tabs; t++) {
+              const u = (t + stagger) / tabs;
+              if (u <= 0.02 || u >= 0.98) continue;
+              ctx.moveTo(bX(u, v0), bY(u, v0));
+              ctx.lineTo(bX(u, v1), bY(u, v1));
+            }
           }
         }
+        ctx.stroke();
       }
-      ctx.stroke();
 
       // Warm sepia fascia drip-edge outline along eave & rakes
       ctx.strokeStyle = isSnowy ? '#8ea5b8' : STORYBOOK_INK_PRIMARY;
-      ctx.lineWidth = 1.25;
+      ctx.lineWidth = 1.15;
       ctx.beginPath();
       ctx.moveTo(sl.r0.sx, sl.r0.sy);
       ctx.lineTo(sl.e0.sx, sl.e0.sy);
@@ -3756,186 +4839,183 @@ export function drawBarnRoof(
       ctx.stroke();
     };
 
-    // 1. Back roof slope(s)
+    // 1. Back gable roof slope
     for (const sl of backSlopes) drawShingledSlope(sl);
 
-    // 2. Front gable end (classic triangle on compact gable barns, 5-point pentagon on gambrel barns!)
+    // 2. Front classic pitched gable triangle (skinned with mat_barn_siding + illustrated hayloft & peak truss!)
     const fgMidX = (frontGable.a.sx + frontGable.b.sx) * 0.5;
     const barnMidX = (rStart.sx + rEnd.sx) * 0.5;
     const gableRightFacing = fgMidX >= barnMidX;
-    ctx.beginPath();
-    ctx.moveTo(frontGable.a.sx, frontGable.a.sy);
-    ctx.lineTo(frontGable.b.sx, frontGable.b.sy);
-    if (frontGable.knuckleB && frontGable.knuckleA) {
-      ctx.lineTo(frontGable.knuckleB.sx, frontGable.knuckleB.sy);
-      ctx.lineTo(frontGable.peak.sx, frontGable.peak.sy);
-      ctx.lineTo(frontGable.knuckleA.sx, frontGable.knuckleA.sy);
-    } else {
-      ctx.lineTo(frontGable.peak.sx, frontGable.peak.sy);
-    }
-    ctx.closePath();
-    ctx.fillStyle = gableRightFacing
-      ? STORYBOOK_MATERIALS.barnRedShadow
-      : STORYBOOK_MATERIALS.barnRedBase;
-    ctx.fill();
+    const gableShadeKey = gableRightFacing ? 'right' : 'none';
+    const [gLeft, gRight] =
+      frontGable.a.sx <= frontGable.b.sx ? [frontGable.a, frontGable.b] : [frontGable.b, frontGable.a];
 
-    // Subtle vertical siding boards on gable/gambrel end
-    ctx.strokeStyle = 'rgba(56, 20, 14, 0.22)';
-    ctx.lineWidth = 0.72;
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(gLeft.sx, gLeft.sy);
+    ctx.lineTo(gRight.sx, gRight.sy);
+    ctx.lineTo(frontGable.peak.sx, frontGable.peak.sy);
+    ctx.closePath();
+    const gableSiding = getArchitecturalMaterialCanvas('mat_barn_siding');
+    if (gableSiding && typeof DOMMatrix !== 'undefined') {
+      ctx.clip();
+      const gTopL = { sx: gLeft.sx, sy: gLeft.sy - ridgeLift };
+      const gTopR = { sx: gRight.sx, sy: gRight.sy - ridgeLift };
+      fillArchitecturalQuad(
+        ctx,
+        gTopL,
+        gTopR,
+        gRight,
+        gLeft,
+        'mat_barn_siding',
+        Math.max(0.7, shortSpan * 0.55),
+        Math.max(0.4, ridgeLift / 50),
+        gableRightFacing ? 'rgba(54, 18, 12, 0.22)' : 'rgba(255, 240, 224, 0.05)'
+      );
+    } else {
+      ctx.fillStyle = gableRightFacing
+        ? STORYBOOK_MATERIALS.barnRedShadow
+        : STORYBOOK_MATERIALS.barnRedBase;
+      ctx.fill();
+    }
+    ctx.restore();
+
+    // Subtle vertical siding seams on gable triangle
+    ctx.strokeStyle = 'rgba(56, 20, 14, 0.20)';
+    ctx.lineWidth = 0.68;
     ctx.beginPath();
     for (let k = 1; k <= 5; k++) {
       const t = k / 6;
-      const bx = frontGable.a.sx + (frontGable.b.sx - frontGable.a.sx) * t;
-      const by = frontGable.a.sy + (frontGable.b.sy - frontGable.a.sy) * t;
-      let tx: number;
-      let ty: number;
-      if (frontGable.knuckleA && frontGable.knuckleB) {
-        if (t <= 0.24) {
-          const f = t / 0.24;
-          tx = frontGable.a.sx + (frontGable.knuckleA.sx - frontGable.a.sx) * f;
-          ty = frontGable.a.sy + (frontGable.knuckleA.sy - frontGable.a.sy) * f;
-        } else if (t <= 0.5) {
-          const f = (t - 0.24) / 0.26;
-          tx = frontGable.knuckleA.sx + (frontGable.peak.sx - frontGable.knuckleA.sx) * f;
-          ty = frontGable.knuckleA.sy + (frontGable.peak.sy - frontGable.knuckleA.sy) * f;
-        } else if (t <= 0.76) {
-          const f = (t - 0.5) / 0.26;
-          tx = frontGable.peak.sx + (frontGable.knuckleB.sx - frontGable.peak.sx) * f;
-          ty = frontGable.peak.sy + (frontGable.knuckleB.sy - frontGable.peak.sy) * f;
-        } else {
-          const f = (t - 0.76) / 0.24;
-          tx = frontGable.knuckleB.sx + (frontGable.b.sx - frontGable.knuckleB.sx) * f;
-          ty = frontGable.knuckleB.sy + (frontGable.b.sy - frontGable.knuckleB.sy) * f;
-        }
-      } else {
-        const topT = t <= 0.5 ? t * 2 : (1 - t) * 2;
-        tx =
-          t <= 0.5
-            ? frontGable.a.sx + (frontGable.peak.sx - frontGable.a.sx) * topT
-            : frontGable.b.sx + (frontGable.peak.sx - frontGable.b.sx) * topT;
-        ty =
-          t <= 0.5
-            ? frontGable.a.sy + (frontGable.peak.sy - frontGable.a.sy) * topT
-            : frontGable.b.sy + (frontGable.peak.sy - frontGable.b.sy) * topT;
-      }
+      const bx = gLeft.sx + (gRight.sx - gLeft.sx) * t;
+      const by = gLeft.sy + (gRight.sy - gLeft.sy) * t;
+      const topT = t <= 0.5 ? t * 2 : (1 - t) * 2;
+      const tx =
+        t <= 0.5
+          ? gLeft.sx + (frontGable.peak.sx - gLeft.sx) * topT
+          : gRight.sx + (frontGable.peak.sx - gRight.sx) * topT;
+      const ty =
+        t <= 0.5
+          ? gLeft.sy + (frontGable.peak.sy - gLeft.sy) * topT
+          : gRight.sy + (frontGable.peak.sy - gRight.sy) * topT;
       ctx.moveTo(bx, by);
       ctx.lineTo(tx, ty);
     }
     ctx.stroke();
 
-    // Classic cream-framed hayloft door / hay window in front gable
+    // Illustrated gable hayloft doors + golden hay + pulley hood (centered cleanly inside front gable)
+    const modHayloft = getModularArchSprite('roof_gable_hayloft', gableShadeKey);
+    const modFinial = getModularArchSprite('roof_gable_finial', gableShadeKey);
+
     if (shortSpan >= 3) {
-      const loftBotL_x = frontGable.a.sx + (frontGable.b.sx - frontGable.a.sx) * 0.39;
-      const loftBotL_y = frontGable.a.sy + (frontGable.b.sy - frontGable.a.sy) * 0.39 - 2.2;
-      const loftBotR_x = frontGable.a.sx + (frontGable.b.sx - frontGable.a.sx) * 0.61;
-      const loftBotR_y = frontGable.a.sy + (frontGable.b.sy - frontGable.a.sy) * 0.61 - 2.2;
-      const loftH = Math.min(12.5, ridgeLift * 0.48);
-      // Warm dark loft interior with golden hay bale peek inside
-      ctx.fillStyle = '#4e271b';
-      ctx.beginPath();
-      ctx.moveTo(loftBotL_x, loftBotL_y);
-      ctx.lineTo(loftBotR_x, loftBotR_y);
-      ctx.lineTo(loftBotR_x, loftBotR_y - loftH);
-      ctx.lineTo(loftBotL_x, loftBotL_y - loftH);
-      ctx.closePath();
-      ctx.fill();
-
-      // Golden hay mound peeking from bottom half of hayloft opening
-      ctx.fillStyle = STORYBOOK_MATERIALS.strawGold;
-      ctx.beginPath();
-      ctx.moveTo(loftBotL_x + 1, loftBotL_y - 0.5);
-      ctx.lineTo(loftBotR_x - 1, loftBotR_y - 0.5);
-      ctx.lineTo(loftBotR_x - 1.5, loftBotR_y - loftH * 0.46);
-      ctx.lineTo(loftBotL_x + 1.5, loftBotL_y - loftH * 0.42);
-      ctx.closePath();
-      ctx.fill();
-
-      // Cream hayloft frame & cross mullion
-      ctx.strokeStyle = STORYBOOK_MATERIALS.creamWoodBase;
-      ctx.lineWidth = 1.4;
-      ctx.beginPath();
-      ctx.moveTo(loftBotL_x, loftBotL_y);
-      ctx.lineTo(loftBotR_x, loftBotR_y);
-      ctx.lineTo(loftBotR_x, loftBotR_y - loftH);
-      ctx.lineTo(loftBotL_x, loftBotL_y - loftH);
-      ctx.closePath();
-      ctx.stroke();
-
-      const lmx = (loftBotL_x + loftBotR_x) * 0.5;
-      const lmy = (loftBotL_y + loftBotR_y) * 0.5;
-      ctx.lineWidth = 0.85;
-      ctx.beginPath();
-      ctx.moveTo(lmx, lmy);
-      ctx.lineTo(lmx, lmy - loftH);
-      ctx.moveTo(loftBotL_x, loftBotL_y - loftH * 0.5);
-      ctx.lineTo(loftBotR_x, loftBotR_y - loftH * 0.5);
-      ctx.stroke();
+      const loftSpan = Math.min(0.32, 0.86 / shortSpan);
+      const t0 = 0.5 - loftSpan * 0.5;
+      const t1 = 0.5 + loftSpan * 0.5;
+      const loftL: ScreenPoint = {
+        sx: gLeft.sx + (gRight.sx - gLeft.sx) * t0,
+        sy: gLeft.sy + (gRight.sy - gLeft.sy) * t0 - 1.2,
+      };
+      const loftR: ScreenPoint = {
+        sx: gLeft.sx + (gRight.sx - gLeft.sx) * t1,
+        sy: gLeft.sy + (gRight.sy - gLeft.sy) * t1 - 1.2,
+      };
+      const loftH = Math.min(20, ridgeLift * 0.62);
+      if (modHayloft) {
+        drawShearedArchSprite(ctx, modHayloft, loftL, loftR, 0, loftH);
+      } else {
+        ctx.fillStyle = '#4e271b';
+        ctx.beginPath();
+        ctx.moveTo(loftL.sx, loftL.sy);
+        ctx.lineTo(loftR.sx, loftR.sy);
+        ctx.lineTo(loftR.sx, loftR.sy - loftH);
+        ctx.lineTo(loftL.sx, loftL.sy - loftH);
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = STORYBOOK_MATERIALS.creamWoodBase;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
     }
 
-    // Warm cream timber horizontal band along eave line
-    ctx.strokeStyle = STORYBOOK_MATERIALS.creamWoodBase;
-    ctx.lineWidth = 1.45;
-    ctx.beginPath();
-    ctx.moveTo(frontGable.a.sx, frontGable.a.sy);
-    ctx.lineTo(frontGable.b.sx, frontGable.b.sy);
-    ctx.stroke();
+    // Illustrated decorative king-post gable peak truss tucked cleanly beneath the gable apex!
+    if (modFinial) {
+      const trussFrac = shortSpan >= 4 ? 0.36 : 0.44;
+      const pL: ScreenPoint = {
+        sx: frontGable.peak.sx + (gLeft.sx - frontGable.peak.sx) * trussFrac,
+        sy: frontGable.peak.sy + (gLeft.sy - frontGable.peak.sy) * trussFrac + 1.2,
+      };
+      const pR: ScreenPoint = {
+        sx: frontGable.peak.sx + (gRight.sx - frontGable.peak.sx) * trussFrac,
+        sy: frontGable.peak.sy + (gRight.sy - frontGable.peak.sy) * trussFrac + 1.2,
+      };
+      const trussDy = ridgeLift * trussFrac;
+      drawShearedArchSprite(ctx, modFinial, pL, pR, -trussDy * 0.14, trussDy);
+    }
 
-    // 3. Front roof slope(s) — upper slope first, then steep lower slope toward camera!
-    for (let i = frontSlopes.length - 1; i >= 0; i--) drawShingledSlope(frontSlopes[i]);
+    // 3. Front gable roof slope
+    for (const sl of frontSlopes) drawShingledSlope(sl);
 
-    // 4. Warm cream timber bargeboard trim capping the front gable/gambrel roof rake
+    // 4. Illustrated cream timber bargeboard trim capping the front gable roof rakes & front eave!
     const frontRakeAtStart =
       Math.hypot(rStart.sx - frontGable.peak.sx, rStart.sy - frontGable.peak.sy) <
       Math.hypot(rEnd.sx - frontGable.peak.sx, rEnd.sy - frontGable.peak.sy);
     const frontRakePeak = frontRakeAtStart ? rStart : rEnd;
-    ctx.strokeStyle = STORYBOOK_MATERIALS.creamWoodBase;
-    ctx.lineWidth = 1.75;
-    ctx.lineJoin = 'round';
-    ctx.beginPath();
-    if (isGambrel) {
-      const backLower = backSlopes[0];
-      const backUpper = backSlopes[1];
-      const frontLower = frontSlopes[0];
-      const frontUpper = frontSlopes[1];
-      const bE = frontRakeAtStart ? backLower.e0 : backLower.e1;
-      const bK = frontRakeAtStart ? backUpper.e0 : backUpper.e1;
-      const fK = frontRakeAtStart ? frontUpper.e0 : frontUpper.e1;
-      const fE = frontRakeAtStart ? frontLower.e0 : frontLower.e1;
-      ctx.moveTo(bE.sx, bE.sy + 1.1);
-      ctx.lineTo(bK.sx, bK.sy + 1.1);
-      ctx.lineTo(frontRakePeak.sx, frontRakePeak.sy + 1.1);
-      ctx.lineTo(fK.sx, fK.sy + 1.1);
-      ctx.lineTo(fE.sx, fE.sy + 1.1);
+    const bE = frontRakeAtStart ? side0Rake[0] : side0Rake[1];
+    const fE = frontRakeAtStart ? side1Rake[0] : side1Rake[1];
+    const bargeSun = getModularArchSprite('roof_bargeboard', 'none');
+    const bargeShade = getModularArchSprite('roof_bargeboard', 'right');
+    if (bargeSun && bargeShade) {
+      const frontSl = frontSlopes[0];
+      const eaveSprite = frontSl.sunlit ? bargeSun : bargeShade;
+      // Front overhanging eave fascia board (cropped to exact solid wood ends)
+      drawShearedArchSprite(ctx, eaveSprite, frontSl.e0, frontSl.e1, -1.6, 0.7, 0.025, 0.975);
+      // Left and right sloping gable bargeboard rakes meeting cleanly at the peak
+      const rakeSprite = gableRightFacing ? bargeShade : bargeSun;
+      drawShearedArchSprite(ctx, rakeSprite, bE, frontRakePeak, -1.9, 0.9, 0.025, 0.975);
+      drawShearedArchSprite(ctx, rakeSprite, frontRakePeak, fE, -1.9, 0.9, 0.025, 0.975);
     } else {
-      const bE = frontRakeAtStart ? side0Rake[0] : side0Rake[1];
-      const fE = frontRakeAtStart ? side1Rake[0] : side1Rake[1];
+      ctx.strokeStyle = STORYBOOK_MATERIALS.creamWoodBase;
+      ctx.lineWidth = 1.75;
+      ctx.lineJoin = 'round';
+      ctx.beginPath();
       ctx.moveTo(bE.sx, bE.sy + 1.1);
       ctx.lineTo(frontRakePeak.sx, frontRakePeak.sy + 1.1);
       ctx.lineTo(fE.sx, fE.sy + 1.1);
+      ctx.stroke();
     }
-    ctx.stroke();
 
-    // 5. Raised cedar ridge cap beam running along the peak
+    // 5. Crisp minimal ridge seam where the two shingled slopes meet (matches maintenance_shed roof peak)
     ctx.strokeStyle = isSnowy ? '#a0b5c7' : STORYBOOK_INK_PRIMARY;
-    ctx.lineWidth = 2.8;
+    ctx.lineWidth = 1.35;
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(rStart.sx, rStart.sy);
     ctx.lineTo(rEnd.sx, rEnd.sy);
     ctx.stroke();
 
-    ctx.strokeStyle = isSnowy ? '#f7fbff' : STORYBOOK_MATERIALS.shingleHi;
-    ctx.lineWidth = 1.4;
+    ctx.strokeStyle = isSnowy ? '#f7fbff' : 'rgba(244, 222, 184, 0.42)';
+    ctx.lineWidth = 0.85;
     ctx.beginPath();
-    ctx.moveTo(rStart.sx, rStart.sy - 0.5);
-    ctx.lineTo(rEnd.sx, rEnd.sy - 0.5);
+    ctx.moveTo(rStart.sx, rStart.sy - 0.65);
+    ctx.lineTo(rEnd.sx, rEnd.sy - 0.65);
     ctx.stroke();
     ctx.lineCap = 'butt';
 
-    // 6. Proud Storybook Cupola (crimson collar + cream louvered lantern + shingled spire + golden horse weathervane!)
+    // 6. Proud Storybook Cupola (illustrated WebP cupola with golden horse weathervane + procedural fallback)
     if (shortSpan >= 3 && longSpan >= 3) {
       const cx = (rStart.sx + rEnd.sx) * 0.5;
       const cy = (rStart.sy + rEnd.sy) * 0.5;
+      const illusCupola = getBiomeIllustratedSprite('fences_fixtures', 'barn_cupola', 'meadow', isSnowy);
+      if (illusCupola) {
+        const cw = illusCupola.logicalW * 0.88;
+        const ch = illusCupola.logicalH * 0.88;
+        ctx.drawImage(
+          illusCupola.canvas,
+          cx - cw * illusCupola.anchorX,
+          cy - ch * illusCupola.anchorY + 8,
+          cw,
+          ch
+        );
+      } else {
 
       // Crimson timber base skirt straddling the roof ridge
       ctx.fillStyle = STORYBOOK_MATERIALS.barnRedBase;
@@ -4083,6 +5163,7 @@ export function drawBarnRoof(
       ctx.fill();
       ctx.stroke();
       ctx.restore();
+      }
     }
     return;
   }
@@ -4262,6 +5343,8 @@ export function drawTileObject(
     stallDoorOpen?: number;
     /** Unified wind sway value in [-1.35, 1.35] for trees, flowers & flags */
     windSway?: number;
+    /** True during snowy winter weather so illustrated trees/rocks/fixtures gain crisp snow caps */
+    isSnowy?: boolean;
   }
 ): void {
   if (type === 'none') return;
@@ -4281,6 +5364,369 @@ export function drawTileObject(
     const offLy = edgeSide === 2 ? curbDist : edgeSide === 0 ? -curbDist : 0;
     cx = cx + offLx - offLy;
     cy = cy + (offLx + offLy) * 0.5;
+  }
+
+  // Phase 3 & Phase 4: High-DPI Illustrated WebP Sprite Atlas Rendering (10-biome & snow tint masks + wind sway)
+  const biome: BiomeId = meta?.biome ?? 'meadow';
+  const isSnowy = Boolean(meta?.isSnowy);
+  const seed = meta?.tileSeed ?? 0;
+  const sway = meta?.windSway ?? 0;
+
+  const drawIllustratedProp = (
+    atlas: 'foliage_nature' | 'fences_fixtures',
+    frame: string,
+    scaleMult: number,
+    shadowRx: number,
+    shadowRy: number,
+    flipX = false,
+    windShear = 0,
+    yOffset = 0
+  ): boolean => {
+    const sprite = getBiomeIllustratedSprite(atlas, frame, biome, isSnowy);
+    if (!sprite) return false;
+    if (shadowRx > 0) {
+      ctx.fillStyle = 'rgba(54, 62, 36, 0.22)';
+      ctx.beginPath();
+      ctx.ellipse(cx + 2.5, cy + 1.8 + yOffset * 0.2, shadowRx, shadowRy, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const dw = sprite.logicalW * scaleMult;
+    const dh = sprite.logicalH * scaleMult;
+    ctx.save();
+    ctx.translate(cx, cy + yOffset);
+    if (Math.abs(windShear) > 0.0005) {
+      ctx.transform(1, 0, windShear, 1, 0, 0);
+    }
+    if (flipX) {
+      ctx.scale(-1, 1);
+    }
+    ctx.drawImage(sprite.canvas, -dw * sprite.anchorX, -dh * sprite.anchorY, dw, dh);
+    ctx.restore();
+    ctx.restore();
+    return true;
+  };
+
+  if (type === 'tree_oak') {
+    const frame =
+      biome === 'desert' ? 'tree_saguaro' : biome === 'tuscany' && (seed & 1) === 1 ? 'tree_cypress' : 'tree_oak';
+    const scaleVar = 0.94 + ((seed % 5) * 0.032);
+    if (drawIllustratedProp('foliage_nature', frame, scaleVar, 18 * scaleVar, 8.8 * scaleVar, (seed & 2) !== 0, sway * 0.036, 2)) {
+      return;
+    }
+  } else if (type === 'tree_pine') {
+    const frame = biome === 'desert' ? 'tree_saguaro' : biome === 'tuscany' ? 'tree_cypress' : 'tree_pine';
+    const scaleVar = 0.92 + ((seed % 5) * 0.035);
+    if (drawIllustratedProp('foliage_nature', frame, scaleVar, 15 * scaleVar, 7.2 * scaleVar, (seed & 1) !== 0, sway * 0.028, 3)) {
+      return;
+    }
+  } else if (type === 'rock_boulder') {
+    const scaleVar = 0.88 + ((seed % 4) * 0.06);
+    if (drawIllustratedProp('foliage_nature', 'rock_boulder', scaleVar, 14 * scaleVar, 6.8 * scaleVar, (seed & 1) !== 0, 0, 3)) {
+      return;
+    }
+  } else if (type === 'rock_outcrop') {
+    const scaleVar = 0.86 + ((seed % 3) * 0.04);
+    if (drawIllustratedProp('foliage_nature', 'rock_outcrop', scaleVar, 16 * scaleVar, 7.8 * scaleVar, (seed & 1) !== 0, 0, 3)) {
+      return;
+    }
+  } else if (type === 'flowers') {
+    const wilted = (meta?.flowerWater ?? 100) < 35;
+    if (wilted) ctx.globalAlpha = alpha * 0.65;
+    if (drawIllustratedProp('foliage_nature', 'flowers', 0.92, 10, 4.8, (seed & 1) !== 0, sway * 0.04, 2)) {
+      return;
+    }
+  } else if (type === 'run_in_shed') {
+    const isBack = facing === 1 || facing === 2;
+    const flip = facing === 0 || facing === 2;
+    if (
+      drawIllustratedProp(
+        'fences_fixtures',
+        isBack ? 'run_in_shed_back' : 'run_in_shed',
+        0.78,
+        19,
+        9.2,
+        flip,
+        0,
+        4
+      )
+    ) {
+      return;
+    }
+  } else if (type === 'hay_feeder') {
+    if (drawIllustratedProp('fences_fixtures', 'hay_feeder', 0.82, 14.5, 7.0, false, 0, 4)) {
+      return;
+    }
+  } else if (type === 'water_trough') {
+    if (drawIllustratedProp('fences_fixtures', 'water_trough', 0.88, 12, 5.8, facing === 1 || facing === 3, 0, 3)) {
+      return;
+    }
+  } else if (type === 'auto_waterer') {
+    if (drawIllustratedProp('fences_fixtures', 'auto_waterer', 0.82, 8, 4.0, false, 0, 3)) {
+      return;
+    }
+  } else if (type === 'grandstand') {
+    const isBack = facing === 1 || facing === 2;
+    const flip = facing === 0 || facing === 2;
+    if (
+      drawIllustratedProp(
+        'fences_fixtures',
+        isBack ? 'grandstand_back' : 'grandstand',
+        0.76,
+        19,
+        9.2,
+        flip,
+        0,
+        1
+      )
+    ) {
+      return;
+    }
+  } else if (type === 'treat_stand') {
+    if (drawIllustratedProp('fences_fixtures', 'treat_stand', 0.84, 15, 7.2, facing === 1 || facing === 2, 0, 3)) {
+      return;
+    }
+  } else if (type === 'trailhead') {
+    if (drawIllustratedProp('fences_fixtures', 'trailhead', 0.88, 14, 6.6, false, 0, 5)) {
+      return;
+    }
+  } else if (type === 'bench') {
+    const side = meta?.pathEdgeSide ?? facing;
+    const isBack = side === 1 || side === 2;
+    const flip = side === 0 || side === 2;
+    if (
+      drawIllustratedProp(
+        'fences_fixtures',
+        isBack ? 'bench_back' : 'bench',
+        0.86,
+        10,
+        4.6,
+        flip,
+        0,
+        3
+      )
+    ) {
+      return;
+    }
+  } else if (type === 'maintenance_shed') {
+    const modDoorWall = getModularArchSprite('shed_door_wall', 'none');
+    const modWinWall = getModularArchSprite('barn_window_seg', 'right');
+    const modBargeSun = getModularArchSprite('roof_bargeboard', 'none');
+    const modBargeShade = getModularArchSprite('roof_bargeboard', 'right');
+    if (modDoorWall && modWinWall) {
+      // Exact 2:1 isometric modular maintenance shed matching barn wallH = 42 and flush with the 64x32 tile edges!
+      const shedH = 42;
+      const eaveZ = shedH - 0.6;
+      const peakZ = shedH + 11.5;
+      const half = 16.0;
+      const ovSide = 1.6;
+      const ovEnd = 1.2;
+      const sPt = (lx: number, ly: number, lz = 0): ScreenPoint => ({
+        sx: cx + lx - ly,
+        sy: cy + (lx + ly) * 0.5 - lz,
+      });
+
+      // Soft ground contact shadow under the 2:1 foundation
+      ctx.save();
+      ctx.fillStyle = 'rgba(42, 32, 22, 0.22)';
+      ctx.beginPath();
+      const sh0 = sPt(-half - 0.8, -half - 0.8);
+      const sh1 = sPt(half + 1.4, -half - 0.8);
+      const sh2 = sPt(half + 1.4, half + 1.1);
+      const sh3 = sPt(-half - 0.8, half + 1.1);
+      ctx.moveTo(sh0.sx, sh0.sy);
+      ctx.lineTo(sh1.sx, sh1.sy);
+      ctx.lineTo(sh2.sx, sh2.sy);
+      ctx.lineTo(sh3.sx, sh3.sy);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      const pW = sPt(-half, half);
+      const pS = sPt(half, half);
+      const pE = sPt(half, -half);
+
+      // Front-left sunlit utility door wall (z = 0..42) & front-right shaded window wall (z = 0..42)
+      const doorOnRight = facing === 1 || facing === 3;
+      if (doorOnRight) {
+        const winSun = getModularArchSprite('barn_window_seg', 'none') ?? modWinWall;
+        const doorShade = getModularArchSprite('shed_door_wall', 'right') ?? modDoorWall;
+        drawShearedArchSprite(ctx, winSun, pW, pS, 0, shedH, 0.025, 0.975);
+        drawShearedArchSprite(ctx, doorShade, pS, pE, 0, shedH, 0.025, 0.975);
+      } else {
+        drawShearedArchSprite(ctx, modDoorWall, pW, pS, 0, shedH, 0.025, 0.975);
+        drawShearedArchSprite(ctx, modWinWall, pS, pE, 0, shedH, 0.025, 0.975);
+      }
+
+      // Matching cedar-shingled 2:1 gable roof (eaveZ = 41.4, ridge along ly with front gable over front-left wall)
+      const rBack = sPt(0, -half - ovEnd, peakZ);
+      const rFront = sPt(0, half + ovEnd, peakZ);
+      const bE0 = sPt(-half - ovSide, -half - ovEnd, eaveZ);
+      const bE1 = sPt(-half - ovSide, half + ovEnd, eaveZ);
+      const fE0 = sPt(half + ovSide, -half - ovEnd, eaveZ);
+      const fE1 = sPt(half + ovSide, half + ovEnd, eaveZ);
+
+      const drawShedSlope = (r0: ScreenPoint, r1: ScreenPoint, e1: ScreenPoint, e0: ScreenPoint, sunlit: boolean) => {
+        const textured =
+          !isSnowy &&
+          fillArchitecturalQuad(
+            ctx,
+            r0,
+            r1,
+            e1,
+            e0,
+            'mat_roof_shingles',
+            0.55,
+            0.34,
+            sunlit ? 'rgba(255, 244, 220, 0.06)' : 'rgba(46, 30, 18, 0.22)'
+          );
+        if (!textured) {
+          ctx.fillStyle = isSnowy ? (sunlit ? '#f2f6fa' : '#d8e3ee') : sunlit ? '#b48f6b' : '#85664b';
+          ctx.beginPath();
+          ctx.moveTo(r0.sx, r0.sy);
+          ctx.lineTo(r1.sx, r1.sy);
+          ctx.lineTo(e1.sx, e1.sy);
+          ctx.lineTo(e0.sx, e0.sy);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.strokeStyle = isSnowy ? '#8ea5b8' : STORYBOOK_INK_PRIMARY;
+        ctx.lineWidth = 1.05;
+        ctx.beginPath();
+        ctx.moveTo(r0.sx, r0.sy);
+        ctx.lineTo(e0.sx, e0.sy);
+        ctx.lineTo(e1.sx, e1.sy);
+        ctx.lineTo(r1.sx, r1.sy);
+        ctx.stroke();
+      };
+
+      // 1. Back-left slope
+      drawShedSlope(rBack, rFront, bE1, bE0, true);
+
+      // 2. Front-left red gable triangle (clipped strictly inside the triangle under the roof rakes!)
+      const gL = sPt(-half + 0.6, half, shedH - 1.6);
+      const gR = sPt(half - 0.6, half, shedH - 1.6);
+      const gPeak = sPt(0, half, peakZ - 1.2);
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(gL.sx, gL.sy);
+      ctx.lineTo(gR.sx, gR.sy);
+      ctx.lineTo(gPeak.sx, gPeak.sy);
+      ctx.closePath();
+      const shedSiding = getArchitecturalMaterialCanvas('mat_barn_siding');
+      if (shedSiding && typeof DOMMatrix !== 'undefined') {
+        ctx.clip();
+        fillArchitecturalQuad(
+          ctx,
+          { sx: gL.sx, sy: gL.sy - (peakZ - shedH) },
+          { sx: gR.sx, sy: gR.sy - (peakZ - shedH) },
+          gR,
+          gL,
+          'mat_barn_siding',
+          0.6,
+          0.35,
+          'rgba(255, 240, 224, 0.05)'
+        );
+      } else {
+        ctx.fillStyle = STORYBOOK_MATERIALS.barnRedBase;
+        ctx.fill();
+      }
+      ctx.restore();
+
+      // 3. Front-right shingled slope
+      drawShedSlope(rBack, rFront, fE1, fE0, false);
+
+      // 4. Matching cream bargeboard trim along front-right eave & front-left gable rakes
+      if (modBargeSun && modBargeShade) {
+        drawShearedArchSprite(ctx, modBargeShade, fE0, fE1, -1.6, 0.6, 0.025, 0.975);
+        drawShearedArchSprite(ctx, modBargeSun, bE1, rFront, -1.8, 0.8, 0.025, 0.975);
+        drawShearedArchSprite(ctx, modBargeSun, rFront, fE1, -1.8, 0.8, 0.025, 0.975);
+      }
+
+      // 5. Crisp minimal ridge seam matching main barn roof
+      ctx.strokeStyle = isSnowy ? '#a0b5c7' : STORYBOOK_INK_PRIMARY;
+      ctx.lineWidth = 1.25;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(rBack.sx, rBack.sy);
+      ctx.lineTo(rFront.sx, rFront.sy);
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+    if (drawIllustratedProp('fences_fixtures', 'maintenance_shed', 0.80, 19, 9.2, false, 0, 3)) {
+      return;
+    }
+  } else if (type === 'hay_bin') {
+    if (drawIllustratedProp('fences_fixtures', 'hay_bin', 0.86, 13, 6.2, false, 0, 5)) {
+      return;
+    }
+  } else if (type === 'tack_rack') {
+    if (drawIllustratedProp('fences_fixtures', 'tack_rack', 0.82, 10, 4.8, false, 0, 4)) {
+      return;
+    }
+  } else if (type === 'jump_vertical') {
+    const flip = facing === 1 || facing === 3;
+    if (drawIllustratedProp('fences_fixtures', 'jump_vertical', 0.82, 12, 5.6, flip, 0, 2)) {
+      return;
+    }
+  } else if (type === 'jump_crossrail') {
+    const flip = facing === 1 || facing === 3;
+    if (drawIllustratedProp('fences_fixtures', 'jump_crossrail', 0.82, 11.5, 5.4, flip, 0, 2)) {
+      return;
+    }
+  } else if (type === 'jump_oxer') {
+    const flip = facing === 1 || facing === 3;
+    if (drawIllustratedProp('fences_fixtures', 'jump_oxer', 0.82, 13.5, 6.4, flip, 0, 2)) {
+      return;
+    }
+  } else if (type === 'jump_water_tray') {
+    const flip = facing === 1 || facing === 3;
+    if (drawIllustratedProp('fences_fixtures', 'jump_water_tray', 0.82, 14, 6.6, flip, 0, 1)) {
+      return;
+    }
+  } else if (type === 'xc_brush') {
+    const flip = facing === 1 || facing === 3;
+    if (drawIllustratedProp('fences_fixtures', 'xc_brush', 0.84, 13, 6.2, flip, 0, 2)) {
+      return;
+    }
+  } else if (type === 'xc_log') {
+    const flip = facing === 1 || facing === 3;
+    if (drawIllustratedProp('fences_fixtures', 'xc_log', 0.82, 12, 5.8, flip, 0, 2)) {
+      return;
+    }
+  } else if (type === 'xc_start') {
+    const flip = facing === 1 || facing === 3;
+    if (drawIllustratedProp('fences_fixtures', 'xc_start', 0.90, 9.5, 4.4, flip, sway * 0.025, 3)) {
+      return;
+    }
+  } else if (type === 'xc_water_splash') {
+    const flip = facing === 1 || facing === 2;
+    if (drawIllustratedProp('fences_fixtures', 'xc_water_splash', 0.86, 0, 0, flip, 0, 2)) {
+      return;
+    }
+  } else if (type === 'xc_bank') {
+    const flip = facing === 1 || facing === 2;
+    if (drawIllustratedProp('fences_fixtures', 'xc_bank', 0.86, 15, 7.2, flip, 0, 3)) {
+      return;
+    }
+  } else if (type === 'wash_bay') {
+    const flip = facing === 1 || facing === 2;
+    if (drawIllustratedProp('fences_fixtures', 'wash_bay', 0.88, 0, 0, flip, 0, 0)) {
+      return;
+    }
+  } else if (type === 'dressage_letters') {
+    if (drawIllustratedProp('fences_fixtures', 'dressage_letters', 0.78, 7.5, 3.6, false, 0, 2)) {
+      return;
+    }
+  } else if (type === 'hitching_post') {
+    const flip = facing === 1 || facing === 3;
+    if (drawIllustratedProp('fences_fixtures', 'hitching_post', 0.88, 10, 4.4, flip, 0, 3)) {
+      return;
+    }
+  } else if (type === 'trash_bin') {
+    if (drawIllustratedProp('fences_fixtures', 'trash_bin', 0.82, 7.5, 3.6, false, 0, 2)) {
+      return;
+    }
   }
 
   // Raw screen-isometric projection (unrotated screen axes):
@@ -4527,33 +5973,270 @@ export function drawTileObject(
         return v - Math.floor(v);
       };
 
-      const drawBrassPost = (px: number, py: number, postH: number, withFinial: boolean) => {
-        isoBox(
-          px - 1.15,
-          py - 1.15,
-          0,
-          px + 1.15,
-          py + 1.15,
-          postH,
-          '#8f5f34',
-          '#6e4422',
-          '#573418',
-          '#331e0d'
+      // Modular Illustrated Storybook Barn Stall Kit (`architecture_modular.webp`)
+      const dirtBucket = Math.round(dirtFactor * 4);
+      const stock = meta?.hayStock;
+      const alfRatio = stock ? stock.alfalfaRatio : 0;
+      const hayKind: 'grass' | 'mixed' | 'alfalfa' =
+        alfRatio > 0.55 ? 'alfalfa' : alfRatio > 0.18 ? 'mixed' : 'grass';
+
+      const modBedding = getModularStallBeddingCanvas(dirtBucket);
+      const modSideSun = getModularArchSprite('stall_wall_side', 'none');
+      const modSideShade = getModularArchSprite('stall_wall_side', 'right');
+      const modFrontL = getModularArchSprite('stall_wall_front_left', 'none');
+      const modFrontR = getModularArchSprite('stall_wall_front_right', 'none');
+      const modDutch = getModularArchSprite('stall_dutch_door', 'none');
+      const modPost = getModularArchSprite('stall_post_brass', 'none');
+
+      if (modBedding && modSideSun && modSideShade && modFrontL && modFrontR && modDutch && modPost) {
+        const pt = (ox: number, oy: number): ScreenPoint => ({ sx: ix(ox, oy), sy: iy(ox, oy) });
+        const edgeShade = (a: ScreenPoint, b: ScreenPoint): 'none' | 'right' =>
+          (b.sx - a.sx) * (b.sy - a.sy) < 0 ? 'right' : 'none';
+
+        const walls: { kind: 'back' | 'left' | 'right' | 'aisle'; depth: number }[] = [
+          { kind: 'back' as const, depth: isoDepth(0, -13.3) },
+          { kind: 'left' as const, depth: isoDepth(-13.3, 0) },
+          { kind: 'right' as const, depth: isoDepth(13.3, 0) },
+          { kind: 'aisle' as const, depth: isoDepth(0, 13.3) },
+        ].sort((a, b) => a.depth - b.depth);
+
+        const cornerPosts = [
+          { x: -13.4, y: -13.4, isAisle: false, d: isoDepth(-13.4, -13.4) },
+          { x: 13.4, y: -13.4, isAisle: false, d: isoDepth(13.4, -13.4) },
+          { x: -13.4, y: 13.4, isAisle: true, d: isoDepth(-13.4, 13.4) },
+          { x: 13.4, y: 13.4, isAisle: true, d: isoDepth(13.4, 13.4) },
+        ].sort((a, b) => a.d - b.d);
+
+        const drawModWall = (kind: 'back' | 'left' | 'right' | 'aisle', isFrontSide: boolean) => {
+          if (kind === 'back') {
+            const pA = pt(-13.4, -13.4);
+            const pB = pt(13.4, -13.4);
+            const shKey = edgeShade(pA, pB);
+            const [lPt, rPt] = pA.sx <= pB.sx ? [pA, pB] : [pB, pA];
+            if (isFrontSide) {
+              // Low cutaway oak wall when stall back sits in front of the horse so horse remains clearly visible
+              const lowWood = shKey === 'right' ? modSideShade : modSideSun;
+              drawShearedArchSprite(ctx, lowWood, lPt, rPt, 0, 8.8, 0, 1, 0.48, 1.0);
+            } else {
+              const backSprite = getModularStallBackCanvas(hayKind, shKey);
+              if (backSprite) {
+                drawShearedArchSprite(ctx, backSprite, lPt, rPt, 0, 16.8);
+              }
+            }
+          } else if (kind === 'left' || kind === 'right') {
+            const x = kind === 'right' ? 13.3 : -13.3;
+            const pA = pt(x, -13.3);
+            const pB = pt(x, 13.3);
+            const [lPt, rPt] = pA.sx <= pB.sx ? [pA, pB] : [pB, pA];
+            const sprite = edgeShade(lPt, rPt) === 'right' ? modSideShade : modSideSun;
+            const topH = isFrontSide ? 11.8 : 16.6;
+            drawShearedArchSprite(ctx, sprite, lPt, rPt, 0, topH);
+          } else {
+            // Equestrian Dutch stall front (left shoulder w/ nameplate + swinging V-yoke door + right shoulder w/ latch)
+            const sideH = isFrontSide ? 9.4 : 11.2;
+            const doorH = isFrontSide ? 8.8 : 10.6;
+            const doorOpen = Math.max(0, Math.min(1, meta?.stallDoorOpen ?? 0));
+            const pL0 = pt(-13.3, 13.3);
+            const pL1 = pt(-4.9, 13.3);
+            const pR0 = pt(4.9, 13.3);
+            const pR1 = pt(13.3, 13.3);
+            const shKey = edgeShade(pL0, pR1);
+            const fL = shKey === 'right' ? getModularArchSprite('stall_wall_front_left', 'right') ?? modFrontL : modFrontL;
+            const fR = shKey === 'right' ? getModularArchSprite('stall_wall_front_right', 'right') ?? modFrontR : modFrontR;
+            const dSprite = shKey === 'right' ? getModularArchSprite('stall_dutch_door', 'right') ?? modDutch : modDutch;
+
+            drawShearedArchSprite(ctx, fL, pL0, pL1, 0, sideH);
+            drawShearedArchSprite(ctx, fR, pR0, pR1, 0, sideH);
+
+            if (doorOpen <= 0.015) {
+              drawShearedArchSprite(ctx, dSprite, pL1, pR0, 0, doorH);
+            } else {
+              const doorLen = 10.2;
+              const theta = doorOpen * (Math.PI * 0.48);
+              const hx = -5.0;
+              const hy = 13.3;
+              const tx = hx + doorLen * Math.cos(theta);
+              const ty = hy + doorLen * Math.sin(theta);
+              const hingePt = pt(hx, hy);
+              const tipPt = pt(tx, ty);
+              ctx.save();
+              ctx.strokeStyle = 'rgba(48, 36, 22, 0.22)';
+              ctx.lineWidth = 2.6;
+              ctx.lineCap = 'round';
+              ctx.beginPath();
+              ctx.moveTo(hingePt.sx, hingePt.sy + 0.4);
+              ctx.lineTo(tipPt.sx, tipPt.sy + 0.4);
+              ctx.stroke();
+              ctx.restore();
+              drawShearedArchSprite(ctx, dSprite, hingePt, tipPt, 0.2, doorH);
+            }
+          }
+        };
+
+        if (drawBack) {
+          // 1. Hand-illustrated isometric golden straw bedding diamond inside rubber stall mat
+          const cx0 = ix(0, 0);
+          const cy0 = iy(0, 0);
+          ctx.drawImage(modBedding, cx0 - 29.8, cy0 - 15.2, 59.6, 30.4);
+
+          // 2. Illustrated manure piles when stall needs mucking
+          if (dirtFactor > 0.05) {
+            const manureSprite = getBiomeIllustratedSprite('fences_fixtures', 'manure_pile', 'meadow', false);
+            const spotCount = Math.max(1, Math.round(dirtFactor * 3));
+            for (let s = 0; s < spotCount; s++) {
+              const mx = (sh(70 + s * 2) - 0.5) * 13;
+              const my = (sh(71 + s * 2) - 0.5) * 13;
+              const px = ix(mx, my);
+              const py = iy(mx, my, 0.5);
+              ctx.fillStyle = `rgba(92, 64, 30, ${(0.20 + dirtFactor * 0.26).toFixed(2)})`;
+              ctx.beginPath();
+              ctx.ellipse(px, py, 3.6 + dirtFactor * 1.4, 1.9 + dirtFactor * 0.7, 0, 0, Math.PI * 2);
+              ctx.fill();
+              if (manureSprite) {
+                const mw = 8.5 + dirtFactor * 3.5;
+                const mh = mw * (manureSprite.logicalH / Math.max(1, manureSprite.logicalW));
+                ctx.drawImage(manureSprite.canvas, px - mw * 0.5, py - mh * 0.65, mw, mh);
+              }
+            }
+          }
+
+          // 3. Back walls + back brass-finial oak corner posts (drawn BEHIND horses!)
+          for (const w of walls) {
+            if (w.depth <= 0) drawModWall(w.kind, false);
+          }
+          for (const p of cornerPosts) {
+            if (p.d <= 0) {
+              drawUprightArchPost(ctx, modPost, pt(p.x, p.y), p.isAisle ? 16.2 : 18.8);
+            }
+          }
+        }
+
+        if (drawFront) {
+          // 4. Front partitions / Dutch aisle front + front brass-finial oak corner posts (drawn IN FRONT OF horses!)
+          for (const w of walls) {
+            if (w.depth > 0) drawModWall(w.kind, true);
+          }
+          for (const p of cornerPosts) {
+            if (p.d > 0) {
+              drawUprightArchPost(ctx, modPost, pt(p.x, p.y), p.isAisle ? 13.8 : 13.0);
+            }
+          }
+        }
+        break;
+      }
+
+      const stallInk = STORYBOOK_INK_PRIMARY;
+      const ironDark = '#3a3531';
+      const ironHi = '#6e6760';
+
+      // Watercolor timber-textured 3D isometric box (projects mat_timber_planks onto all 3 visible faces!)
+      const storybookTimberBox = (
+        x0: number,
+        y0: number,
+        z0: number,
+        x1: number,
+        y1: number,
+        z1: number,
+        darkTint = false
+      ) => {
+        const aLx = rLx(x0, y0);
+        const aLy = rLy(x0, y0);
+        const bLx = rLx(x1, y1);
+        const bLy = rLy(x1, y1);
+        const rx0 = Math.min(aLx, bLx);
+        const rx1 = Math.max(aLx, bLx);
+        const ry0 = Math.min(aLy, bLy);
+        const ry1 = Math.max(aLy, bLy);
+
+        const lenX = Math.max(1, rx1 - rx0);
+        const lenY = Math.max(1, ry1 - ry0);
+        const lenZ = Math.max(1, z1 - z0);
+
+        const drawFace = (
+          p0: ScreenPoint,
+          p1: ScreenPoint,
+          p2: ScreenPoint,
+          p3: ScreenPoint,
+          tileU: number,
+          tileV: number,
+          overlay: string,
+          fallback: string
+        ) => {
+          if (!fillArchitecturalQuad(ctx, p0, p1, p2, p3, 'mat_timber_planks', tileU, tileV, overlay)) {
+            ctx.fillStyle = fallback;
+            ctx.beginPath();
+            ctx.moveTo(p0.sx, p0.sy);
+            ctx.lineTo(p1.sx, p1.sy);
+            ctx.lineTo(p2.sx, p2.sy);
+            ctx.lineTo(p3.sx, p3.sy);
+            ctx.closePath();
+            ctx.fill();
+          }
+          ctx.strokeStyle = 'rgba(64, 50, 38, 0.80)';
+          ctx.lineWidth = 0.72;
+          ctx.lineJoin = 'round';
+          ctx.beginPath();
+          ctx.moveTo(p0.sx, p0.sy);
+          ctx.lineTo(p1.sx, p1.sy);
+          ctx.lineTo(p2.sx, p2.sy);
+          ctx.lineTo(p3.sx, p3.sy);
+          ctx.closePath();
+          ctx.stroke();
+        };
+
+        // Front-left sunlit face (ly = ry1)
+        drawFace(
+          { sx: rawIx(rx0, ry1), sy: rawIy(rx0, ry1, z1) },
+          { sx: rawIx(rx1, ry1), sy: rawIy(rx1, ry1, z1) },
+          { sx: rawIx(rx1, ry1), sy: rawIy(rx1, ry1, z0) },
+          { sx: rawIx(rx0, ry1), sy: rawIy(rx0, ry1, z0) },
+          Math.max(0.14, lenX / 30),
+          Math.max(0.12, lenZ / 22),
+          darkTint ? 'rgba(92, 58, 28, 0.24)' : 'rgba(164, 114, 58, 0.14)',
+          darkTint ? '#7c5330' : '#956a3f'
         );
+
+        // Front-right shaded face (lx = rx1)
+        drawFace(
+          { sx: rawIx(rx1, ry0), sy: rawIy(rx1, ry0, z1) },
+          { sx: rawIx(rx1, ry1), sy: rawIy(rx1, ry1, z1) },
+          { sx: rawIx(rx1, ry1), sy: rawIy(rx1, ry1, z0) },
+          { sx: rawIx(rx1, ry0), sy: rawIy(rx1, ry0, z0) },
+          Math.max(0.14, lenY / 30),
+          Math.max(0.12, lenZ / 22),
+          darkTint ? 'rgba(54, 32, 16, 0.44)' : 'rgba(66, 40, 20, 0.34)',
+          darkTint ? '#603e22' : '#744e2c'
+        );
+
+        // Top cap face (z = z1)
+        drawFace(
+          { sx: rawIx(rx0, ry0), sy: rawIy(rx0, ry0, z1) },
+          { sx: rawIx(rx1, ry0), sy: rawIy(rx1, ry0, z1) },
+          { sx: rawIx(rx1, ry1), sy: rawIy(rx1, ry1, z1) },
+          { sx: rawIx(rx0, ry1), sy: rawIy(rx0, ry1, z1) },
+          Math.max(0.12, lenX / 28),
+          Math.max(0.12, lenY / 28),
+          darkTint ? 'rgba(130, 88, 46, 0.14)' : 'rgba(248, 226, 186, 0.18)',
+          darkTint ? '#93663d' : '#b28554'
+        );
+      };
+
+      const drawBrassPost = (px: number, py: number, postH: number, withFinial: boolean) => {
+        storybookTimberBox(px - 1.15, py - 1.15, 0, px + 1.15, py + 1.15, postH, true);
         if (withFinial) {
           const fx = ix(px, py);
           const fy = iy(px, py, postH + 1.4);
-          ctx.fillStyle = '#dba93b';
-          ctx.strokeStyle = '#5c4110';
-          ctx.lineWidth = 0.7;
+          const finGrad = ctx.createRadialGradient(fx - 0.6, fy - 0.6, 0.25, fx, fy, 1.95);
+          finGrad.addColorStop(0, '#fae8a8');
+          finGrad.addColorStop(0.55, '#cfa042');
+          finGrad.addColorStop(1, '#845d1e');
+          ctx.fillStyle = finGrad;
+          ctx.strokeStyle = stallInk;
+          ctx.lineWidth = 0.65;
           ctx.beginPath();
-          ctx.arc(fx, fy, 1.85, 0, Math.PI * 2);
+          ctx.arc(fx, fy, 1.8, 0, Math.PI * 2);
           ctx.fill();
           ctx.stroke();
-          ctx.fillStyle = '#fff0b3';
-          ctx.beginPath();
-          ctx.arc(fx - 0.55, fy - 0.55, 0.6, 0, Math.PI * 2);
-          ctx.fill();
         }
       };
 
@@ -4566,8 +6249,8 @@ export function drawTileObject(
         zTop: number,
         count: number
       ) => {
-        ctx.strokeStyle = 'rgba(46, 26, 12, 0.42)';
-        ctx.lineWidth = 0.75;
+        ctx.strokeStyle = 'rgba(64, 42, 24, 0.36)';
+        ctx.lineWidth = 0.62;
         ctx.beginPath();
         for (let i = 1; i < count; i++) {
           const t = i / count;
@@ -4577,25 +6260,26 @@ export function drawTileObject(
           ctx.lineTo(ix(px, py), iy(px, py, zTop));
         }
         ctx.stroke();
+        // Delicate sunlit bevel highlight beside plank grooves
+        ctx.strokeStyle = 'rgba(250, 236, 206, 0.20)';
+        ctx.lineWidth = 0.48;
+        ctx.beginPath();
+        for (let i = 1; i < count; i++) {
+          const t = i / count;
+          const px = ax + (bx - ax) * t;
+          const py = ay + (by - ay) * t;
+          ctx.moveTo(ix(px, py) + 0.6, iy(px, py, zBot));
+          ctx.lineTo(ix(px, py) + 0.6, iy(px, py, zTop));
+        }
+        ctx.stroke();
       };
 
       const drawWallPart = (kind: 'back' | 'left' | 'right' | 'aisle', isFrontSide: boolean) => {
         if (kind === 'back') {
           const wallH = isFrontSide ? 8.6 : 16.2;
-          // Thick 3D tongue-and-groove oak back wall (oy = -14..-12.6)
-          isoBox(
-            -13.8,
-            -14.0,
-            0,
-            13.8,
-            -12.5,
-            wallH,
-            '#9c6b3d',
-            '#7e5029',
-            '#663f1e',
-            '#3b2310'
-          );
-          // Darker lower kickboard band along the visible face
+          // Watercolor tongue-and-groove timber back wall
+          storybookTimberBox(-13.8, -14.0, 0, 13.8, -12.5, wallH, false);
+          // Warm weathered lower kickboard wash along the visible face
           const faceY = isFrontSide ? -14.0 : -12.5;
           ctx.beginPath();
           ctx.moveTo(ix(-13.4, faceY), iy(-13.4, faceY, 0.2));
@@ -4603,22 +6287,11 @@ export function drawTileObject(
           ctx.lineTo(ix(13.4, faceY), iy(13.4, faceY, 3.8));
           ctx.lineTo(ix(-13.4, faceY), iy(-13.4, faceY, 3.8));
           ctx.closePath();
-          ctx.fillStyle = 'rgba(54, 30, 12, 0.28)';
+          ctx.fillStyle = 'rgba(64, 42, 22, 0.22)';
           ctx.fill();
           drawPlankSeams(-13.2, faceY, 13.2, faceY, 0.5, wallH - 0.8, 7);
-          // Heavy top cap rail
-          isoBox(
-            -14.1,
-            -14.2,
-            wallH - 1.1,
-            14.1,
-            -12.3,
-            wallH + 0.4,
-            '#a87646',
-            '#6b4220',
-            '#543217',
-            '#331e0d'
-          );
+          // Hand-planed top timber cap rail
+          storybookTimberBox(-14.1, -14.2, wallH - 1.1, 14.1, -12.3, wallH + 0.4, true);
           // Back corner posts
           drawBrassPost(-13.4, -13.4, wallH + 0.8, false);
           drawBrassPost(13.4, -13.4, wallH + 0.8, false);
@@ -4629,22 +6302,11 @@ export function drawTileObject(
           const midX = isRight ? 13.25 : -13.25;
           const lowerH = isFrontSide ? 7.8 : 10.2;
           const topH = isFrontSide ? 11.4 : 16.4;
-          // Solid oak lower partition wall (tucks cleanly into front & back corner posts)
-          isoBox(
-            x0,
-            -12.8,
-            0,
-            x1,
-            12.8,
-            lowerH,
-            '#9c6b3d',
-            '#8b5b31',
-            '#734925',
-            '#3b2310'
-          );
+          // Watercolor oak lower partition wall
+          storybookTimberBox(x0, -12.8, 0, x1, 12.8, lowerH, false);
           const faceX = isRight ? (isFrontSide ? 14.0 : 12.5) : isFrontSide ? -14.0 : -12.5;
           drawPlankSeams(faceX, -12.2, faceX, 12.2, 0.4, lowerH - 0.6, 6);
-          // Middle dark steel channel rail
+          // Middle forged charcoal-iron channel rail
           isoBox(
             x0,
             -12.8,
@@ -4652,14 +6314,14 @@ export function drawTileObject(
             x1,
             12.8,
             lowerH + 0.9,
-            '#474c54',
-            '#30343a',
-            '#25282d',
-            '#181a1e'
+            '#5b5550',
+            ironDark,
+            '#2b2724',
+            stallInk
           );
-          // Upper wrought-iron horse grille bars so horses in adjacent stalls can socialize
-          ctx.strokeStyle = '#252930';
-          ctx.lineWidth = isFrontSide ? 1.05 : 1.25;
+          // Upper wrought-iron horse grille bars with subtle metallic highlight
+          ctx.strokeStyle = ironDark;
+          ctx.lineWidth = isFrontSide ? 1.05 : 1.2;
           ctx.beginPath();
           for (let i = 1; i <= 5; i++) {
             const gy = -12.4 + (24.8 * i) / 6;
@@ -4667,19 +6329,17 @@ export function drawTileObject(
             ctx.lineTo(ix(midX, gy), iy(midX, gy, topH - 0.6));
           }
           ctx.stroke();
-          // Top oak-and-iron partition header rail
-          isoBox(
-            x0 - 0.1,
-            -12.9,
-            topH - 1.0,
-            x1 + 0.1,
-            12.9,
-            topH + 0.3,
-            '#a06e40',
-            '#6c4321',
-            '#543217',
-            '#331e0d'
-          );
+          ctx.strokeStyle = 'rgba(154, 146, 138, 0.35)';
+          ctx.lineWidth = 0.45;
+          ctx.beginPath();
+          for (let i = 1; i <= 5; i++) {
+            const gy = -12.4 + (24.8 * i) / 6;
+            ctx.moveTo(ix(midX, gy) - 0.35, iy(midX, gy, lowerH + 0.8));
+            ctx.lineTo(ix(midX, gy) - 0.35, iy(midX, gy, topH - 0.7));
+          }
+          ctx.stroke();
+          // Top timber partition header rail
+          storybookTimberBox(x0 - 0.1, -12.9, topH - 1.0, x1 + 0.1, 12.9, topH + 0.3, true);
         } else {
           // Classic Equestrian Dutch Stall Front (oy = +12.6..+14.0) with animated swinging V-yoke half-door!
           const sideH = isFrontSide ? 8.6 : 10.6;
@@ -4687,20 +6347,21 @@ export function drawTileObject(
           const doorOpen = Math.max(0, Math.min(1, meta?.stallDoorOpen ?? 0));
           const faceY = isFrontSide ? 14.0 : 12.6;
 
-          // Left & right stationary stall front shoulder panels flanking the Dutch doorway
-          isoBox(-12.8, 12.6, 0, -5.2, 14.0, sideH, '#a37142', '#86572e', '#6d4421', STYLE_A_INK_OUTER);
-          isoBox(5.2, 12.6, 0, 12.8, 14.0, sideH, '#a37142', '#86572e', '#6d4421', STYLE_A_INK_OUTER);
+          // Left & right stationary stall front shoulder panels (watercolor timber!)
+          storybookTimberBox(-12.8, 12.6, 0, -5.2, 14.0, sideH, false);
+          storybookTimberBox(5.2, 12.6, 0, 12.8, 14.0, sideH, false);
           drawPlankSeams(-12.4, faceY, -5.5, faceY, 0.4, sideH - 0.4, 3);
           drawPlankSeams(5.5, faceY, 12.4, faceY, 0.4, sideH - 0.4, 3);
 
           // Center Dutch V-yoke half-door: hinged at (-5.2, 13.3), swings smoothly outward (+y into barn aisle!)
           if (doorOpen <= 0.015) {
-            isoBox(-5.3, 12.6, 0, 5.3, 14.0, yokeH, '#9b6a3c', '#82542b', '#69411f', STYLE_A_INK_OUTER);
+            storybookTimberBox(-5.3, 12.6, 0, 5.3, 14.0, yokeH, false);
             drawPlankSeams(-4.8, faceY, 4.8, faceY, 0.4, yokeH - 0.4, 4);
 
-            // Crisp dark steel yoke rim across closed stall front
-            ctx.strokeStyle = '#26292e';
-            ctx.lineWidth = 1.45;
+            // Forged iron yoke rim across closed stall front
+            ctx.strokeStyle = ironDark;
+            ctx.lineWidth = 1.35;
+            ctx.lineJoin = 'round';
             ctx.beginPath();
             ctx.moveTo(ix(-12.6, 13.3), iy(-12.6, 13.3, sideH + 0.1));
             ctx.lineTo(ix(-5.3, 13.3), iy(-5.3, 13.3, sideH + 0.1));
@@ -4710,9 +6371,9 @@ export function drawTileObject(
             ctx.lineTo(ix(12.6, 13.3), iy(12.6, 13.3, sideH + 0.1));
             ctx.stroke();
           } else {
-            // Stationary shoulder steel caps
-            ctx.strokeStyle = '#26292e';
-            ctx.lineWidth = 1.45;
+            // Stationary shoulder forged-iron caps
+            ctx.strokeStyle = ironDark;
+            ctx.lineWidth = 1.35;
             ctx.beginPath();
             ctx.moveTo(ix(-12.6, 13.3), iy(-12.6, 13.3, sideH + 0.1));
             ctx.lineTo(ix(-5.3, 13.3), iy(-5.3, 13.3, sideH + 0.1));
@@ -4728,10 +6389,10 @@ export function drawTileObject(
             const tx = hx + doorLen * Math.cos(theta);
             const ty = hy + doorLen * Math.sin(theta);
 
-            // Ground shadow under swinging Dutch door leaf
+            // Soft ground shadow under swinging Dutch door leaf
             ctx.save();
-            ctx.strokeStyle = STYLE_A_SHADOW_NEUTRAL;
-            ctx.lineWidth = 2.8;
+            ctx.strokeStyle = 'rgba(48, 36, 22, 0.22)';
+            ctx.lineWidth = 2.6;
             ctx.lineCap = 'round';
             ctx.beginPath();
             ctx.moveTo(ix(hx, hy), iy(hx, hy, -0.4));
@@ -4739,34 +6400,58 @@ export function drawTileObject(
             ctx.stroke();
             ctx.restore();
 
-            // Swinging oak half-door quad
+            // Swinging oak half-door quad textured with mat_timber_planks!
+            const dp0: ScreenPoint = { sx: ix(hx, hy), sy: iy(hx, hy, yokeH) };
+            const dp1: ScreenPoint = { sx: ix(tx, ty), sy: iy(tx, ty, yokeH) };
+            const dp2: ScreenPoint = { sx: ix(tx, ty), sy: iy(tx, ty, 0.3) };
+            const dp3: ScreenPoint = { sx: ix(hx, hy), sy: iy(hx, hy, 0.3) };
+            if (
+              !fillArchitecturalQuad(
+                ctx,
+                dp0,
+                dp1,
+                dp2,
+                dp3,
+                'mat_timber_planks',
+                0.35,
+                0.28,
+                'rgba(128, 86, 44, 0.18)'
+              )
+            ) {
+              ctx.fillStyle = '#8b5c31';
+              ctx.beginPath();
+              ctx.moveTo(dp0.sx, dp0.sy);
+              ctx.lineTo(dp1.sx, dp1.sy);
+              ctx.lineTo(dp2.sx, dp2.sy);
+              ctx.lineTo(dp3.sx, dp3.sy);
+              ctx.closePath();
+              ctx.fill();
+            }
+            ctx.strokeStyle = stallInk;
+            ctx.lineWidth = 0.78;
             ctx.beginPath();
-            ctx.moveTo(ix(hx, hy), iy(hx, hy, 0.3));
-            ctx.lineTo(ix(tx, ty), iy(tx, ty, 0.3));
-            ctx.lineTo(ix(tx, ty), iy(tx, ty, yokeH));
-            ctx.lineTo(ix(hx, hy), iy(hx, hy, yokeH));
+            ctx.moveTo(dp0.sx, dp0.sy);
+            ctx.lineTo(dp1.sx, dp1.sy);
+            ctx.lineTo(dp2.sx, dp2.sy);
+            ctx.lineTo(dp3.sx, dp3.sy);
             ctx.closePath();
-            ctx.fillStyle = '#8b5c31';
-            ctx.fill();
-            ctx.strokeStyle = STYLE_A_INK_OUTER;
-            ctx.lineWidth = 1.15;
             ctx.stroke();
 
             // Vertical oak plank lines on swinging leaf
             drawPlankSeams(hx, hy, tx, ty, 0.5, yokeH - 0.3, 3);
 
-            // Dark steel top yoke cap rail + iron hinge straps on swinging leaf
-            ctx.strokeStyle = '#25282d';
-            ctx.lineWidth = 1.5;
+            // Forged iron top yoke cap rail + strap hinges on swinging leaf
+            ctx.strokeStyle = ironDark;
+            ctx.lineWidth = 1.35;
             ctx.beginPath();
             ctx.moveTo(ix(hx, hy), iy(hx, hy, yokeH + 0.1));
             ctx.lineTo(ix(tx, ty), iy(tx, ty, yokeH + 0.1));
             ctx.stroke();
           }
 
-          // Forged iron stall door slide latch on right shoulder + gleaming brass horse nameplate on left shoulder
-          ctx.strokeStyle = '#24262a';
-          ctx.lineWidth = 1.5;
+          // Forged iron stall door slide latch on right shoulder + antique brass horse nameplate on left shoulder
+          ctx.strokeStyle = ironDark;
+          ctx.lineWidth = 1.35;
           ctx.beginPath();
           ctx.moveTo(ix(5.4, faceY), iy(5.4, faceY, 5.4));
           ctx.lineTo(ix(8.6, faceY), iy(8.6, faceY, 5.4));
@@ -4778,10 +6463,19 @@ export function drawTileObject(
           ctx.lineTo(ix(-6.8, faceY), iy(-6.8, faceY, 6.9));
           ctx.lineTo(ix(-11.4, faceY), iy(-11.4, faceY, 6.9));
           ctx.closePath();
-          ctx.fillStyle = '#e5ba4b';
+          const plateGrad = ctx.createLinearGradient(
+            ix(-11.4, faceY),
+            iy(-11.4, faceY, 6.9),
+            ix(-6.8, faceY),
+            iy(-6.8, faceY, 4.8)
+          );
+          plateGrad.addColorStop(0, '#f3d988');
+          plateGrad.addColorStop(0.55, '#d4a644');
+          plateGrad.addColorStop(1, '#9c7224');
+          ctx.fillStyle = plateGrad;
           ctx.fill();
-          ctx.strokeStyle = '#5c3f12';
-          ctx.lineWidth = 0.75;
+          ctx.strokeStyle = stallInk;
+          ctx.lineWidth = 0.6;
           ctx.stroke();
         }
       };
@@ -4799,79 +6493,125 @@ export function drawTileObject(
       ].sort((a, b) => a.depth - b.depth);
 
       if (drawBack) {
-        // 1. Dark rubber stall mat perimeter curb
+        // 1. Aged rubber stall mat perimeter curb
         ctx.beginPath();
         ctx.moveTo(ix(-14.2, -14.2), iy(-14.2, -14.2));
         ctx.lineTo(ix(14.2, -14.2), iy(14.2, -14.2));
         ctx.lineTo(ix(14.2, 14.2), iy(14.2, 14.2));
         ctx.lineTo(ix(-14.2, 14.2), iy(-14.2, 14.2));
         ctx.closePath();
-        ctx.fillStyle = '#47413a';
+        ctx.fillStyle = '#534c43';
         ctx.fill();
-        ctx.strokeStyle = '#2d2822';
-        ctx.lineWidth = 0.9;
+        ctx.strokeStyle = stallInk;
+        ctx.lineWidth = 0.72;
         ctx.stroke();
 
-        // 2. Plump layered golden straw bedding (tints smoothly when cleanliness drops!)
-        const strawBase = shadeHex('#e6c468', -Math.round(dirtFactor * 42));
-        const strawHi = shadeHex('#f3da8a', -Math.round(dirtFactor * 36));
-        const strawBank = shadeHex('#cfa446', -Math.round(dirtFactor * 40));
+        // 2. Watercolor-textured golden straw bedding (tints smoothly when cleanliness drops!)
+        const strawBase = shadeHex('#dec074', -Math.round(dirtFactor * 38));
+        const strawHi = shadeHex('#edd592', -Math.round(dirtFactor * 32));
+        const strawBank = shadeHex('#b69244', -Math.round(dirtFactor * 34));
 
+        const bedP0: ScreenPoint = { sx: ix(-13.2, -13.2), sy: iy(-13.2, -13.2) };
+        const bedP1: ScreenPoint = { sx: ix(13.2, -13.2), sy: iy(13.2, -13.2) };
+        const bedP2: ScreenPoint = { sx: ix(13.2, 13.2), sy: iy(13.2, 13.2) };
+        const bedP3: ScreenPoint = { sx: ix(-13.2, 13.2), sy: iy(-13.2, 13.2) };
+        if (
+          !fillArchitecturalQuad(
+            ctx,
+            bedP0,
+            bedP1,
+            bedP2,
+            bedP3,
+            'mat_timber_planks',
+            0.65,
+            0.65,
+            `rgba(${Math.round(230 - dirtFactor * 64)}, ${Math.round(196 - dirtFactor * 62)}, ${Math.round(112 - dirtFactor * 46)}, 0.74)`
+          )
+        ) {
+          ctx.beginPath();
+          ctx.moveTo(bedP0.sx, bedP0.sy);
+          ctx.lineTo(bedP1.sx, bedP1.sy);
+          ctx.lineTo(bedP2.sx, bedP2.sy);
+          ctx.lineTo(bedP3.sx, bedP3.sy);
+          ctx.closePath();
+          ctx.fillStyle = strawBase;
+          ctx.fill();
+        }
+        ctx.strokeStyle = 'rgba(104, 78, 36, 0.55)';
+        ctx.lineWidth = 0.75;
         ctx.beginPath();
-        ctx.moveTo(ix(-13.2, -13.2), iy(-13.2, -13.2));
-        ctx.lineTo(ix(13.2, -13.2), iy(13.2, -13.2));
-        ctx.lineTo(ix(13.2, 13.2), iy(13.2, 13.2));
-        ctx.lineTo(ix(-13.2, 13.2), iy(-13.2, 13.2));
+        ctx.moveTo(bedP0.sx, bedP0.sy);
+        ctx.lineTo(bedP1.sx, bedP1.sy);
+        ctx.lineTo(bedP2.sx, bedP2.sy);
+        ctx.lineTo(bedP3.sx, bedP3.sy);
         ctx.closePath();
-        ctx.fillStyle = strawBase;
-        ctx.fill();
-        ctx.strokeStyle = strawBank;
-        ctx.lineWidth = 1.0;
         ctx.stroke();
 
-        // Raised sunlit center straw cushion
+        // Soft ambient-occlusion shadow nestled along the inner stall wall perimeter
+        ctx.save();
+        ctx.strokeStyle = 'rgba(62, 42, 20, 0.24)';
+        ctx.lineWidth = 2.4;
         ctx.beginPath();
-        ctx.moveTo(ix(-9.5, -9.5), iy(-9.5, -9.5, 0.5));
-        ctx.lineTo(ix(9.5, -9.5), iy(9.5, -9.5, 0.5));
-        ctx.lineTo(ix(9.5, 9.5), iy(9.5, 9.5, 0.5));
-        ctx.lineTo(ix(-9.5, 9.5), iy(-9.5, 9.5, 0.5));
-        ctx.closePath();
+        ctx.moveTo(ix(-12.4, 12.2), iy(-12.4, 12.2));
+        ctx.lineTo(ix(-12.4, -12.4), iy(-12.4, -12.4));
+        ctx.lineTo(ix(12.4, -12.4), iy(12.4, -12.4));
+        ctx.stroke();
+        ctx.restore();
+
+        // Soft sunlit central straw nest highlight
+        ctx.beginPath();
+        ctx.ellipse(ix(0, 0), iy(0, 0, 0.4), 11.5, 5.8, 0, 0, Math.PI * 2);
         ctx.fillStyle = strawHi;
+        ctx.globalAlpha = 0.46;
         ctx.fill();
+        ctx.globalAlpha = 1;
 
-        // Deterministic fine straw wisps scattered across the bedding
+        // Deterministic botanical-ink fine straw wisps scattered organically across the bedding
         ctx.lineCap = 'round';
-        ctx.lineWidth = 0.95;
-        for (let i = 0; i < 14; i++) {
-          const sx = (sh(i * 3 + 1) - 0.5) * 21;
-          const sy = (sh(i * 3 + 2) - 0.5) * 21;
+        ctx.lineWidth = 0.78;
+        for (let i = 0; i < 22; i++) {
+          const sx = (sh(i * 3 + 1) - 0.5) * 22;
+          const sy = (sh(i * 3 + 2) - 0.5) * 22;
           const ang = sh(i * 3 + 3) * Math.PI;
-          const dx = Math.cos(ang) * 2.4;
-          const dy = Math.sin(ang) * 2.4;
-          ctx.strokeStyle = i % 2 === 0 ? strawBank : '#faebae';
+          const len = 1.9 + sh(i * 3 + 4) * 1.4;
+          const dx = Math.cos(ang) * len;
+          const dy = Math.sin(ang) * len;
+          ctx.strokeStyle = i % 3 === 0 ? strawBank : i % 3 === 1 ? '#f5e4aa' : 'rgba(138, 102, 42, 0.62)';
           ctx.beginPath();
           ctx.moveTo(ix(sx - dx, sy - dy), iy(sx - dx, sy - dy, 0.4));
-          ctx.lineTo(ix(sx + dx, sy + dy), iy(sx + dx, sy + dy, 0.4));
+          ctx.quadraticCurveTo(
+            ix(sx, sy),
+            iy(sx, sy, 0.85),
+            ix(sx + dx, sy + dy),
+            iy(sx + dx, sy + dy, 0.4)
+          );
           ctx.stroke();
         }
 
-        // Soiled damp bedding patches & realistic manure spots when stall needs mucking
+        // Soiled damp bedding patches & illustrated manure pile when stall needs mucking
         if (dirtFactor > 0.05) {
-          const spotCount = Math.max(1, Math.round(dirtFactor * 5));
+          const manureSprite = getBiomeIllustratedSprite('fences_fixtures', 'manure_pile', 'meadow', false);
+          const spotCount = Math.max(1, Math.round(dirtFactor * 3));
           for (let s = 0; s < spotCount; s++) {
-            const mx = (sh(70 + s * 2) - 0.5) * 14;
-            const my = (sh(71 + s * 2) - 0.5) * 14;
+            const mx = (sh(70 + s * 2) - 0.5) * 13;
+            const my = (sh(71 + s * 2) - 0.5) * 13;
             const px = ix(mx, my);
             const py = iy(mx, my, 0.5);
-            ctx.fillStyle = `rgba(82, 54, 24, ${(0.28 + dirtFactor * 0.34).toFixed(2)})`;
+            ctx.fillStyle = `rgba(92, 64, 30, ${(0.22 + dirtFactor * 0.28).toFixed(2)})`;
             ctx.beginPath();
-            ctx.ellipse(px, py, 3.2 + dirtFactor * 1.4, 1.7 + dirtFactor * 0.7, 0, 0, Math.PI * 2);
+            ctx.ellipse(px, py, 3.6 + dirtFactor * 1.4, 1.9 + dirtFactor * 0.7, 0, 0, Math.PI * 2);
             ctx.fill();
-            ctx.fillStyle = '#4c3217';
-            ctx.beginPath();
-            ctx.arc(px - 0.8, py - 0.3, 1.1, 0, Math.PI * 2);
-            ctx.arc(px + 1.0, py + 0.2, 0.95, 0, Math.PI * 2);
-            ctx.fill();
+            if (manureSprite) {
+              const mw = 8.5 + dirtFactor * 3.5;
+              const mh = mw * (manureSprite.logicalH / Math.max(1, manureSprite.logicalW));
+              ctx.drawImage(manureSprite.canvas, px - mw * 0.5, py - mh * 0.65, mw, mh);
+            } else {
+              ctx.fillStyle = '#5c3f22';
+              ctx.beginPath();
+              ctx.arc(px - 0.8, py - 0.3, 1.05, 0, Math.PI * 2);
+              ctx.arc(px + 1.0, py + 0.2, 0.9, 0, Math.PI * 2);
+              ctx.fill();
+            }
           }
         }
 
@@ -4883,35 +6623,45 @@ export function drawTileObject(
           if (p.d <= 0) drawBrassPost(p.x, p.y, 14.0, true);
         }
 
-        // 4. 3D Corner Wrought-Iron Hay Manger (reflects live Grass Hay vs Alfalfa stock!)
+        // 4. Storybook Corner Wrought-Iron Hay Manger (reflects live Grass Hay vs Alfalfa stock!)
         const stock = meta?.hayStock;
         const fillRatio = stock ? stock.fillRatio : 1;
         const alfRatio = stock ? stock.alfalfaRatio : 0;
         const hayMain =
-          alfRatio > 0.55 ? '#86b35e' : alfRatio > 0.18 ? '#b8ba54' : '#ecc962';
+          alfRatio > 0.55 ? '#82a75c' : alfRatio > 0.18 ? '#b8b35a' : '#dfc066';
         const hayDark =
-          alfRatio > 0.55 ? '#5c843c' : alfRatio > 0.18 ? '#8a913a' : '#c99c35';
+          alfRatio > 0.55 ? '#587a3b' : alfRatio > 0.18 ? '#87863a' : '#b78e38';
 
         const hx = ix(-8.6, -8.6);
         const hy = iy(-8.6, -8.6, 5.2);
-        // Dark wrought-iron manger backplate & basket
         if (fillRatio > 0.02) {
-          ctx.fillStyle = hayDark;
+          const hayGrad = ctx.createRadialGradient(hx - 1.0, hy - 2.8, 0.6, hx, hy - 1.8, 5.5);
+          hayGrad.addColorStop(0, alfRatio > 0.55 ? '#a4c47a' : '#f2da8a');
+          hayGrad.addColorStop(0.65, hayMain);
+          hayGrad.addColorStop(1, hayDark);
+          ctx.fillStyle = hayGrad;
+          ctx.strokeStyle = stallInk;
+          ctx.lineWidth = 0.65;
           ctx.beginPath();
-          ctx.ellipse(hx, hy - 1.2, 5.2, 3.2, 0, 0, Math.PI * 2);
+          ctx.ellipse(hx, hy - 1.9, 4.9, 2.9, 0, 0, Math.PI * 2);
           ctx.fill();
-          ctx.fillStyle = hayMain;
+          ctx.stroke();
+
+          // Delicate hand-inked hay wisps / alfalfa blossoms
+          ctx.strokeStyle = alfRatio > 0.45 ? '#b395d8' : '#f7e8a6';
+          ctx.lineWidth = 0.7;
           ctx.beginPath();
-          ctx.ellipse(hx - 0.3, hy - 2.3, 4.6, 2.7, 0, 0, Math.PI * 2);
-          ctx.fill();
-          // Subtle alfalfa blossom specks or golden hay strands
-          ctx.fillStyle = alfRatio > 0.45 ? '#b99be0' : '#faea9e';
-          ctx.fillRect(hx - 2.2, hy - 3.2, 1.3, 1.1);
-          ctx.fillRect(hx + 1.1, hy - 2.4, 1.2, 1.0);
+          ctx.moveTo(hx - 2.6, hy - 2.6);
+          ctx.lineTo(hx - 0.8, hy - 3.6);
+          ctx.moveTo(hx + 0.5, hy - 3.2);
+          ctx.lineTo(hx + 2.7, hy - 2.2);
+          ctx.moveTo(hx - 1.2, hy - 1.2);
+          ctx.lineTo(hx + 1.4, hy - 1.8);
+          ctx.stroke();
         }
-        // Curved wrought-iron manger grate bars in front of the hay
-        ctx.strokeStyle = '#25282e';
-        ctx.lineWidth = 1.1;
+        // Curved forged-iron manger grate bars in front of the hay
+        ctx.strokeStyle = ironDark;
+        ctx.lineWidth = 1.05;
         ctx.beginPath();
         ctx.moveTo(hx - 5.0, hy - 2.4);
         ctx.quadraticCurveTo(hx, hy + 2.8, hx + 5.0, hy - 2.4);
@@ -4921,63 +6671,63 @@ export function drawTileObject(
         }
         ctx.stroke();
 
-        // 5. 3D Hanging Barn Water Bucket on the back wall
+        // 5. Storybook Galvanized Tin Hanging Water Bucket on the back wall
         const bx = ix(7.4, -9.2);
         const by = iy(7.4, -9.2, 5.4);
-        // Bucket body (tapered cylinder)
+        const bucketGrad = ctx.createLinearGradient(bx - 3.2, by - 2.0, bx + 3.2, by - 2.0);
+        bucketGrad.addColorStop(0, '#b5c4cc');
+        bucketGrad.addColorStop(0.45, '#8fa3ae');
+        bucketGrad.addColorStop(1, '#5d707b');
         ctx.beginPath();
         ctx.moveTo(bx - 3.2, by - 4.2);
         ctx.lineTo(bx + 3.2, by - 4.2);
         ctx.lineTo(bx + 2.5, by + 0.8);
         ctx.quadraticCurveTo(bx, by + 2.0, bx - 2.5, by + 0.8);
         ctx.closePath();
-        ctx.fillStyle = '#396f9c';
+        ctx.fillStyle = bucketGrad;
         ctx.fill();
-        // Right shaded half for crisp 3D cylindrical volume
-        ctx.beginPath();
-        ctx.moveTo(bx, by - 4.2);
-        ctx.lineTo(bx + 3.2, by - 4.2);
-        ctx.lineTo(bx + 2.5, by + 0.8);
-        ctx.quadraticCurveTo(bx + 1.2, by + 1.5, bx, by + 1.4);
-        ctx.closePath();
-        ctx.fillStyle = 'rgba(20, 42, 64, 0.34)';
-        ctx.fill();
-        ctx.strokeStyle = '#1f3b54';
-        ctx.lineWidth = 0.85;
-        ctx.beginPath();
-        ctx.moveTo(bx - 3.2, by - 4.2);
-        ctx.lineTo(bx - 2.5, by + 0.8);
-        ctx.quadraticCurveTo(bx, by + 2.0, bx + 2.5, by + 0.8);
-        ctx.lineTo(bx + 3.2, by - 4.2);
+        ctx.strokeStyle = stallInk;
+        ctx.lineWidth = 0.68;
         ctx.stroke();
-        // Bucket rim & shimmering water surface
-        ctx.fillStyle = '#7ac6e8';
-        ctx.strokeStyle = '#c4d8e8';
-        ctx.lineWidth = 1.0;
+        // Subtle corrugated galvanized steel horizontal band
+        ctx.strokeStyle = 'rgba(64, 50, 38, 0.35)';
+        ctx.lineWidth = 0.5;
         ctx.beginPath();
-        ctx.ellipse(bx, by - 4.2, 3.3, 1.55, 0, 0, Math.PI * 2);
+        ctx.moveTo(bx - 2.9, by - 1.7);
+        ctx.quadraticCurveTo(bx, by - 0.9, bx + 2.9, by - 1.7);
+        ctx.stroke();
+        // Bucket rolled metal rim & soft watercolor blue water surface
+        ctx.fillStyle = '#89b7c4';
+        ctx.strokeStyle = '#c8d5dc';
+        ctx.lineWidth = 0.9;
+        ctx.beginPath();
+        ctx.ellipse(bx, by - 4.2, 3.3, 1.5, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
-        // Curved wire handle hooked up to the wall
-        ctx.strokeStyle = '#5a636e';
-        ctx.lineWidth = 0.85;
+        ctx.strokeStyle = stallInk;
+        ctx.lineWidth = 0.55;
+        ctx.stroke();
+        // Curved wire bail handle hooked up to the wall
+        ctx.strokeStyle = ironHi;
+        ctx.lineWidth = 0.78;
         ctx.beginPath();
         ctx.moveTo(bx - 2.8, by - 4.3);
-        ctx.quadraticCurveTo(bx, by - 7.8, bx + 2.8, by - 4.3);
+        ctx.quadraticCurveTo(bx, by - 7.6, bx + 2.8, by - 4.3);
         ctx.stroke();
 
-        // 6. Mineral Salt Lick Block mounted on the back timber wall
+        // 6. Himalayan Mineral Salt Lick Block in a small wooden wall holder
+        storybookTimberBox(-1.7, -12.4, 6.2, 1.7, -9.8, 7.1, true);
         isoBox(
-          -1.4,
-          -12.2,
-          6.8,
-          1.4,
-          -10.0,
+          -1.35,
+          -12.1,
+          7.0,
+          1.35,
+          -10.1,
           9.2,
-          '#f8e5e0',
-          '#eac7be',
-          '#d8aca2',
-          '#7a564f'
+          '#f2ddd7',
+          '#e3bfb6',
+          '#cda399',
+          stallInk
         );
       }
 

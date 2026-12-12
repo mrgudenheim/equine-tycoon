@@ -1,15 +1,21 @@
 import type { ScreenPoint } from './isoMath';
+import {
+  STORYBOOK_INK_DARK,
+  STORYBOOK_INK_PRIMARY,
+  STORYBOOK_INK_SOFT,
+  STORYBOOK_SHADOW_GRASS,
+  STORYBOOK_SHADOW_NEUTRAL,
+} from './storybookPalette';
 
 /**
- * Shared Style A ("Sculpted Cozy Vector") visual grammar constants and helpers.
- * Matches the warm espresso-charcoal ink hierarchy, hue-shifted 3-step cel shading,
- * and grounded directional cast shadows from the Style A reference sheet.
+ * Shared Storybook Botanical Ligne Claire / Style A visual grammar constants and helpers.
+ * Uses fine warm-sepia ink, hue-shifted painterly cel shading, and soft olive ground shadows.
  */
-export const STYLE_A_INK_OUTER = '#261710';
-export const STYLE_A_INK_INNER = '#3d261a';
-export const STYLE_A_INK_SOFT = 'rgba(46, 28, 18, 0.45)';
-export const STYLE_A_SHADOW_GRASS = 'rgba(30, 46, 20, 0.24)';
-export const STYLE_A_SHADOW_NEUTRAL = 'rgba(26, 20, 14, 0.24)';
+export const STYLE_A_INK_OUTER = STORYBOOK_INK_PRIMARY;
+export const STYLE_A_INK_INNER = STORYBOOK_INK_DARK;
+export const STYLE_A_INK_SOFT = STORYBOOK_INK_SOFT;
+export const STYLE_A_SHADOW_GRASS = STORYBOOK_SHADOW_GRASS;
+export const STYLE_A_SHADOW_NEUTRAL = STORYBOOK_SHADOW_NEUTRAL;
 
 export interface StyleACelRamp {
   hi: string;

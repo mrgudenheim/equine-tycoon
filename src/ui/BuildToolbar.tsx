@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { TOOL_CATEGORIES, TOOL_DEFS } from '../sim/config';
 import type { BiomeId, BuildTool, QuickPastureFence, Rotation, ToolCategory } from '../sim/types';
 import { isRotatableObject } from '../sim/world/buildActions';
@@ -29,7 +30,7 @@ interface BuildToolbarProps {
 
 const FENCE_STYLES: { id: QuickPastureFence; label: string; icon: string; cost: number }[] = [
   { id: 'fence_wood', label: 'Wood', icon: '🪵', cost: 18 },
-  { id: 'fence_white', label: 'White', icon: '⬜', cost: 28 },
+  { id: 'fence_white', label: 'Cream', icon: '⬜', cost: 28 },
   { id: 'fence_stone', label: 'Stone', icon: '🪨', cost: 36 },
 ];
 
@@ -49,6 +50,8 @@ export function BuildToolbar({
   onOpenTrackBuilder,
   onCloseDrawer,
 }: BuildToolbarProps) {
+  const [collapsed, setCollapsed] = useState(false);
+
   const toolsInCategory = Object.values(TOOL_DEFS).filter(
     (t) =>
       t.category === activeCategory &&
@@ -57,74 +60,217 @@ export function BuildToolbar({
   );
   const currentDef = TOOL_DEFS[activeTool];
 
-  return (
-    <aside className={`rct-window build-dock ${isCompact ? 'build-dock-mobile' : ''}`}>
-      <div className="rct-titlebar">
-        <span>🔨 Estate Construction</span>
-        {isCompact && onCloseDrawer ? (
-          <button
-            className="rct-close-btn"
-            onClick={onCloseDrawer}
-            aria-label="Close Build Tools"
-          >
-            ✕
-          </button>
-        ) : (
-          <span style={{ fontSize: 10, opacity: 0.9 }}>v1.0</span>
-        )}
-      </div>
+  // Compact mobile drawer retains full touch-friendly grid layout
+  if (isCompact) {
+    return (
+      <aside className="rct-window build-dock build-dock-mobile">
+        <div className="rct-titlebar">
+          <span>Estate Construction</span>
+          {onCloseDrawer && (
+            <button
+              className="rct-close-btn"
+              onClick={onCloseDrawer}
+              aria-label="Close Build Tools"
+            >
+              ✕
+            </button>
+          )}
+        </div>
 
-      <div className="category-tabs">
-        {TOOL_CATEGORIES.map((cat) => (
-          <button
-            key={cat.id}
-            className={`category-tab ${activeCategory === cat.id ? 'active' : ''}`}
-            onClick={() => onSelectCategory(cat.id)}
-          >
-            <ToolThumbnail categoryId={cat.id} biome={biome} fallback={cat.icon} size="cat" />
-            <span>{cat.label}</span>
-          </button>
-        ))}
-      </div>
+        <div className="category-tabs">
+          {TOOL_CATEGORIES.map((cat) => (
+            <button
+              key={cat.id}
+              className={`category-tab ${activeCategory === cat.id ? 'active' : ''}`}
+              onClick={() => onSelectCategory(cat.id)}
+            >
+              <ToolThumbnail categoryId={cat.id} biome={biome} fallback={cat.icon} size="cat" />
+              <span>{cat.label}</span>
+            </button>
+          ))}
+        </div>
 
-      <div className="tool-grid">
-        {activeCategory === 'courses' && (
-          <button
-            className="rct-btn active-accent"
-            style={{ gridColumn: '1 / -1', padding: '7px 8px', marginBottom: 2 }}
-            onClick={onOpenTrackBuilder}
-          >
-            🏁 Open Race Track Builder
-          </button>
-        )}
-        {toolsInCategory.map((t) => (
-          <button
-            key={t.id}
-            className={`tool-card ${activeTool === t.id ? 'selected' : ''}`}
-            onClick={() => onSelectTool(t.id)}
-            title={t.description}
-          >
-            <div className="tool-card-top">
-              <ToolThumbnail toolId={t.id} biome={biome} fallback={t.icon} size="tool" />
-              <span className="tool-cost">
-                {t.target === 'rect' ? 'Drag' : t.cost > 0 ? `$${t.cost}` : 'Free'}
+        <div className="tool-grid">
+          {activeCategory === 'courses' && (
+            <button
+              className="rct-btn active-accent"
+              style={{ gridColumn: '1 / -1', padding: '7px 8px', marginBottom: 2 }}
+              onClick={onOpenTrackBuilder}
+            >
+              🏁 Open Race Track Builder
+            </button>
+          )}
+          {toolsInCategory.map((t) => (
+            <button
+              key={t.id}
+              className={`tool-card ${activeTool === t.id ? 'selected' : ''}`}
+              onClick={() => onSelectTool(t.id)}
+              title={t.description}
+            >
+              <div className="tool-card-top">
+                <ToolThumbnail toolId={t.id} biome={biome} fallback={t.icon} size="tool" />
+                <span className="tool-cost">
+                  {t.target === 'rect' ? 'Drag' : t.cost > 0 ? `$${t.cost}` : 'Free'}
+                </span>
+              </div>
+              <span className="tool-name">{t.shortLabel}</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="tool-hint-box">
+          <strong>{currentDef.label}</strong>
+          {currentDef.cost > 0 ? ` — $${currentDef.cost}` : ''}
+          <div style={{ marginTop: 3 }}>{currentDef.description}</div>
+          {(activeTool === 'terrain_raise' || activeTool === 'terrain_lower') && (
+            <div style={{ marginTop: 6 }}>
+              <div className="pill-row">
+                <button
+                  className={`pill-chip ${!terrainCliffMode ? 'active' : ''}`}
+                  onClick={() => onChangeTerrainCliffMode(false)}
+                >
+                  ⛰️ Smooth
+                </button>
+                <button
+                  className={`pill-chip ${terrainCliffMode ? 'active' : ''}`}
+                  onClick={() => onChangeTerrainCliffMode(true)}
+                >
+                  🪨 Sheer Cliff
+                </button>
+              </div>
+            </div>
+          )}
+          {activeTool === 'pasture_rect' && (
+            <div style={{ marginTop: 6 }}>
+              <div className="pill-row">
+                {FENCE_STYLES.map((fs) => (
+                  <button
+                    key={fs.id}
+                    className={`pill-chip ${quickPastureFence === fs.id ? 'active' : ''}`}
+                    onClick={() => onChangeQuickPastureFence(fs.id)}
+                  >
+                    {fs.icon} {fs.label} (${fs.cost})
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {isRotatableObject(currentDef.object) && (
+            <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <button
+                className="rct-btn"
+                style={{ padding: '3px 8px', fontSize: 11 }}
+                onClick={onRotatePlacement}
+              >
+                ↻ Rotate 90°
+              </button>
+              <span style={{ fontSize: 10, fontWeight: 700, color: '#2b5936' }}>
+                {FACING_LABELS[placementFacing]}
               </span>
             </div>
-            <span className="tool-name">{t.shortLabel}</span>
-          </button>
-        ))}
-      </div>
+          )}
+        </div>
+      </aside>
+    );
+  }
 
-      <div className="tool-hint-box">
-        <strong>{currentDef.label}</strong>
-        {currentDef.cost > 0 ? ` — $${currentDef.cost}` : ''}
-        <div style={{ marginTop: 3 }}>{currentDef.description}</div>
-        {(activeTool === 'terrain_raise' || activeTool === 'terrain_lower') && (
-          <div style={{ marginTop: 6 }}>
-            <div style={{ fontSize: 10, fontWeight: 700, marginBottom: 4, color: '#2b5936' }}>
-              Slope Style:
-            </div>
-            <div className="pill-row">
+  // Desktop: Slim Collapsible Floating Single-Column Storybook Parchment Dock
+  const hasContextControls =
+    activeTool !== 'inspect' &&
+    activeTool !== 'bulldoze' &&
+    activeTool !== 'zone_paint' &&
+    (activeTool === 'terrain_raise' ||
+      activeTool === 'terrain_lower' ||
+      activeTool === 'pasture_rect' ||
+      isRotatableObject(currentDef.object) ||
+      activeCategory === 'courses' ||
+      currentDef.target === 'rect' ||
+      currentDef.target === 'edge');
+
+  return (
+    <div className="storybook-dock-shell">
+      {collapsed ? (
+        <button
+          className="storybook-pill storybook-dock-collapsed"
+          onClick={() => setCollapsed(false)}
+          title="Expand Estate Construction Palette"
+          aria-label="Expand Estate Construction Palette"
+        >
+          <span className="storybook-dock-collapsed-arrow">›</span>
+          <span className="storybook-dock-collapsed-text">BUILD</span>
+        </button>
+      ) : (
+        <aside className="storybook-pill storybook-dock" aria-label="Estate Construction">
+          <div className="storybook-dock-header">
+            <span className="storybook-dock-title">
+              ESTATE
+              <br />
+              CONSTRUCTION
+            </span>
+            <button
+              className="storybook-dock-collapse"
+              onClick={() => setCollapsed(true)}
+              title="Collapse Build Palette"
+              aria-label="Collapse Build Palette"
+            >
+              ‹
+            </button>
+          </div>
+
+          {/* Compact 2-column category icon selector strip */}
+          <div className="storybook-cat-strip" role="tablist" aria-label="Build Categories">
+            {TOOL_CATEGORIES.map((cat) => (
+              <button
+                key={cat.id}
+                role="tab"
+                aria-selected={activeCategory === cat.id}
+                className={`storybook-cat-btn ${activeCategory === cat.id ? 'active' : ''}`}
+                onClick={() => onSelectCategory(cat.id)}
+                title={cat.label}
+              >
+                <ToolThumbnail categoryId={cat.id} biome={biome} fallback={cat.icon} size="cat" />
+              </button>
+            ))}
+          </div>
+
+          {/* Single-column vertical stack of borderless illustrated 2× tool cards */}
+          <div className="storybook-tool-stack">
+            {activeCategory === 'courses' && (
+              <button
+                className="storybook-track-btn"
+                onClick={onOpenTrackBuilder}
+                title="Open Custom Race Track Builder"
+              >
+                🏁 Track
+              </button>
+            )}
+            {toolsInCategory.map((t) => (
+              <button
+                key={t.id}
+                className={`storybook-tool-item ${activeTool === t.id ? 'selected' : ''}`}
+                onClick={() => onSelectTool(t.id)}
+                title={`${t.label}${t.cost > 0 ? ` ($${t.cost})` : ''} — ${t.description}`}
+              >
+                <ToolThumbnail toolId={t.id} biome={biome} fallback={t.icon} size="tool" />
+                <span className="storybook-tool-label">{t.shortLabel}</span>
+                {t.cost > 0 && <span className="storybook-tool-cost">${t.cost}</span>}
+              </button>
+            ))}
+          </div>
+        </aside>
+      )}
+
+      {/* Compact contextual options flyout pill right beside the slim dock when actively building */}
+      {!collapsed && hasContextControls && (
+        <div className="storybook-pill storybook-context-pill">
+          <div className="storybook-context-head">
+            <strong>{currentDef.label}</strong>
+            {currentDef.cost > 0 && <span className="storybook-context-price">${currentDef.cost}</span>}
+          </div>
+          <div className="storybook-context-desc">{currentDef.description}</div>
+
+          {(activeTool === 'terrain_raise' || activeTool === 'terrain_lower') && (
+            <div className="pill-row" style={{ marginTop: 6 }}>
               <button
                 className={`pill-chip ${!terrainCliffMode ? 'active' : ''}`}
                 onClick={() => onChangeTerrainCliffMode(false)}
@@ -140,61 +286,49 @@ export function BuildToolbar({
                 🪨 Sheer Cliff
               </button>
             </div>
-            {terrainCliffMode && (
-              <div style={{ marginTop: 4, color: '#2b5936', fontWeight: 600 }}>
-                Tip: {activeTool === 'terrain_raise' ? 'Raise 2–3× to form sheer rock cliffs (paint Water on cliff faces for custom waterfalls!).' : 'Carve steep canyon walls & drop-offs.'}
-              </div>
-            )}
-          </div>
-        )}
-        {activeTool === 'pasture_rect' && (
-          <div style={{ marginTop: 6 }}>
-            <div style={{ fontSize: 10, fontWeight: 700, marginBottom: 4, color: '#2b5936' }}>
-              Fence Style (per edge):
-            </div>
-            <div className="pill-row">
+          )}
+
+          {activeTool === 'pasture_rect' && (
+            <div className="pill-row" style={{ marginTop: 6 }}>
               {FENCE_STYLES.map((fs) => (
                 <button
                   key={fs.id}
                   className={`pill-chip ${quickPastureFence === fs.id ? 'active' : ''}`}
                   onClick={() => onChangeQuickPastureFence(fs.id)}
                 >
-                  {fs.icon} {fs.label} (${fs.cost})
+                  {fs.icon} {fs.label}
                 </button>
               ))}
             </div>
-          </div>
-        )}
-        {isRotatableObject(currentDef.object) && (
-          <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          )}
+
+          {isRotatableObject(currentDef.object) && (
+            <div style={{ marginTop: 6, display: 'flex', alignItems: 'center', gap: 6 }}>
+              <button
+                className="rct-btn"
+                style={{ padding: '2px 7px', fontSize: 10.5 }}
+                onClick={onRotatePlacement}
+                title="Rotate object 90° clockwise before placing (Shortcut: T)"
+              >
+                ↻ Rotate (T)
+              </button>
+              <span style={{ fontSize: 10, fontWeight: 700, color: '#335e3b' }}>
+                {FACING_LABELS[placementFacing]}
+              </span>
+            </div>
+          )}
+
+          {activeCategory === 'courses' && (
             <button
-              className="rct-btn"
-              style={{ padding: '3px 8px', fontSize: 11 }}
-              onClick={onRotatePlacement}
-              title="Rotate object 90° clockwise before placing (Shortcut: T)"
+              className="rct-btn active-accent"
+              style={{ marginTop: 6, width: '100%', padding: '4px 8px', fontSize: 11 }}
+              onClick={onOpenTrackBuilder}
             >
-              ↻ Rotate 90° {!isCompact ? '(T)' : ''}
+              🏁 Open Race Track Builder
             </button>
-            <span style={{ fontSize: 10, fontWeight: 700, color: '#2b5936' }}>
-              {FACING_LABELS[placementFacing]}
-            </span>
-          </div>
-        )}
-        {currentDef.target === 'rect' && (
-          <div style={{ marginTop: 4, color: '#2b5936', fontWeight: 600 }}>
-            Tip:{' '}
-            {isCompact
-              ? 'Tap Corner 1, then tap Corner 2 (or enable Paint to drag).'
-              : 'Click & drag corner-to-corner (Right-click or Esc cancels).'}
-          </div>
-        )}
-        {currentDef.target === 'edge' && (
-          <div style={{ marginTop: 4, color: '#2b5936', fontWeight: 600 }}>
-            Tip: {isCompact ? 'Tap (or enable Paint to drag)' : 'Click or drag'} along tile borders
-            to place {currentDef.shortLabel}.
-          </div>
-        )}
-      </div>
-    </aside>
+          )}
+        </div>
+      )}
+    </div>
   );
 }

@@ -1,19 +1,20 @@
 :root {
-  --bg-wood-dark: #2c241b;
-  --bg-wood-mid: #423528;
-  --bg-panel: #e9e0cc;
-  --bg-panel-alt: #dcd0b6;
-  --bg-header-green: #2d5a3b;
-  --bg-header-barn: #7a2e24;
-  --bg-header-slate: #3b4f5c;
-  --border-light: #f9f3e3;
-  --border-dark: #5e4f3c;
-  --text-dark: #231c14;
-  --text-muted: #5a4e3f;
-  --text-light: #faf5e8;
-  --accent-gold: #d99f2b;
-  --accent-green: #388e47;
-  --accent-red: #b83b32;
+  --bg-wood-dark: #3b2f24;
+  --bg-wood-mid: #524234;
+  --bg-panel: #f4edd9;
+  --bg-panel-alt: #e9dfc4;
+  --bg-header-green: #335e3b;
+  --bg-header-barn: #a93c33;
+  --bg-header-slate: #445966;
+  --border-light: #fcf8eb;
+  --border-dark: #7a684e;
+  --ink-sepia: #403226;
+  --text-dark: #33271c;
+  --text-muted: #685947;
+  --text-light: #fbf6e8;
+  --accent-gold: #d9b04c;
+  --accent-green: #3f7848;
+  --accent-red: #a93c33;
 }
 
 * {
@@ -61,15 +62,15 @@ body,
   cursor: grabbing;
 }
 
-/* Classic RCT Beveled Window */
+/* Classic / Storybook Warm Parchment Window */
 .rct-window {
   background: var(--bg-panel);
-  border: 2px solid var(--border-dark);
+  border: 1.5px solid var(--border-dark);
   box-shadow:
-    inset 1px 1px 0 var(--border-light),
-    inset -1px -1px 0 #b8a98a,
-    0 6px 18px rgba(0, 0, 0, 0.38);
-  border-radius: 3px;
+    inset 0 1px 0 var(--border-light),
+    inset 0 -1px 0 #cfc2a1,
+    0 6px 18px rgba(48, 36, 22, 0.28);
+  border-radius: 8px;
   pointer-events: auto;
 }
 
@@ -1514,5 +1515,558 @@ body,
 
   .game-shell.is-compact .mobile-sheet-drawer {
     max-height: 56dvh;
+  }
+}
+
+/* ============================================================================
+   Storybook Botanical Ligne Claire Floating Parchment HUD (Desktop)
+   ============================================================================ */
+
+.storybook-pill {
+  background: linear-gradient(180deg, #faf5e4 0%, #f1e8ce 100%);
+  border: 1.5px solid #8a785c;
+  border-radius: 10px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 253, 245, 0.92),
+    inset 0 -1px 0 rgba(168, 149, 118, 0.45),
+    0 4px 12px rgba(46, 36, 24, 0.22);
+  color: var(--ink-sepia);
+  pointer-events: auto;
+}
+
+.hud-top-row {
+  flex-shrink: 0;
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 2px 0 2px;
+  pointer-events: none;
+}
+
+/* Top-Left Floating Parchment Banner + Overlapping Heraldic Shield Crest */
+.hud-brand-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+  padding-left: 24px;
+  pointer-events: none;
+}
+
+.hud-crest-btn {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  transform: translateY(-48%);
+  z-index: 3;
+  padding: 0;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  pointer-events: auto;
+  filter: drop-shadow(0 3px 4px rgba(46, 36, 24, 0.32));
+  transition: transform 0.12s ease;
+}
+
+.hud-crest-btn:hover {
+  transform: translateY(-50%) scale(1.05);
+}
+
+.hud-crest-svg {
+  display: block;
+}
+
+.hud-brand-pill {
+  display: flex;
+  flex-direction: column;
+  padding: 5px 12px 5px 30px;
+  gap: 3px;
+  min-width: 288px;
+}
+
+.hud-brand-top {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  line-height: 1.15;
+}
+
+.hud-brand-title {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-weight: 800;
+  font-size: 13.5px;
+  letter-spacing: 0.7px;
+  color: #3a2d20;
+}
+
+.hud-dot {
+  color: #9e8d72;
+  font-weight: 700;
+}
+
+.hud-inline-stat {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-cash {
+  border: none;
+  background: transparent;
+  padding: 0 3px;
+  border-radius: 4px;
+  color: #325e39;
+  cursor: pointer;
+}
+
+.hud-cash:hover {
+  background: rgba(51, 94, 59, 0.1);
+}
+
+.hud-rating {
+  color: #5c4628;
+}
+
+.hud-brand-bottom {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding-top: 3px;
+  border-top: 1px solid rgba(138, 120, 92, 0.32);
+  font-size: 11px;
+  font-weight: 600;
+  color: #574837;
+}
+
+.hud-meta-item,
+.hud-meta-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #574837;
+  font-variant-numeric: tabular-nums;
+}
+
+.hud-meta-btn {
+  border: none;
+  background: transparent;
+  padding: 0 3px;
+  border-radius: 4px;
+  cursor: pointer;
+}
+
+.hud-meta-btn:hover {
+  background: rgba(138, 120, 92, 0.15);
+}
+
+.hud-vsep {
+  width: 1px;
+  height: 12px;
+  background: rgba(138, 120, 92, 0.36);
+}
+
+.hud-speed-strip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.hud-speed-btn {
+  border: 1px solid transparent;
+  background: transparent;
+  color: #6b5b47;
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 4px;
+  cursor: pointer;
+  line-height: 1.3;
+}
+
+.hud-speed-btn:hover {
+  background: rgba(138, 120, 92, 0.16);
+  color: #3a2d20;
+}
+
+.hud-speed-btn.active {
+  background: #46734d;
+  color: #faf6e8;
+  border-color: #2f5235;
+}
+
+/* Top-Right Floating 9-Icon Illustrated Parchment Ribbon */
+.hud-ribbon-wrap {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  pointer-events: none;
+}
+
+.hud-action-ribbon {
+  display: inline-flex;
+  align-items: stretch;
+  gap: 1px;
+  padding: 4px 6px;
+}
+
+.hud-ribbon-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  min-width: 52px;
+  padding: 3px 5px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  background: transparent;
+  color: #4a3c2d;
+  cursor: pointer;
+  transition: background 0.1s ease, border-color 0.1s ease, transform 0.08s ease;
+}
+
+.hud-ribbon-btn:hover {
+  background: rgba(138, 120, 92, 0.14);
+  border-color: rgba(138, 120, 92, 0.35);
+}
+
+.hud-ribbon-btn.active {
+  background: rgba(63, 120, 72, 0.18);
+  border-color: #3f7848;
+  color: #264d2d;
+}
+
+.hud-ribbon-btn.danger {
+  background: rgba(169, 60, 51, 0.16);
+  border-color: #a93c33;
+  color: #7d251e;
+}
+
+.hud-ribbon-icon {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 24px;
+}
+
+.hud-count-badge {
+  position: absolute;
+  top: -3px;
+  right: -7px;
+  min-width: 14px;
+  height: 14px;
+  padding: 0 3px;
+  border-radius: 99px;
+  background: #335e3b;
+  color: #faf5e4;
+  border: 1px solid #faf5e4;
+  font-style: normal;
+  font-size: 9px;
+  font-weight: 800;
+  line-height: 12px;
+  text-align: center;
+}
+
+.hud-ribbon-label {
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.35px;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+.hud-ribbon-divider {
+  width: 1px;
+  margin: 4px 3px;
+  background: rgba(138, 120, 92, 0.35);
+}
+
+.hud-util-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #5c4c3a;
+  font-size: 16px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.hud-util-toggle:hover,
+.hud-util-toggle.active {
+  background: rgba(138, 120, 92, 0.18);
+  border-color: rgba(138, 120, 92, 0.42);
+  color: #33271c;
+}
+
+.hud-util-popover {
+  margin-top: 6px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 246px;
+  z-index: 40;
+}
+
+.hud-util-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  justify-content: flex-end;
+}
+
+.hud-util-row .rct-btn {
+  padding: 3px 7px;
+  font-size: 11px;
+  border-radius: 5px;
+  border-width: 1px;
+}
+
+/* Slim Collapsible Single-Column Left ESTATE CONSTRUCTION Parchment Dock */
+.storybook-dock-shell {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  height: 100%;
+  max-height: 100%;
+  min-height: 0;
+  pointer-events: none;
+}
+
+.storybook-dock {
+  width: 104px;
+  max-height: 100%;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding: 6px 5px 7px 5px;
+}
+
+.storybook-dock-collapsed {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 6px;
+  cursor: pointer;
+  color: #4a3c2d;
+}
+
+.storybook-dock-collapsed:hover {
+  filter: brightness(1.03);
+}
+
+.storybook-dock-collapsed-arrow {
+  font-size: 15px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.storybook-dock-collapsed-text {
+  writing-mode: vertical-rl;
+  text-orientation: mixed;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+
+.storybook-dock-header {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px 15px 5px 4px;
+  border-bottom: 1px solid rgba(138, 120, 92, 0.32);
+  margin-bottom: 5px;
+}
+
+.storybook-dock-title {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-size: 8.5px;
+  font-weight: 800;
+  letter-spacing: 0.45px;
+  line-height: 1.25;
+  text-align: center;
+  color: #4c3d2d;
+}
+
+.storybook-dock-collapse {
+  position: absolute;
+  right: 0;
+  top: 50%;
+  transform: translateY(-56%);
+  width: 15px;
+  height: 18px;
+  padding: 0;
+  border: none;
+  border-radius: 4px;
+  background: transparent;
+  color: #7c6b54;
+  font-size: 13px;
+  font-weight: 800;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.storybook-dock-collapse:hover {
+  background: rgba(138, 120, 92, 0.18);
+  color: #3a2d20;
+}
+
+.storybook-cat-strip {
+  flex-shrink: 0;
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 3px;
+  padding-bottom: 5px;
+  margin-bottom: 5px;
+  border-bottom: 1px solid rgba(138, 120, 92, 0.28);
+}
+
+.storybook-cat-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 2px;
+  border: 1px solid rgba(138, 120, 92, 0.32);
+  border-radius: 6px;
+  background: rgba(255, 252, 240, 0.55);
+  cursor: pointer;
+}
+
+.storybook-cat-btn:hover {
+  background: rgba(255, 252, 240, 0.95);
+}
+
+.storybook-cat-btn.active {
+  background: rgba(63, 120, 72, 0.22);
+  border-color: #335e3b;
+  box-shadow: inset 0 0 0 1px #335e3b;
+}
+
+.storybook-cat-btn .cat-thumb-img {
+  width: 22px;
+  height: 18px;
+}
+
+.storybook-tool-stack {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow-y: auto;
+  padding-right: 1px;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(138, 120, 92, 0.45) transparent;
+}
+
+.storybook-track-btn {
+  border: 1px solid #2e5435;
+  background: linear-gradient(180deg, #4b8254 0%, #335e3b 100%);
+  color: #faf6e8;
+  border-radius: 6px;
+  padding: 4px 4px;
+  font-size: 10px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.storybook-tool-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1px;
+  padding: 4px 3px 5px 3px;
+  border: 1.5px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  cursor: pointer;
+  color: var(--ink-sepia);
+  transition: background 0.08s ease, border-color 0.08s ease;
+}
+
+.storybook-tool-item:hover {
+  background: rgba(138, 120, 92, 0.13);
+  border-color: rgba(138, 120, 92, 0.35);
+}
+
+.storybook-tool-item.selected {
+  background: rgba(74, 122, 82, 0.18);
+  border-color: #335e3b;
+}
+
+.storybook-tool-item .tool-thumb-img {
+  width: 48px;
+  height: 36px;
+}
+
+.storybook-tool-label {
+  font-size: 9.5px;
+  font-weight: 700;
+  line-height: 1.15;
+  text-align: center;
+  color: #3f3124;
+}
+
+.storybook-tool-cost {
+  font-size: 8.5px;
+  font-weight: 700;
+  color: #3d6b3f;
+  line-height: 1;
+}
+
+.storybook-context-pill {
+  width: 204px;
+  padding: 7px 9px;
+  font-size: 10.5px;
+  line-height: 1.35;
+  color: #5a4c3b;
+}
+
+.storybook-context-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  color: #362a1e;
+  font-size: 11px;
+}
+
+.storybook-context-price {
+  font-weight: 800;
+  color: #335e3b;
+}
+
+.storybook-context-desc {
+  margin-top: 2px;
+  font-size: 10px;
+  color: #6b5c49;
+}
+
+/* Responsive compact top-right ribbon on narrower desktop windows (900..1180px) */
+@media (max-width: 1140px) {
+  .hud-ribbon-btn {
+    min-width: 44px;
+    padding: 3px 3px;
+  }
+  .hud-ribbon-label {
+    font-size: 7.5px;
+  }
+  .hud-brand-pill {
+    min-width: 248px;
+    padding-right: 9px;
   }
 }

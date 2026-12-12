@@ -4,3 +4,5 @@ dist
 *.local
 equine-tycoon-trailer.mp4
 equine-tycoon-trailer.webm
+
+llms/

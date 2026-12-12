@@ -1,10 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
   collectTriggeredStallDoors,
+  computeHorseTurnPivot,
   getStallDoorOpenAmount,
   sampleWindField,
   updateWorldRenderAnimations,
 } from '../../render/animSystem';
+import {
+  clearStorybookSpriteCache,
+  getCachedSprite,
+  getStorybookCacheStats,
+} from '../../render/storybookAtlas';
 import {
   createParticlePool,
   emitMicroParticle,
@@ -136,5 +142,60 @@ describe('Phase 1: Style A toolkit, 60 FPS animation interpolation & micro-parti
     const sunnyPeak = Math.abs(sampleWindField(4, 4, 1.0, 'sunny'));
     const rainyPeak = Math.abs(sampleWindField(4, 4, 1.0, 'rainy'));
     expect(rainyPeak).toBeGreaterThan(sunnyPeak);
+  });
+
+  it('tracks 4-direction horse head-lead pivot turn transitions without foreshortening', () => {
+    const world = createInitialWorld(16);
+    const horse = createGeneratedHorse('h_turn', 'friesian');
+    horse.x = 8.5;
+    horse.y = 8.5;
+    horse.facing = 1;
+    world.horses = [horse];
+    world.staff = [];
+    world.guests = [];
+    world.clock.speed = 1;
+
+    // Initial settled facing
+    let { store } = updateWorldRenderAnimations(world, 1.0);
+    let sm = store.entities.get('h_turn')!;
+    expect(sm.lastFacing).toBe(1);
+    expect(sm.turnProgress).toBe(1);
+
+    // Horse pivots 90 deg from SE (1) -> SW (2)
+    horse.facing = 2;
+    ({ store } = updateWorldRenderAnimations(world, 1.016));
+    sm = store.entities.get('h_turn')!;
+    expect(sm.prevFacing).toBe(1);
+    expect(sm.lastFacing).toBe(2);
+    expect(sm.turnProgress).toBe(0);
+
+    // Lead-in phase (t=0.25): stays in prevFacing with head lead & gentle curve bank, never squashes flat
+    const leadPose = computeHorseTurnPivot(1, 2, 0.25, 0);
+    expect(leadPose.activeFacing).toBe(1);
+    expect(Math.abs(leadPose.headTurnLead)).toBeGreaterThan(0.5);
+    expect(Math.abs(leadPose.bankAngle)).toBeGreaterThan(0.01);
+    expect(leadPose.pivotScaleX).toBeGreaterThan(0.9);
+
+    // Post-flip phase (t=0.65): flipped cleanly to nextFacing (2)
+    const postPose = computeHorseTurnPivot(1, 2, 0.65, 0);
+    expect(postPose.activeFacing).toBe(2);
+    expect(postPose.flipX).toBe(-1);
+
+    // Advance 250ms -> turn settles cleanly to 1.0
+    for (let i = 0; i < 5; i++) {
+      ({ store } = updateWorldRenderAnimations(world, 1.066 + i * 0.05));
+    }
+    expect(store.entities.get('h_turn')!.turnProgress).toBe(1);
+  });
+
+  it('handles storybook offscreen sprite cache gracefully in headless Vitest', () => {
+    clearStorybookSpriteCache();
+    expect(getStorybookCacheStats().spriteCount).toBe(0);
+    // Without DOM document, getCachedSprite safely returns null without throwing
+    const entry = getCachedSprite('test_oak', 48, 48, () => {});
+    expect(entry).toBeNull();
+    expect(getStorybookCacheStats().spriteMisses).toBeGreaterThanOrEqual(1);
+    clearStorybookSpriteCache();
+    expect(getStorybookCacheStats().spriteMisses).toBe(0);
   });
 });

@@ -178,7 +178,7 @@ export function App() {
   const [inspectedObjectTile, setInspectedObjectTile] = useState<TileCoord | null>(null);
   const [rectAnchorTile, setRectAnchorTile] = useState<TileCoord | null>(null);
   const [mobileDrawer, setMobileDrawer] = useState<MobileDrawerKind>('none');
-  const [showGrid, setShowGrid] = useState(true);
+  const [showGrid, setShowGrid] = useState(false);
   const [cutawayRoofs, setCutawayRoofs] = useState(false);
   const [showFacilityOverlay, setShowFacilityOverlay] = useState(false);
   const [showMaintenanceOverlay, setShowMaintenanceOverlay] = useState(false);

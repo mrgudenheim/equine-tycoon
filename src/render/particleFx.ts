@@ -424,8 +424,8 @@ export function renderWorldParticles(
     if (p.kind === 'dust' || p.kind === 'exhaust') {
       const r = p.size * (0.75 + t * 0.75);
       ctx.fillStyle = p.color;
-      ctx.strokeStyle = 'rgba(46, 32, 20, 0.35)';
-      ctx.lineWidth = 0.8;
+      ctx.strokeStyle = 'rgba(64, 50, 38, 0.28)';
+      ctx.lineWidth = 0.65;
       ctx.beginPath();
       ctx.arc(sx, sy, r, 0, Math.PI * 2);
       ctx.fill();
@@ -434,25 +434,25 @@ export function renderWorldParticles(
       const r = p.size * (1 - t * 0.35);
       ctx.fillStyle = p.color;
       ctx.strokeStyle = p.shadeColor;
-      ctx.lineWidth = 0.8;
+      ctx.lineWidth = 0.65;
       ctx.beginPath();
       ctx.arc(sx, sy, Math.max(0.8, r), 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
     } else if (p.kind === 'straw') {
       ctx.strokeStyle = p.color;
-      ctx.lineWidth = 1.4;
+      ctx.lineWidth = 1.25;
       ctx.lineCap = 'round';
       ctx.beginPath();
       ctx.moveTo(sx - p.size, sy - 0.8);
       ctx.lineTo(sx + p.size, sy + 0.8);
       ctx.stroke();
     } else if (p.kind === 'sparkle') {
-      // Crisp Style A 4-point star glint
+      // Delicate storybook 4-point star glint
       const r = p.size * (0.65 + Math.sin(t * Math.PI) * 0.65);
       ctx.fillStyle = p.color;
       ctx.strokeStyle = STYLE_A_INK_OUTER;
-      ctx.lineWidth = 0.6;
+      ctx.lineWidth = 0.52;
       ctx.beginPath();
       ctx.moveTo(sx, sy - r);
       ctx.quadraticCurveTo(sx + r * 0.22, sy - r * 0.22, sx + r, sy);

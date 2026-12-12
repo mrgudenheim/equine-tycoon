@@ -15,6 +15,8 @@ import {
   drawStyleAEllipseShadow,
   styleACelRamp,
 } from './styleA';
+import { computeHorseTurnPivot } from './animSystem';
+import { STORYBOOK_INK_PRIMARY } from './storybookPalette';
 
 /* ---------------- Style A: Sculpted Cozy Vector Helpers ---------------- */
 
@@ -162,8 +164,8 @@ const BREED_VISUAL_PROFILES: Record<HorseBreed, BreedVisualProfile> = {
   },
 };
 
-const OUTLINE_HEX = 'rgba(42, 27, 18, 0.74)';
-const HORSE_INK = '#261710';
+const OUTLINE_HEX = 'rgba(64, 50, 38, 0.68)';
+const HORSE_INK = STORYBOOK_INK_PRIMARY;
 
 function parseRgb(hex: string): [number, number, number] {
   const clean = hex.startsWith('#') ? hex.slice(1) : hex;
@@ -245,6 +247,8 @@ interface SculptedHorseParams {
   hasBridle: boolean;
   /** 1.0 = full 3D isometric depth in world, ~0.35 = gentle 3/4 in UI portrait */
   isoDepth?: number;
+  /** Head/neck lead-in offset during 4-direction pivot turns */
+  headTurnLead?: number;
   riderOverlay?: {
     discipline: 'dressage' | 'jumping' | 'racing' | 'trail';
     jerseyHex: string;
@@ -773,6 +777,14 @@ function drawSculptedHorseAndRider(
     pollY = fy - (9.8 + archLift - gallopDrop - nod) * (isFoal ? 0.88 : 1);
     muzzleX = pollX + (facingAway ? 3.9 : 5.65) * (isFoal ? 0.84 : 1);
     muzzleY = pollY + (gait === 'gallop' ? 3.9 : jumpTuck > 0.2 ? 5.1 : 5.55) * (isFoal ? 0.84 : 1);
+  }
+
+  // Apply subtle Head-Lead Pivot Turn offset (neck & head lead into turns without distorting body silhouette)
+  const headLead = p.headTurnLead ?? 0;
+  if (Math.abs(headLead) > 0.01) {
+    pollX += headLead * 0.45;
+    muzzleX += headLead * 0.9;
+    pollY -= Math.abs(headLead) * 0.25;
   }
 
   // Perpendicular crest/throat axis for the neck (always true thickness at EVERY angle!)
@@ -2022,6 +2034,12 @@ export function entityPosToIso(
  * Draw a crisp Style A (Sculpted Cozy Vector) isometric horse with Mendelian coat genetics,
  * breed silhouette traits, 2-segment articulated legs, 4-way 3/4 poses, and smooth gait animations.
  */
+export interface EntityTurnState {
+  prevFacing: Rotation;
+  turnProgress: number;
+  turnDir: number;
+}
+
 export function drawHorseSprite(
   ctx: CanvasRenderingContext2D,
   sx: number,
@@ -2030,15 +2048,18 @@ export function drawHorseSprite(
   cameraRotation: Rotation,
   isSelected: boolean,
   scale = 1,
-  renderAnimPhase?: number
+  renderAnimPhase?: number,
+  turnState?: EntityTurnState
 ): void {
   const { appearance, gait } = horse;
   const animPhase = renderAnimPhase ?? horse.animPhase;
-  // Accurate 4-way isometric view facing:
-  // 0 = NE (up-right, away), 1 = SE (down-right, front), 2 = SW (down-left, front), 3 = NW (up-left, away)
-  const viewFacing = (((horse.facing - cameraRotation) % 4) + 4) % 4;
-  const flipX = viewFacing === 0 || viewFacing === 1 ? 1 : -1;
-  const facingAway = viewFacing === 0 || viewFacing === 3;
+  // 4-Direction with Head-Lead Pivot Turn Transitions (clean 3/4 silhouettes, no foreshortening)
+  const pivot =
+    turnState && turnState.turnProgress < 0.999
+      ? computeHorseTurnPivot(turnState.prevFacing, horse.facing, turnState.turnProgress, cameraRotation)
+      : computeHorseTurnPivot(horse.facing, horse.facing, 1, cameraRotation);
+  const flipX = pivot.flipX;
+  const facingAway = pivot.facingAway;
   const profile = BREED_VISUAL_PROFILES[horse.breed] ?? BREED_VISUAL_PROFILES.warmblood;
   const isFoal = horse.lifeStage === 'foal';
 
@@ -2057,17 +2078,20 @@ export function drawHorseSprite(
   ctx.save();
   ctx.translate(sx, sy);
   ctx.scale(effectiveScale, effectiveScale);
-  ctx.scale(flipX, 1);
+  if (Math.abs(pivot.bankAngle) > 0.001) {
+    ctx.rotate(pivot.bankAngle);
+  }
+  ctx.scale(flipX * pivot.pivotScaleX, 1);
 
   // Directional 2:1 isometric ground shadow & selection ring
   if (isSelected) {
-    ctx.strokeStyle = '#ffe552';
-    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = '#f0cf73';
+    ctx.lineWidth = 1.65;
     ctx.beginPath();
     ctx.ellipse(0, 0.8, 14.5, 6.4, shadowAngle, 0, Math.PI * 2);
     ctx.stroke();
   }
-  ctx.fillStyle = 'rgba(14, 24, 10, 0.24)';
+  ctx.fillStyle = 'rgba(42, 46, 24, 0.21)';
   ctx.beginPath();
   ctx.ellipse(1.6, 1.2, 13.0 * profile.bodyLen, 5.0, shadowAngle, 0, Math.PI * 2);
   ctx.fill();
@@ -2091,6 +2115,7 @@ export function drawHorseSprite(
     hasHalter: Boolean(horse.leadByStaffId),
     hasBridle: false,
     isoDepth,
+    headTurnLead: pivot.headTurnLead,
   });
 
   ctx.restore();
@@ -2285,7 +2310,8 @@ function drawStyleAPerson(ctx: CanvasRenderingContext2D, opts: StyleAPersonOptio
           : Math.sin(animPhase * 0.55) * 0.16;
 
   ctx.save();
-  ctx.scale(flipX, 1);
+  // Taller, natural storybook human proportions (~25-26px tall, ~1:6 head-to-body ratio)
+  ctx.scale(flipX * (seated ? 1.02 : 1.04), seated ? 1.04 : 1.13);
   ctx.translate(0, bob);
 
   // Seamless 2-pass continuous arm helper (single outer contour + inner sleeve fill, zero elbow ring!)
@@ -2303,9 +2329,9 @@ function drawStyleAPerson(ctx: CanvasRenderingContext2D, opts: StyleAPersonOptio
   ) => {
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    // Pass 1: single unified espresso ink silhouette (~0.55px border per side)
+    // Pass 1: single unified fine sepia ink silhouette (~0.48px border per side)
     ctx.strokeStyle = STYLE_A_INK_OUTER;
-    ctx.lineWidth = innerWidth + 1.1;
+    ctx.lineWidth = innerWidth + 0.95;
     ctx.beginPath();
     ctx.moveTo(sx, sy);
     ctx.lineTo(ex, ey);
@@ -2466,9 +2492,9 @@ function drawStyleAPerson(ctx: CanvasRenderingContext2D, opts: StyleAPersonOptio
   ctx.fill();
   ctx.restore();
 
-  // Crisp proportional warm espresso outer torso contour (matches mounted Style A rider)
+  // Crisp fine warm sepia outer torso contour
   ctx.strokeStyle = STYLE_A_INK_OUTER;
-  ctx.lineWidth = 0.78;
+  ctx.lineWidth = 0.68;
   ctx.lineJoin = 'round';
   ctx.beginPath();
   ctx.moveTo(-3.8, -15.8);
@@ -2478,6 +2504,21 @@ function drawStyleAPerson(ctx: CanvasRenderingContext2D, opts: StyleAPersonOptio
   ctx.quadraticCurveTo(-4.3, -12.0, -3.8, -15.8);
   ctx.closePath();
   ctx.stroke();
+
+  // Flowing white Vet lab coat lower skirt hem extending to mid-thigh
+  if (accent === 'vet_cross' && !seated) {
+    ctx.fillStyle = '#f5f2e9';
+    ctx.strokeStyle = STYLE_A_INK_OUTER;
+    ctx.lineWidth = 0.62;
+    ctx.beginPath();
+    ctx.moveTo(-3.4, -8.6);
+    ctx.lineTo(3.2, -8.6);
+    ctx.lineTo(3.8, -5.0);
+    ctx.quadraticCurveTo(0, -4.4, -3.9, -5.0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+  }
 
   // Leather belt & brass buckle at waist
   ctx.fillStyle = '#332216';
@@ -3339,11 +3380,15 @@ export function drawTestRiderSprite(
   sy: number,
   rider: TestRider,
   cameraRotation: Rotation,
-  renderAnimPhase?: number
+  renderAnimPhase?: number,
+  turnState?: EntityTurnState
 ): void {
-  const viewFacing = (((rider.facing - cameraRotation) % 4) + 4) % 4;
-  const flipX = viewFacing === 0 || viewFacing === 1 ? 1 : -1;
-  const facingAway = viewFacing === 0 || viewFacing === 3;
+  const pivot =
+    turnState && turnState.turnProgress < 0.999
+      ? computeHorseTurnPivot(turnState.prevFacing, rider.facing, turnState.turnProgress, cameraRotation)
+      : computeHorseTurnPivot(rider.facing, rider.facing, 1, cameraRotation);
+  const flipX = pivot.flipX;
+  const facingAway = pivot.facingAway;
 
   const discipline: 'dressage' | 'jumping' | 'racing' | 'trail' =
     rider.courseKind === 'track'
@@ -3375,11 +3420,14 @@ export function drawTestRiderSprite(
   ctx.save();
   ctx.translate(sx, sy);
   ctx.scale(1.22, 1.22);
-  ctx.scale(flipX, 1);
+  if (Math.abs(pivot.bankAngle) > 0.001) {
+    ctx.rotate(pivot.bankAngle);
+  }
+  ctx.scale(flipX * pivot.pivotScaleX, 1);
 
   // Directional 2:1 ground shadow (stays grounded & subtly shrinks while horse leaps over jumps!)
   const shadowScale = rider.jumpArc > 0 ? 1 - Math.sin(rider.jumpArc * Math.PI) * 0.22 : 1;
-  ctx.fillStyle = 'rgba(14, 24, 10, 0.25)';
+  ctx.fillStyle = 'rgba(42, 46, 24, 0.22)';
   ctx.beginPath();
   ctx.ellipse(1.6, 1.2, 13.4 * shadowScale, 5.0 * shadowScale, shadowAngle, 0, Math.PI * 2);
   ctx.fill();
@@ -3401,6 +3449,7 @@ export function drawTestRiderSprite(
     hasHalter: false,
     hasBridle: true,
     isoDepth: 1.0,
+    headTurnLead: pivot.headTurnLead,
     riderOverlay: {
       discipline,
       jerseyHex: rider.jerseyHex,

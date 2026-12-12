@@ -1,4 +1,4 @@
-import type { WeatherType, WorldState } from '../sim/types';
+import type { Rotation, WeatherType, WorldState } from '../sim/types';
 import { getStallAisleOffset } from '../sim/world/barnBuilder';
 import { easePortalOpen } from './portalAnim';
 
@@ -20,8 +20,76 @@ export interface SmoothEntityAnim {
   workBlend: number;
   /** Previous jumpArc for detecting takeoff/landing micro-FX events */
   prevJumpArc: number;
+  /** 4-Direction Head-Lead Pivot Turn Transition state */
+  lastFacing: Rotation;
+  prevFacing: Rotation;
+  /** 0 -> 1 over ~140ms when changing direction (1 = settled) */
+  turnProgress: number;
+  /** -1 = turning left (CCW), +1 = turning right (CW), 0 = settled */
+  turnDir: number;
   /** Last frame stamp for stale-entry pruning */
   seenFrame: number;
+}
+
+export interface HorseTurnPivotPose {
+  /** Which 4-way facing to draw at this moment in the pivot (flips smoothly at progress 0.45) */
+  activeFacing: Rotation;
+  /** +1 facing right, -1 facing left */
+  flipX: 1 | -1;
+  /** True when showing rear 3/4 view (NE or NW) */
+  facingAway: boolean;
+  /** Head & neck lead-in offset along turn curve (in sprite px, ~[-1.8..+1.8]) */
+  headTurnLead: number;
+  /** Subtle body bank into turn curve (radians, max ~0.07 rad) */
+  bankAngle: number;
+  /** Subtle pivot step compression (0.93..1.0, preserves clean 3/4 silhouette without foreshortening) */
+  pivotScaleX: number;
+}
+
+/**
+ * Compute a smooth 4-Direction Head-Lead Pivot Turn pose:
+ * - Preserves crisp 3/4 isometric horse silhouettes (no muddy head-on foreshortening)
+ * - 0..0.45: head & neck turn into the new direction + subtle curve bank + quick pivot step
+ * - 0.45: clean facing flip to nextFacing
+ * - 0.45..1.0: settle follow-through back to neutral 3/4 stance
+ */
+export function computeHorseTurnPivot(
+  prevFacing: Rotation,
+  nextFacing: Rotation,
+  turnProgress: number,
+  cameraRotation: Rotation
+): HorseTurnPivotPose {
+  const t = Math.max(0, Math.min(1, turnProgress));
+  const flipPoint = 0.45;
+  const activeFacing: Rotation = t < flipPoint ? prevFacing : nextFacing;
+  const viewFacing = (((activeFacing - cameraRotation) % 4) + 4) % 4;
+  const flipX: 1 | -1 = viewFacing === 0 || viewFacing === 1 ? 1 : -1;
+  const facingAway = viewFacing === 0 || viewFacing === 3;
+
+  if (prevFacing === nextFacing || t >= 0.999) {
+    return {
+      activeFacing: nextFacing,
+      flipX,
+      facingAway,
+      headTurnLead: 0,
+      bankAngle: 0,
+      pivotScaleX: 1,
+    };
+  }
+
+  // Smooth bell envelope peaking at the pivot midpoint (0 -> 1 -> 0)
+  const bell = Math.sin(t * Math.PI);
+  // Head leads before the flip (+), settles softly after (-)
+  const headLeadRaw = t < flipPoint ? Math.sin((t / flipPoint) * Math.PI * 0.5) : Math.cos(((t - flipPoint) / (1 - flipPoint)) * Math.PI * 0.5) * 0.45;
+  const signedDir = (((nextFacing - prevFacing + 4) % 4) === 1 ? 1 : -1);
+  return {
+    activeFacing,
+    flipX,
+    facingAway,
+    headTurnLead: headLeadRaw * 1.65 * signedDir,
+    bankAngle: bell * 0.055 * signedDir,
+    pivotScaleX: 1 - bell * 0.065,
+  };
 }
 
 export interface StallDoorAnimEntry {
@@ -66,7 +134,8 @@ function updateEntitySmooth(
   isWorking: boolean,
   jumpArc: number,
   dtSec: number,
-  simSpeed: number
+  simSpeed: number,
+  facing: Rotation = 1
 ): SmoothEntityAnim {
   let entry = store.entities.get(id);
   if (!entry) {
@@ -81,6 +150,10 @@ function updateEntitySmooth(
       grazeBlend: isGrazing ? 1 : 0,
       workBlend: isWorking ? 1 : 0,
       prevJumpArc: jumpArc,
+      lastFacing: facing,
+      prevFacing: facing,
+      turnProgress: 1,
+      turnDir: 0,
       seenFrame: store.frameSeq,
     };
     store.entities.set(id, entry);
@@ -102,6 +175,10 @@ function updateEntitySmooth(
     entry.grazeBlend = isGrazing ? 1 : 0;
     entry.workBlend = isWorking ? 1 : 0;
     entry.prevJumpArc = jumpArc;
+    entry.lastFacing = facing;
+    entry.prevFacing = facing;
+    entry.turnProgress = 1;
+    entry.turnDir = 0;
     return entry;
   }
 
@@ -111,6 +188,21 @@ function updateEntitySmooth(
   }
 
   const speedScale = Math.max(1, Math.min(8, simSpeed));
+
+  // Track 4-direction head-lead pivot turn transition (~140ms at 1x)
+  if (facing !== entry.lastFacing) {
+    const diff = (facing - entry.lastFacing + 4) % 4;
+    entry.prevFacing = entry.lastFacing;
+    entry.lastFacing = facing;
+    entry.turnDir = diff === 1 ? 1 : diff === 3 ? -1 : 1;
+    entry.turnProgress = 0;
+  } else if (entry.turnProgress < 1) {
+    entry.turnProgress = Math.min(1, entry.turnProgress + dtSec * 7.2 * Math.min(2.4, speedScale));
+    if (entry.turnProgress >= 1) {
+      entry.prevFacing = entry.lastFacing;
+      entry.turnDir = 0;
+    }
+  }
   // Critically-damped exponential smoothing: glides smoothly across 100ms sim ticks without lagging
   const posRate = 16 * Math.min(4, speedScale);
   const posAlpha = 1 - Math.exp(-posRate * dtSec);
@@ -256,16 +348,17 @@ export function updateWorldRenderAnimations(
       false,
       0,
       dtSec,
-      simSpeed
+      simSpeed,
+      h.facing
     );
   }
   for (const s of world.staff) {
     const isWorking =
       Boolean(s.currentTask) && s.currentTask?.kind !== 'patrol' && s.path.length === 0;
-    updateEntitySmooth(store, s.id, s.x, s.y, s.animPhase, false, isWorking, 0, dtSec, simSpeed);
+    updateEntitySmooth(store, s.id, s.x, s.y, s.animPhase, false, isWorking, 0, dtSec, simSpeed, s.facing);
   }
   for (const g of world.guests ?? []) {
-    updateEntitySmooth(store, g.id, g.x, g.y, g.animPhase, false, false, 0, dtSec, simSpeed);
+    updateEntitySmooth(store, g.id, g.x, g.y, g.animPhase, false, false, 0, dtSec, simSpeed, g.facing);
   }
   for (const r of world.testRiders ?? []) {
     updateEntitySmooth(
@@ -278,7 +371,8 @@ export function updateWorldRenderAnimations(
       false,
       r.jumpArc,
       dtSec,
-      simSpeed
+      simSpeed,
+      r.facing
     );
   }
 

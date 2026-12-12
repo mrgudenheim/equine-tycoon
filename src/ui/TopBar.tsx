@@ -1,5 +1,21 @@
+import { useState } from 'react';
 import { MONTHS } from '../sim/config';
 import type { SimSpeed, WorldState } from '../sim/types';
+import {
+  CalendarMiniIcon,
+  GuestsMiniIcon,
+  HeraldicCrestIcon,
+  RibbonBoardIcon,
+  RibbonBulldozeIcon,
+  RibbonEventsIcon,
+  RibbonFeedIcon,
+  RibbonGoalsIcon,
+  RibbonHorsesIcon,
+  RibbonInspectIcon,
+  RibbonRoofCutawayIcon,
+  RibbonStaffIcon,
+  StarRatingIcon,
+} from './HudIcons';
 
 interface TopBarProps {
   world: WorldState;
@@ -74,6 +90,8 @@ export function TopBar({
   onLoad,
   onReset,
 }: TopBarProps) {
+  const [utilMenuOpen, setUtilMenuOpen] = useState(false);
+
   const monthName = MONTHS[(world.clock.month - 1) % 12];
   const dateStr = `${monthName} ${world.clock.day}, Yr ${world.clock.year}`;
   const shortDateStr = `${monthName} ${world.clock.day}`;
@@ -137,201 +155,310 @@ export function TopBar({
     );
   }
 
+  const courseCount =
+    (world.arenas?.length ?? 0) +
+    (world.trails?.length ?? 0) +
+    (world.xcCourses?.length ?? 0) +
+    (world.raceTracks?.length ?? 0);
+
   return (
-    <header className="rct-window top-bar">
-      <div className="top-group">
-        <div className="estate-brand">
-          <span>🐎</span>
-          <span>Equine Tycoon</span>
-        </div>
-
+    <header className="hud-top-row">
+      {/* Top-Left Floating Parchment Banner + Overlapping Heraldic Horseshoe-Shield Crest */}
+      <div className="hud-brand-wrap">
         <button
-          className="stat-pill cash"
-          style={{ cursor: 'pointer' }}
-          onClick={() => onOpenFinanceModal('ledger')}
-          title="Open Financial Ledger, Loans & Pricing"
+          className="hud-crest-btn"
+          onClick={onOpenOverview}
+          title={`Estate Overview (${world.barns.length} Barns · ${world.pastures.length} Pastures · ${courseCount} Courses)`}
+          aria-label="Open Estate Overview"
         >
-          💰 ${world.cash.toLocaleString()}
-        </button>
-        <div className="stat-pill rating" title="Estate Rating (0-999)">
-          ⭐ {world.estateRating}
-        </div>
-        <div className="stat-pill" title={`Current Date & Weather (${world.weather})`}>
-          {weatherIcon} {dateStr}
-        </div>
-        <button
-          className="stat-pill"
-          style={{ cursor: 'pointer' }}
-          onClick={() => onOpenFinanceModal('pricing')}
-          title="Active Equestrian Guests & Thoughts"
-        >
-          🚶 {world.guests?.length ?? 0}
+          <HeraldicCrestIcon />
         </button>
 
-        <div className="speed-group" aria-label="Simulation speed">
-          {([0, 1, 2, 4, 8] as const).map((spd) => (
+        <div className="storybook-pill hud-brand-pill">
+          <div className="hud-brand-top">
+            <span className="hud-brand-title">EQUINE TYCOON</span>
+            <span className="hud-dot">·</span>
             <button
-              key={spd}
-              className={`rct-btn ${world.clock.speed === spd ? 'active-accent' : ''}`}
-              onClick={() => onSetSpeed(spd)}
-              title={spd === 0 ? 'Pause' : `${spd}x Speed`}
+              className="hud-inline-stat hud-cash"
+              onClick={() => onOpenFinanceModal('ledger')}
+              title="Open Financial Ledger, Loans & Pricing"
             >
-              {spd === 0 ? '⏸' : `${spd}x`}
+              ${world.cash.toLocaleString()}
             </button>
-          ))}
+            <span className="hud-dot">·</span>
+            <span className="hud-inline-stat hud-rating" title="Estate Rating (0–999)">
+              <StarRatingIcon />
+              <span>{world.estateRating}</span>
+            </span>
+          </div>
+
+          <div className="hud-brand-bottom">
+            <span className="hud-meta-item" title={`Current Date & Weather (${world.weather})`}>
+              <CalendarMiniIcon />
+              <span>{dateStr}</span>
+            </span>
+            <span className="hud-vsep" />
+            <button
+              className="hud-meta-btn"
+              onClick={() => onOpenFinanceModal('pricing')}
+              title="Active Equestrian Guests & Thoughts"
+            >
+              <GuestsMiniIcon />
+              <span>Guests: {world.guests?.length ?? 0}</span>
+            </button>
+            <span className="hud-vsep" />
+            <div className="hud-speed-strip" aria-label="Simulation speed">
+              {([0, 1, 2, 4, 8] as const).map((spd) => (
+                <button
+                  key={spd}
+                  className={`hud-speed-btn ${world.clock.speed === spd ? 'active' : ''}`}
+                  onClick={() => onSetSpeed(spd)}
+                  title={spd === 0 ? 'Pause' : `${spd}x Speed`}
+                >
+                  {spd === 0 ? '⏸' : `${spd}x`}
+                </button>
+              ))}
+            </div>
+          </div>
         </div>
       </div>
 
-      <div className="top-group">
-        <button
-          className="rct-btn"
-          onClick={onOpenHorseMarket}
-          title="Open Horse Market & Estate Herd"
-        >
-          🐴 Horses ({world.horses.length})
-        </button>
-        <button
-          className="rct-btn"
-          onClick={onOpenStaffModal}
-          title="Hire Stablehands, Vets & Farriers and assign Work Zones"
-        >
-          👷 Staff ({world.staff.length})
-        </button>
-        <button
-          className="rct-btn"
-          onClick={onOpenFeedRoom}
-          title="Manage Hay, Alfalfa, Grain, Treats & Default Feed Plans"
-        >
-          🌾 Feed
-        </button>
-        <button
-          className="rct-btn"
-          onClick={() => onOpenFinanceModal('boarding')}
-          title="Finances, Pricing, Guest Thoughts & Horse Boarding Contracts"
-        >
-          🤝 Board ({world.boardingContracts?.length ?? 0})
-        </button>
-        <button
-          className="rct-btn"
-          onClick={onOpenEventsModal}
-          title="Host Dressage, Show Jumping, Cross-Country & Derby Race Days"
-        >
-          🏆 Events
-        </button>
-        <button
-          className={`rct-btn ${world.scenarioCompleted ? 'active-accent' : ''}`}
-          onClick={onOpenScenariosModal}
-          title="Scenario Goals & Switch Game Modes / Sandbox"
-        >
-          🎯 Goals
-        </button>
-
-        <button
-          className={`rct-btn ${isInspectActive ? 'active-accent' : ''}`}
-          onClick={onSelectInspect}
-          title="Inspect horses, staff, barns, pastures & tiles (Esc)"
-        >
-          🔍 Inspect
-        </button>
-        <button
-          className={`rct-btn ${isBulldozeActive ? 'danger' : ''}`}
-          onClick={onToggleBulldoze}
-          title="Bulldoze walls, fences, objects & floors (X)"
-        >
-          🪓 Bulldoze
-        </button>
-        <button
-          className="rct-btn"
-          onClick={onUndo}
-          disabled={!canUndo}
-          style={{ opacity: canUndo ? 1 : 0.5, cursor: canUndo ? 'pointer' : 'not-allowed' }}
-          title="Undo last build or demolish action (Ctrl+Z)"
-        >
-          ↶ Undo
-        </button>
-
-        <button className="rct-btn" onClick={onOpenOverview} title="View all Barns, Pastures & Courses">
-          🏠 {world.barns.length} · 🌾 {world.pastures.length} · 🏇{' '}
-          {(world.arenas?.length ?? 0) +
-            (world.trails?.length ?? 0) +
-            (world.xcCourses?.length ?? 0) +
-            (world.raceTracks?.length ?? 0)}
-        </button>
-
-        <button
-          className={`rct-btn ${cutawayRoofs ? 'active-accent' : ''}`}
-          onClick={onToggleCutaway}
-          title="Toggle Cutaway Barn Roofs (R)"
-        >
-          Roof Cutaway
-        </button>
-        <button
-          className={`rct-btn ${showFacilityOverlay ? 'active-accent' : ''}`}
-          onClick={onToggleOverlay}
-          title="Highlight Recognized Barns & Pastures (O)"
-        >
-          Overlay
-        </button>
-        <button
-          className={`rct-btn ${showMaintenanceOverlay ? 'danger' : ''}`}
-          onClick={onToggleMaintenance}
-          title="Maintenance Heatmap: worn fences, overgrown grass, manure & dirty stalls (M)"
-        >
-          🔧 Maint.
-        </button>
-        <button
-          className={`rct-btn ${showGrid ? 'active-accent' : ''}`}
-          onClick={onToggleGrid}
-          title="Toggle Tile Grid (G)"
-        >
-          Grid
-        </button>
-
-        <div className="speed-group">
-          <button className="rct-btn" onClick={() => onRotateCamera(-1)} title="Rotate Left (Q)">
-            ↺
-          </button>
-          <button className="rct-btn" onClick={() => onRotateCamera(1)} title="Rotate Right (E)">
-            ↻
-          </button>
-          <button className="rct-btn" onClick={() => onZoomCamera(1.18)} title="Zoom In">
-            +
-          </button>
-          <button className="rct-btn" onClick={() => onZoomCamera(0.85)} title="Zoom Out">
-            −
-          </button>
-        </div>
-
-        <div className="speed-group">
+      {/* Top-Right Floating 9-Icon Illustrated Parchment Ribbon + Secondary Utilities Popover */}
+      <div className="hud-ribbon-wrap">
+        <nav className="storybook-pill hud-action-ribbon" aria-label="Estate Controls">
           <button
-            className="rct-btn"
-            onClick={onToggleAudio}
-            title={audioMuted ? 'Unmute Sound Effects' : 'Mute Sound Effects'}
+            className="hud-ribbon-btn"
+            onClick={onOpenHorseMarket}
+            title="Open Horse Market & Estate Herd"
           >
-            {audioMuted ? '🔇' : '🔊'}
+            <span className="hud-ribbon-icon">
+              <RibbonHorsesIcon />
+              {world.horses.length > 0 && <em className="hud-count-badge">{world.horses.length}</em>}
+            </span>
+            <span className="hud-ribbon-label">HORSES</span>
           </button>
-          <button className="rct-btn" onClick={onSave} title="Save Estate to Browser">
-            💾 Save
-          </button>
-          {hasSave && (
-            <button className="rct-btn" onClick={onLoad} title="Load Saved Estate">
-              📂 Load
-            </button>
-          )}
-          <button className="rct-btn danger" onClick={onReset} title="Start a Fresh Estate / Scenario">
-            New
-          </button>
-          <a
-            className="rct-btn"
-            href="./manual.html"
-            target="_blank"
-            rel="noopener noreferrer"
-            style={{ textDecoration: 'none' }}
-            title="Open Owner's Brochure & Player Manual (new tab)"
+
+          <button
+            className="hud-ribbon-btn"
+            onClick={onOpenStaffModal}
+            title="Hire Stablehands, Vets & Farriers and assign Work Zones"
           >
-            📖 Manual
-          </a>
-        </div>
+            <span className="hud-ribbon-icon">
+              <RibbonStaffIcon />
+              {world.staff.length > 0 && <em className="hud-count-badge">{world.staff.length}</em>}
+            </span>
+            <span className="hud-ribbon-label">STAFF</span>
+          </button>
+
+          <button
+            className="hud-ribbon-btn"
+            onClick={onOpenFeedRoom}
+            title="Manage Hay, Alfalfa, Grain, Treats & Default Feed Plans"
+          >
+            <span className="hud-ribbon-icon">
+              <RibbonFeedIcon />
+            </span>
+            <span className="hud-ribbon-label">FEED</span>
+          </button>
+
+          <button
+            className="hud-ribbon-btn"
+            onClick={() => onOpenFinanceModal('boarding')}
+            title="Finances, Pricing, Guest Thoughts & Horse Boarding Contracts"
+          >
+            <span className="hud-ribbon-icon">
+              <RibbonBoardIcon />
+              {(world.boardingContracts?.length ?? 0) > 0 && (
+                <em className="hud-count-badge">{world.boardingContracts.length}</em>
+              )}
+            </span>
+            <span className="hud-ribbon-label">BOARD</span>
+          </button>
+
+          <button
+            className="hud-ribbon-btn"
+            onClick={onOpenEventsModal}
+            title="Host Dressage, Show Jumping, Cross-Country & Derby Race Days"
+          >
+            <span className="hud-ribbon-icon">
+              <RibbonEventsIcon />
+            </span>
+            <span className="hud-ribbon-label">EVENTS</span>
+          </button>
+
+          <button
+            className={`hud-ribbon-btn ${world.scenarioCompleted ? 'active' : ''}`}
+            onClick={onOpenScenariosModal}
+            title="Scenario Goals & Switch Game Modes / Sandbox"
+          >
+            <span className="hud-ribbon-icon">
+              <RibbonGoalsIcon />
+            </span>
+            <span className="hud-ribbon-label">GOALS</span>
+          </button>
+
+          <button
+            className={`hud-ribbon-btn ${isInspectActive ? 'active' : ''}`}
+            onClick={onSelectInspect}
+            title="Inspect horses, staff, barns, pastures & tiles (Esc)"
+          >
+            <span className="hud-ribbon-icon">
+              <RibbonInspectIcon />
+            </span>
+            <span className="hud-ribbon-label">INSPECT</span>
+          </button>
+
+          <button
+            className={`hud-ribbon-btn ${isBulldozeActive ? 'danger' : ''}`}
+            onClick={onToggleBulldoze}
+            title="Bulldoze walls, fences, objects & floors (X)"
+          >
+            <span className="hud-ribbon-icon">
+              <RibbonBulldozeIcon />
+            </span>
+            <span className="hud-ribbon-label">BULLDOZE</span>
+          </button>
+
+          <button
+            className={`hud-ribbon-btn ${cutawayRoofs ? 'active' : ''}`}
+            onClick={onToggleCutaway}
+            title="Toggle Cutaway Barn Roofs (R)"
+          >
+            <span className="hud-ribbon-icon">
+              <RibbonRoofCutawayIcon />
+            </span>
+            <span className="hud-ribbon-label">ROOF CUTAWAY</span>
+          </button>
+
+          <span className="hud-ribbon-divider" />
+
+          <button
+            className={`hud-util-toggle ${utilMenuOpen ? 'active' : ''}`}
+            onClick={() => setUtilMenuOpen((v) => !v)}
+            title="View, Camera, Undo, Save/Load & Manual"
+            aria-label="Open Estate Utilities Menu"
+            aria-expanded={utilMenuOpen}
+          >
+            <span>⋮</span>
+          </button>
+        </nav>
+
+        {utilMenuOpen && (
+          <div className="storybook-pill hud-util-popover">
+            <div className="hud-util-row">
+              <button
+                className="rct-btn"
+                onClick={onUndo}
+                disabled={!canUndo}
+                style={{ opacity: canUndo ? 1 : 0.48, cursor: canUndo ? 'pointer' : 'not-allowed' }}
+                title="Undo last build or demolish action (Ctrl+Z)"
+              >
+                ↶ Undo
+              </button>
+              <button
+                className="rct-btn"
+                onClick={() => {
+                  setUtilMenuOpen(false);
+                  onOpenOverview();
+                }}
+                title="View all Barns, Pastures & Courses"
+              >
+                🏠 {world.barns.length} · 🌾 {world.pastures.length} · 🏇 {courseCount}
+              </button>
+            </div>
+
+            <div className="hud-util-row">
+              <button
+                className={`rct-btn ${showFacilityOverlay ? 'active-accent' : ''}`}
+                onClick={onToggleOverlay}
+                title="Highlight Recognized Barns & Pastures (O)"
+              >
+                Overlay
+              </button>
+              <button
+                className={`rct-btn ${showMaintenanceOverlay ? 'danger' : ''}`}
+                onClick={onToggleMaintenance}
+                title="Maintenance Heatmap (M)"
+              >
+                🔧 Maint.
+              </button>
+              <button
+                className={`rct-btn ${showGrid ? 'active-accent' : ''}`}
+                onClick={onToggleGrid}
+                title="Toggle Tile Grid (G)"
+              >
+                Grid
+              </button>
+            </div>
+
+            <div className="hud-util-row">
+              <button className="rct-btn" onClick={() => onRotateCamera(-1)} title="Rotate Left (Q)">
+                ↺ Q
+              </button>
+              <button className="rct-btn" onClick={() => onRotateCamera(1)} title="Rotate Right (E)">
+                ↻ E
+              </button>
+              <button className="rct-btn" onClick={() => onZoomCamera(1.18)} title="Zoom In">
+                +
+              </button>
+              <button className="rct-btn" onClick={() => onZoomCamera(0.85)} title="Zoom Out">
+                −
+              </button>
+              <button
+                className="rct-btn"
+                onClick={onToggleAudio}
+                title={audioMuted ? 'Unmute Sound Effects' : 'Mute Sound Effects'}
+              >
+                {audioMuted ? '🔇' : '🔊'}
+              </button>
+            </div>
+
+            <div className="hud-util-row">
+              <button
+                className="rct-btn"
+                onClick={() => {
+                  onSave();
+                  setUtilMenuOpen(false);
+                }}
+                title="Save Estate to Browser"
+              >
+                💾 Save
+              </button>
+              {hasSave && (
+                <button
+                  className="rct-btn"
+                  onClick={() => {
+                    onLoad();
+                    setUtilMenuOpen(false);
+                  }}
+                  title="Load Saved Estate"
+                >
+                  📂 Load
+                </button>
+              )}
+              <button
+                className="rct-btn danger"
+                onClick={() => {
+                  setUtilMenuOpen(false);
+                  onReset();
+                }}
+                title="Start a Fresh Estate / Scenario"
+              >
+                New
+              </button>
+              <a
+                className="rct-btn"
+                href="./manual.html"
+                target="_blank"
+                rel="noopener noreferrer"
+                style={{ textDecoration: 'none' }}
+                title="Open Owner's Brochure & Player Manual (new tab)"
+              >
+                📖 Manual
+              </a>
+            </div>
+          </div>
+        )}
       </div>
     </header>
   );

@@ -21,6 +21,7 @@ import {
   isInBounds,
 } from '../sim/world/tileGrid';
 import { getWaterFlowField } from '../sim/world/waterFlow';
+import { getPaperGrainPattern } from './storybookAtlas';
 import type { CameraState } from './camera';
 import {
   computeHayVisualState,
@@ -553,8 +554,11 @@ export function renderWorld(
     const matches = (nx: number, ny: number): boolean => {
       if (nx < 0 || ny < 0 || nx >= size || ny >= size) return false;
       const ns = tiles[ny][nx].surface;
-      if (surf === 'path_gravel') {
+      if (surf === 'path_gravel' || surf === 'path_cobble') {
         return ns === 'path_gravel' || ns === 'path_cobble' || ns === 'wood_bridge' || ns === 'barn_floor';
+      }
+      if (surf === 'water') {
+        return ns === 'water' || ns === 'wood_bridge';
       }
       if (surf === 'bridle_trail') {
         return ns === 'bridle_trail' || ns === 'wood_bridge' || ns === 'dirt' || ns === 'path_gravel' || ns === 'path_cobble';
@@ -617,6 +621,8 @@ export function renderWorld(
       const bridgeConnMask = tile.surface === 'wood_bridge' ? computeBridgeConnMask(wx, wy) : 0;
       const surfConnMask =
         tile.surface === 'path_gravel' ||
+        tile.surface === 'path_cobble' ||
+        tile.surface === 'water' ||
         tile.surface === 'bridle_trail' ||
         tile.surface === 'track_turf' ||
         tile.surface === 'track_dirt'
@@ -990,7 +996,17 @@ export function renderWorld(
           const sm = animStore.entities.get(h.id);
           const pt = entityPosToIso(sm ? sm.renderX : h.x, sm ? sm.renderY : h.y, world, rot);
           const isSel = opts.selection?.kind === 'horse' && opts.selection.id === h.id;
-          drawHorseSprite(ctx, pt.sx, pt.sy, h, rot, isSel, 1, sm?.renderPhase);
+          drawHorseSprite(
+            ctx,
+            pt.sx,
+            pt.sy,
+            h,
+            rot,
+            isSel,
+            1,
+            sm?.renderPhase,
+            sm ? { prevFacing: sm.prevFacing, turnProgress: sm.turnProgress, turnDir: sm.turnDir } : undefined
+          );
         }
       }
       const cellStaff = staffByTile.get(cellKey);
@@ -1007,7 +1023,15 @@ export function renderWorld(
         for (const r of cellRiders) {
           const sm = animStore.entities.get(r.id);
           const pt = entityPosToIso(sm ? sm.renderX : r.x, sm ? sm.renderY : r.y, world, rot);
-          drawTestRiderSprite(ctx, pt.sx, pt.sy, r, rot, sm?.renderPhase);
+          drawTestRiderSprite(
+            ctx,
+            pt.sx,
+            pt.sy,
+            r,
+            rot,
+            sm?.renderPhase,
+            sm ? { prevFacing: sm.prevFacing, turnProgress: sm.turnProgress, turnDir: sm.turnDir } : undefined
+          );
         }
       }
       const cellGuests = guestsByTile.get(cellKey);
@@ -1449,50 +1473,70 @@ export function renderWorld(
           ctx.setLineDash([]);
         }
 
-        // Crisp 3D isometric overhead gantry posts & beam
-        ctx.strokeStyle = '#2d3338';
-        ctx.lineWidth = 3.8;
-        ctx.lineCap = 'round';
-        ctx.beginPath();
-        ctx.moveTo(pAx, pAy);
-        ctx.lineTo(pAx, pAy - archH);
-        ctx.lineTo(pBx, pBy - archH);
-        ctx.lineTo(pBx, pBy);
-        ctx.stroke();
-
-        ctx.strokeStyle = isStart ? '#f7f3e8' : '#ffffff';
-        ctx.lineWidth = 2.2;
-        ctx.beginPath();
-        ctx.moveTo(pAx, pAy);
-        ctx.lineTo(pAx, pAy - archH);
-        ctx.lineTo(pBx, pBy - archH);
-        ctx.lineTo(pBx, pBy);
-        ctx.stroke();
-
-        // Overhead banner board aligned along the arch span
-        ctx.fillStyle = isStart ? '#1f6334' : '#1b1d21';
-        ctx.strokeStyle = isStart ? '#f2cc59' : '#ffffff';
-        ctx.lineWidth = 1.0;
-        ctx.beginPath();
-        ctx.moveTo(pAx, pAy - archH - 5.5);
-        ctx.lineTo(pBx, pBy - archH - 5.5);
-        ctx.lineTo(pBx, pBy - archH + 3.5);
-        ctx.lineTo(pAx, pAy - archH + 3.5);
-        ctx.closePath();
-        ctx.fill();
-        ctx.stroke();
-
+        // Tall storybook arched emerald-and-gold START / FINISH gantry
         const midX = (pAx + pBx) * 0.5;
-        const midY = (pAy + pBy) * 0.5 - archH - 1;
+        const midY = (pAy + pBy) * 0.5;
+        const archCrown = archH + 7.5;
+        const pillarFill = isStart ? '#2c5a3e' : '#2c3036';
+        const trimGold = isStart ? '#d9b55c' : '#f2ead8';
+
+        // Left & right carved timber/emerald piers
+        ctx.lineCap = 'round';
+        ctx.strokeStyle = '#403226';
+        ctx.lineWidth = 5.4;
+        ctx.beginPath();
+        ctx.moveTo(pAx, pAy);
+        ctx.lineTo(pAx, pAy - archH + 2);
+        ctx.moveTo(pBx, pBy);
+        ctx.lineTo(pBx, pBy - archH + 2);
+        ctx.stroke();
+
+        ctx.strokeStyle = pillarFill;
+        ctx.lineWidth = 3.6;
+        ctx.stroke();
+
+        // Subtle gold inner pillar highlight
+        ctx.strokeStyle = trimGold;
+        ctx.lineWidth = 0.85;
+        ctx.beginPath();
+        ctx.moveTo(pAx, pAy - 2);
+        ctx.lineTo(pAx, pAy - archH + 3);
+        ctx.moveTo(pBx, pBy - 2);
+        ctx.lineTo(pBx, pBy - archH + 3);
+        ctx.stroke();
+
+        // Sweeping curved arch header connecting both piers
+        ctx.beginPath();
+        ctx.moveTo(pAx, pAy - archH + 3.5);
+        ctx.quadraticCurveTo(midX, midY - archCrown + 3.5, pBx, pBy - archH + 3.5);
+        ctx.lineTo(pBx, pBy - archH - 4.5);
+        ctx.quadraticCurveTo(midX, midY - archCrown - 4.8, pAx, pAy - archH - 4.5);
+        ctx.closePath();
+        ctx.fillStyle = pillarFill;
+        ctx.fill();
+        ctx.strokeStyle = '#403226';
+        ctx.lineWidth = 1.0;
+        ctx.stroke();
+
+        // Inner golden/cream trim ribbon along the arch curve
+        ctx.strokeStyle = trimGold;
+        ctx.lineWidth = 0.95;
+        ctx.beginPath();
+        ctx.moveTo(pAx, pAy - archH + 1.8);
+        ctx.quadraticCurveTo(midX, midY - archCrown + 1.8, pBx, pBy - archH + 1.8);
+        ctx.moveTo(pAx, pAy - archH - 2.8);
+        ctx.quadraticCurveTo(midX, midY - archCrown - 3.0, pBx, pBy - archH - 2.8);
+        ctx.stroke();
+
         let spanAngle = Math.atan2(pBy - pAy, pBx - pAx);
         if (spanAngle > Math.PI * 0.5 || spanAngle < -Math.PI * 0.5) {
           spanAngle += Math.PI;
         }
         ctx.save();
-        ctx.translate(midX, midY);
+        ctx.translate(midX, midY - archCrown + 2.8);
         ctx.rotate(spanAngle);
-        ctx.fillStyle = isStart ? '#fffdf5' : '#ffffff';
-        ctx.font = 'bold 6.8px sans-serif';
+        ctx.fillStyle = isStart ? '#f7e19c' : '#ffffff';
+        ctx.font = 'bold 6.8px Georgia, serif';
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
         ctx.fillText(isStart ? 'START' : 'FINISH', 0, 0.5);
@@ -1616,6 +1660,16 @@ export function renderWorld(
       }
       ctx.fill();
     }
+    ctx.restore();
+  }
+
+  // Screen-space subtle watercolor paper-grain wash (single fast fillRect pass for hand-painted feel)
+  const paperPat = getPaperGrainPattern(ctx);
+  if (paperPat) {
+    ctx.save();
+    ctx.globalAlpha = 0.28;
+    ctx.fillStyle = paperPat;
+    ctx.fillRect(0, 0, viewportW, viewportH);
     ctx.restore();
   }
 }

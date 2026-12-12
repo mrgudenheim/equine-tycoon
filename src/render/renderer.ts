@@ -1004,175 +1004,309 @@ export function renderWorld(
     vPerp: { sx: isoPlusX.sx - isoOrigin.sx, sy: isoPlusX.sy - isoOrigin.sy },
   };
 
+  // Compute smooth barn roof opacity BEFORE Pass 2 so roofs depth-sort cleanly inside the painter's loop!
+  const targetRoofAlpha = autoCutaway ? 0 : 1;
+  const prevRoofAlpha = worldRoofOpacity.get(world) ?? targetRoofAlpha;
+  const nextRoofAlpha =
+    Math.abs(targetRoofAlpha - prevRoofAlpha) < 0.02
+      ? targetRoofAlpha
+      : prevRoofAlpha + (targetRoofAlpha - prevRoofAlpha) * 0.24;
+  worldRoofOpacity.set(world, nextRoofAlpha);
+
+  interface ScheduledBarnRoof {
+    barn: (typeof world.barns)[number];
+    minRx: number;
+    maxRx: number;
+    minRy: number;
+    maxRy: number;
+    roofDepth: number;
+  }
+
+  const activeBarnRoofs: ScheduledBarnRoof[] = [];
+  const barnRoofsByDepth = new Map<number, ScheduledBarnRoof[]>();
+  const deferredTilesByDepth = new Map<number, [number, number][]>();
+
+  if (nextRoofAlpha > 0.02 && world.barns.length > 0) {
+    for (const barn of world.barns) {
+      if (!barn.enclosed || barn.tiles.length === 0) continue;
+      let minRx = Infinity;
+      let maxRx = -Infinity;
+      let minRy = Infinity;
+      let maxRy = -Infinity;
+      for (const c of barn.tiles) {
+        let crx: number;
+        let cry: number;
+        if (rot === 0) {
+          crx = c.x; cry = c.y;
+        } else if (rot === 1) {
+          crx = c.y; cry = maxIdx - c.x;
+        } else if (rot === 2) {
+          crx = maxIdx - c.x; cry = maxIdx - c.y;
+        } else {
+          crx = maxIdx - c.y; cry = c.x;
+        }
+        if (crx < minRx) minRx = crx;
+        if (crx > maxRx) maxRx = crx;
+        if (cry < minRy) minRy = cry;
+        if (cry > maxRy) maxRy = cry;
+      }
+      activeBarnRoofs.push({
+        barn,
+        minRx,
+        maxRx,
+        minRy,
+        maxRy,
+        roofDepth: maxRx + maxRy,
+      });
+    }
+    // If barn B sits strictly in front of barn A (partially at lower diagonal depth), ensure B's roof waits until A's roof finishes
+    for (let pass = 0; pass < 2; pass++) {
+      for (const b of activeBarnRoofs) {
+        for (const a of activeBarnRoofs) {
+          if (a === b) continue;
+          const bInFrontOfA =
+            (b.maxRx > a.maxRx && b.maxRy >= a.minRy) ||
+            (b.maxRy > a.maxRy && b.maxRx >= a.minRx);
+          if (bInFrontOfA && b.roofDepth < a.roofDepth) {
+            b.roofDepth = a.roofDepth;
+          }
+        }
+      }
+    }
+    // Sort roofs sharing the same depth back-to-front by their back corner
+    activeBarnRoofs.sort((a, b) => a.minRx + a.minRy - (b.minRx + b.minRy));
+    for (const entry of activeBarnRoofs) {
+      const list = barnRoofsByDepth.get(entry.roofDepth);
+      if (list) list.push(entry);
+      else barnRoofsByDepth.set(entry.roofDepth, [entry]);
+    }
+  }
+
   const showMaint = Boolean(opts.showMaintenanceOverlay);
+
+  const drawPass2Tile = (rx: number, ry: number) => {
+    let wx: number;
+    let wy: number;
+    if (rot === 0) {
+      wx = rx; wy = ry;
+    } else if (rot === 1) {
+      wx = maxIdx - ry; wy = rx;
+    } else if (rot === 2) {
+      wx = maxIdx - rx; wy = maxIdx - ry;
+    } else {
+      wx = ry; wy = maxIdx - rx;
+    }
+
+    // Far outer border back edges (drawn once before tile interior; zero-alloc skip when empty)
+    if (ry === 0) {
+      drawEdgeForRotatedSide(ctx, world, wx, wy, 0, rot, showMaint, portalCtx);
+    }
+    if (rx === 0) {
+      drawEdgeForRotatedSide(ctx, world, wx, wy, 3, rot, showMaint, portalCtx);
+    }
+
+    // Tile interior object (front-curb pathside props & front stall partitions are drawn after entities on this tile!)
+    const tile = tiles[wy][wx];
+    let frontPathObjSide: (0 | 1 | 2 | 3) | undefined = undefined;
+    let stallCenterX = 0;
+    let stallCenterY = 0;
+    let hasStallFront = false;
+    if (tile.object) {
+      const edgeSide = computePathEdgeSide(world, wx, wy, rot, tile.object.type);
+      if (edgeSide === 1 || edgeSide === 2) {
+        frontPathObjSide = edgeSide;
+      } else {
+        fillTilePolygon(wx, wy, heights, rot, size, scratchQuad);
+        const cx = (scratchQuad[0].sx + scratchQuad[2].sx) * 0.5;
+        const cy = (scratchQuad[0].sy + scratchQuad[2].sy) * 0.5;
+        const isStall = tile.object.type === 'stall';
+        if (isStall) {
+          stallCenterX = cx;
+          stallCenterY = cy;
+          hasStallFront = true;
+        }
+        const windSway = sampleWindField(wx, wy, animStore.simTimeSec, world.weather);
+        const tileSeed = wx * 13 + wy * 7;
+        let spectatorCount: number | undefined;
+        if (tile.object.type === 'grandstand') {
+          const guestCount = world.guests.length;
+          const hasLiveAction = world.testRiders.length > 0;
+          if (guestCount > 0 || hasLiveAction) {
+            const baseSeats = Math.max(hasLiveAction ? 2 : 1, Math.ceil(guestCount / 3));
+            const jitter = guestCount >= 2 && (tileSeed & 1) === 1 ? -1 : 0;
+            spectatorCount = Math.max(1, Math.min(4, baseSeats + jitter));
+          } else {
+            spectatorCount = 0;
+          }
+        }
+        drawTileObject(ctx, cx, cy, tile.object.type, 1, {
+          troughLevel: tile.object.troughLevel,
+          tackCondition: tile.object.tackCondition,
+          cleanliness: tile.object.cleanliness,
+          flowerWater: tile.flowerWater,
+          hayStock,
+          biome,
+          tileSeed,
+          facing: (((tile.object.facing ?? 0) - rot + 4) & 3) as Rotation,
+          pathEdgeSide: edgeSide,
+          stallLayer: isStall ? 'back' : undefined,
+          stallDoorOpen: isStall ? getStallDoorOpenAmount(animStore, wx, wy, size) : undefined,
+          windSway,
+          isSnowy,
+          spectatorCount,
+        });
+      }
+    }
+
+    // Horses & Staff standing on this tile (60 FPS smoothed, occluded cleanly behind front fences/walls!)
+    const cellKey = wy * size + wx;
+    const cellHorses = horsesByTile.get(cellKey);
+    if (cellHorses) {
+      for (const h of cellHorses) {
+        const sm = animStore.entities.get(h.id);
+        const pt = entityPosToIso(sm ? sm.renderX : h.x, sm ? sm.renderY : h.y, world, rot);
+        const isSel = opts.selection?.kind === 'horse' && opts.selection.id === h.id;
+        drawHorseSprite(
+          ctx,
+          pt.sx,
+          pt.sy,
+          h,
+          rot,
+          isSel,
+          1,
+          sm?.renderPhase,
+          sm ? { prevFacing: sm.prevFacing, turnProgress: sm.turnProgress, turnDir: sm.turnDir } : undefined
+        );
+      }
+    }
+    const cellStaff = staffByTile.get(cellKey);
+    if (cellStaff) {
+      for (const s of cellStaff) {
+        const sm = animStore.entities.get(s.id);
+        const pt = entityPosToIso(sm ? sm.renderX : s.x, sm ? sm.renderY : s.y, world, rot);
+        const isSel = opts.selection?.kind === 'staff' && opts.selection.id === s.id;
+        drawStaffSprite(ctx, pt.sx, pt.sy, s, isSel, tractorStaffIds.has(s.id), rot, sm?.renderPhase);
+      }
+    }
+    const cellRiders = ridersByTile.get(cellKey);
+    if (cellRiders) {
+      for (const r of cellRiders) {
+        const sm = animStore.entities.get(r.id);
+        const pt = entityPosToIso(sm ? sm.renderX : r.x, sm ? sm.renderY : r.y, world, rot);
+        drawTestRiderSprite(
+          ctx,
+          pt.sx,
+          pt.sy,
+          r,
+          rot,
+          sm?.renderPhase,
+          sm ? { prevFacing: sm.prevFacing, turnProgress: sm.turnProgress, turnDir: sm.turnDir } : undefined
+        );
+      }
+    }
+    const cellGuests = guestsByTile.get(cellKey);
+    if (cellGuests) {
+      for (const g of cellGuests) {
+        const sm = animStore.entities.get(g.id);
+        const pt = entityPosToIso(sm ? sm.renderX : g.x, sm ? sm.renderY : g.y, world, rot);
+        const isSel = opts.selection?.kind === 'guest' && opts.selection.id === g.id;
+        drawGuestSprite(ctx, pt.sx, pt.sy, g, isSel, rot, sm?.renderPhase);
+      }
+    }
+
+    // Front stall partitions / Dutch V-yoke aisle front (drawn cleanly in front of horses standing in stalls!)
+    if (hasStallFront && tile.object) {
+      drawTileObject(ctx, stallCenterX, stallCenterY, 'stall', 1, {
+        cleanliness: tile.object.cleanliness,
+        tileSeed: wx * 13 + wy * 7,
+        facing: (((tile.object.facing ?? 0) - rot + 4) & 3) as Rotation,
+        stallLayer: 'front',
+        stallDoorOpen: getStallDoorOpenAmount(animStore, wx, wy, size),
+      });
+    }
+
+    // Front-curb pathside props (benches, trash bins, hitching posts) drawn cleanly in front of passing entities!
+    if (frontPathObjSide !== undefined && tile.object) {
+      fillTilePolygon(wx, wy, heights, rot, size, scratchQuad);
+      const cx = (scratchQuad[0].sx + scratchQuad[2].sx) * 0.5;
+      const cy = (scratchQuad[0].sy + scratchQuad[2].sy) * 0.5;
+      drawTileObject(ctx, cx, cy, tile.object.type, 1, {
+        biome,
+        tileSeed: wx * 13 + wy * 7,
+        facing: (((tile.object.facing ?? 0) - rot + 4) & 3) as Rotation,
+        pathEdgeSide: frontPathObjSide,
+      });
+    }
+
+    // Front timber railings for wood bridges (stands cleanly in front of crossing horses/guests!)
+    if (tile.surface === 'wood_bridge') {
+      fillTilePolygon(wx, wy, heights, rot, size, scratchQuad);
+      drawWoodBridgeFrontRail(ctx, scratchQuad, computeBridgeConnMask(wx, wy), isSnowy);
+    }
+
+    // Front edges (owned by this tile, standing in front of this tile's object & behind next tiles!)
+    drawEdgeForRotatedSide(ctx, world, wx, wy, 1, rot, showMaint, portalCtx);
+    drawEdgeForRotatedSide(ctx, world, wx, wy, 2, rot, showMaint, portalCtx);
+  };
+
   for (let depth = 0; depth <= maxIdx * 2; depth++) {
     const rxStart = Math.max(0, depth - maxIdx);
     const rxEnd = Math.min(maxIdx, depth);
     for (let rx = rxStart; rx <= rxEnd; rx++) {
       const ry = depth - rx;
       if (!isRotatedTileVisible(rx, ry)) continue;
-      let wx: number;
-      let wy: number;
-      if (rot === 0) {
-        wx = rx; wy = ry;
-      } else if (rot === 1) {
-        wx = maxIdx - ry; wy = rx;
-      } else if (rot === 2) {
-        wx = maxIdx - rx; wy = maxIdx - ry;
-      } else {
-        wx = ry; wy = maxIdx - rx;
-      }
 
-      // Far outer border back edges (drawn once before tile interior; zero-alloc skip when empty)
-      if (ry === 0) {
-        drawEdgeForRotatedSide(ctx, world, wx, wy, 0, rot, showMaint, portalCtx);
-      }
-      if (rx === 0) {
-        drawEdgeForRotatedSide(ctx, world, wx, wy, 3, rot, showMaint, portalCtx);
-      }
-
-      // Tile interior object (front-curb pathside props & front stall partitions are drawn after entities on this tile!)
-      const tile = tiles[wy][wx];
-      let frontPathObjSide: (0 | 1 | 2 | 3) | undefined = undefined;
-      let stallCenterX = 0;
-      let stallCenterY = 0;
-      let hasStallFront = false;
-      if (tile.object) {
-        const edgeSide = computePathEdgeSide(world, wx, wy, rot, tile.object.type);
-        if (edgeSide === 1 || edgeSide === 2) {
-          frontPathObjSide = edgeSide;
-        } else {
-          fillTilePolygon(wx, wy, heights, rot, size, scratchQuad);
-          const cx = (scratchQuad[0].sx + scratchQuad[2].sx) * 0.5;
-          const cy = (scratchQuad[0].sy + scratchQuad[2].sy) * 0.5;
-          const isStall = tile.object.type === 'stall';
-          if (isStall) {
-            stallCenterX = cx;
-            stallCenterY = cy;
-            hasStallFront = true;
-          }
-          const windSway = sampleWindField(wx, wy, animStore.simTimeSec, world.weather);
-          const tileSeed = wx * 13 + wy * 7;
-          let spectatorCount: number | undefined;
-          if (tile.object.type === 'grandstand') {
-            const guestCount = world.guests.length;
-            const hasLiveAction = world.testRiders.length > 0;
-            if (guestCount > 0 || hasLiveAction) {
-              const baseSeats = Math.max(hasLiveAction ? 2 : 1, Math.ceil(guestCount / 3));
-              const jitter = guestCount >= 2 && (tileSeed & 1) === 1 ? -1 : 0;
-              spectatorCount = Math.max(1, Math.min(4, baseSeats + jitter));
-            } else {
-              spectatorCount = 0;
-            }
-          }
-          drawTileObject(ctx, cx, cy, tile.object.type, 1, {
-            troughLevel: tile.object.troughLevel,
-            tackCondition: tile.object.tackCondition,
-            cleanliness: tile.object.cleanliness,
-            flowerWater: tile.flowerWater,
-            hayStock,
-            biome,
-            tileSeed,
-            facing: (((tile.object.facing ?? 0) - rot + 4) & 3) as Rotation,
-            pathEdgeSide: edgeSide,
-            stallLayer: isStall ? 'back' : undefined,
-            stallDoorOpen: isStall ? getStallDoorOpenAmount(animStore, wx, wy, size) : undefined,
-            windSway,
-            isSnowy,
-            spectatorCount,
-          });
+      // Defer any tile strictly in front of an enclosed barn's front walls until that barn's roof has drawn
+      // so foreground sheds, trees, fences & characters always overlap barn roofs cleanly in all 4 rotations!
+      let deferToDepth = -1;
+      for (let i = 0; i < activeBarnRoofs.length; i++) {
+        const b = activeBarnRoofs[i];
+        if (
+          depth <= b.roofDepth &&
+          ((rx > b.maxRx && ry >= b.minRy) || (ry > b.maxRy && rx >= b.minRx))
+        ) {
+          if (b.roofDepth > deferToDepth) deferToDepth = b.roofDepth;
         }
       }
-
-      // Horses & Staff standing on this tile (60 FPS smoothed, occluded cleanly behind front fences/walls!)
-      const cellKey = wy * size + wx;
-      const cellHorses = horsesByTile.get(cellKey);
-      if (cellHorses) {
-        for (const h of cellHorses) {
-          const sm = animStore.entities.get(h.id);
-          const pt = entityPosToIso(sm ? sm.renderX : h.x, sm ? sm.renderY : h.y, world, rot);
-          const isSel = opts.selection?.kind === 'horse' && opts.selection.id === h.id;
-          drawHorseSprite(
-            ctx,
-            pt.sx,
-            pt.sy,
-            h,
-            rot,
-            isSel,
-            1,
-            sm?.renderPhase,
-            sm ? { prevFacing: sm.prevFacing, turnProgress: sm.turnProgress, turnDir: sm.turnDir } : undefined
-          );
-        }
-      }
-      const cellStaff = staffByTile.get(cellKey);
-      if (cellStaff) {
-        for (const s of cellStaff) {
-          const sm = animStore.entities.get(s.id);
-          const pt = entityPosToIso(sm ? sm.renderX : s.x, sm ? sm.renderY : s.y, world, rot);
-          const isSel = opts.selection?.kind === 'staff' && opts.selection.id === s.id;
-          drawStaffSprite(ctx, pt.sx, pt.sy, s, isSel, tractorStaffIds.has(s.id), rot, sm?.renderPhase);
-        }
-      }
-      const cellRiders = ridersByTile.get(cellKey);
-      if (cellRiders) {
-        for (const r of cellRiders) {
-          const sm = animStore.entities.get(r.id);
-          const pt = entityPosToIso(sm ? sm.renderX : r.x, sm ? sm.renderY : r.y, world, rot);
-          drawTestRiderSprite(
-            ctx,
-            pt.sx,
-            pt.sy,
-            r,
-            rot,
-            sm?.renderPhase,
-            sm ? { prevFacing: sm.prevFacing, turnProgress: sm.turnProgress, turnDir: sm.turnDir } : undefined
-          );
-        }
-      }
-      const cellGuests = guestsByTile.get(cellKey);
-      if (cellGuests) {
-        for (const g of cellGuests) {
-          const sm = animStore.entities.get(g.id);
-          const pt = entityPosToIso(sm ? sm.renderX : g.x, sm ? sm.renderY : g.y, world, rot);
-          const isSel = opts.selection?.kind === 'guest' && opts.selection.id === g.id;
-          drawGuestSprite(ctx, pt.sx, pt.sy, g, isSel, rot, sm?.renderPhase);
-        }
+      if (deferToDepth >= 0) {
+        const list = deferredTilesByDepth.get(deferToDepth);
+        if (list) list.push([rx, ry]);
+        else deferredTilesByDepth.set(deferToDepth, [[rx, ry]]);
+        continue;
       }
 
-      // Front stall partitions / Dutch V-yoke aisle front (drawn cleanly in front of horses standing in stalls!)
-      if (hasStallFront && tile.object) {
-        drawTileObject(ctx, stallCenterX, stallCenterY, 'stall', 1, {
-          cleanliness: tile.object.cleanliness,
-          tileSeed: wx * 13 + wy * 7,
-          facing: (((tile.object.facing ?? 0) - rot + 4) & 3) as Rotation,
-          stallLayer: 'front',
-          stallDoorOpen: getStallDoorOpenAmount(animStore, wx, wy, size),
-        });
-      }
+      drawPass2Tile(rx, ry);
+    }
 
-      // Front-curb pathside props (benches, trash bins, hitching posts) drawn cleanly in front of passing entities!
-      if (frontPathObjSide !== undefined && tile.object) {
-        fillTilePolygon(wx, wy, heights, rot, size, scratchQuad);
-        const cx = (scratchQuad[0].sx + scratchQuad[2].sx) * 0.5;
-        const cy = (scratchQuad[0].sy + scratchQuad[2].sy) * 0.5;
-        drawTileObject(ctx, cx, cy, tile.object.type, 1, {
-          biome,
-          tileSeed: wx * 13 + wy * 7,
-          facing: (((tile.object.facing ?? 0) - rot + 4) & 3) as Rotation,
-          pathEdgeSide: frontPathObjSide,
-        });
+    // Draw enclosed barn roofs whose footprint just finished at this isometric depth!
+    const roofsNow = barnRoofsByDepth.get(depth);
+    if (roofsNow) {
+      ctx.save();
+      ctx.globalAlpha = nextRoofAlpha;
+      for (let i = 0; i < roofsNow.length; i++) {
+        drawBarnRoof(
+          ctx,
+          roofsNow[i].barn.tiles,
+          heights,
+          rot,
+          size,
+          world.weather === 'snowy',
+          viewMinX,
+          viewMaxX,
+          viewMinY,
+          viewMaxY,
+          animStore.simTimeSec
+        );
       }
+      ctx.restore();
+    }
 
-      // Front timber railings for wood bridges (stands cleanly in front of crossing horses/guests!)
-      if (tile.surface === 'wood_bridge') {
-        fillTilePolygon(wx, wy, heights, rot, size, scratchQuad);
-        drawWoodBridgeFrontRail(ctx, scratchQuad, computeBridgeConnMask(wx, wy), isSnowy);
+    // Now draw any foreground tiles (e.g. maintenance sheds, trees, paths) that sit strictly in front of those roofs!
+    const deferredNow = deferredTilesByDepth.get(depth);
+    if (deferredNow) {
+      for (let i = 0; i < deferredNow.length; i++) {
+        drawPass2Tile(deferredNow[i][0], deferredNow[i][1]);
       }
-
-      // Front edges (owned by this tile, standing in front of this tile's object & behind next tiles!)
-      drawEdgeForRotatedSide(ctx, world, wx, wy, 1, rot, showMaint, portalCtx);
-      drawEdgeForRotatedSide(ctx, world, wx, wy, 2, rot, showMaint, portalCtx);
     }
   }
 
@@ -1206,37 +1340,6 @@ export function renderWorld(
   // PASS 2.5: Style A Micro-Particles (hoof dust, jump puffs, water splashes, straw flecks, sparkles & rain rings)
   if (!opts.skipParticles) {
     renderWorldParticles(ctx, world, particlePool, rot);
-  }
-
-  // PASS 3: Auto-generated 3D Pitched/Shingled Barn Roofs with smooth alpha cross-fade on Roof Cutaway!
-  const targetRoofAlpha = autoCutaway ? 0 : 1;
-  const prevRoofAlpha = worldRoofOpacity.get(world) ?? targetRoofAlpha;
-  const nextRoofAlpha =
-    Math.abs(targetRoofAlpha - prevRoofAlpha) < 0.02
-      ? targetRoofAlpha
-      : prevRoofAlpha + (targetRoofAlpha - prevRoofAlpha) * 0.24;
-  worldRoofOpacity.set(world, nextRoofAlpha);
-
-  if (nextRoofAlpha > 0.02) {
-    ctx.save();
-    ctx.globalAlpha = nextRoofAlpha;
-    for (const barn of world.barns) {
-      if (!barn.enclosed) continue;
-      drawBarnRoof(
-        ctx,
-        barn.tiles,
-        heights,
-        rot,
-        size,
-        world.weather === 'snowy',
-        viewMinX,
-        viewMaxX,
-        viewMinY,
-        viewMaxY,
-        animStore.simTimeSec
-      );
-    }
-    ctx.restore();
   }
 
   // PASS 4: Live Build Ghost Preview

@@ -11,6 +11,7 @@ import {
   vertexToIso,
 } from '../../render/isoMath';
 import { computeCliffTopSide, computePathEdgeSide, computeWaterfallNeighborMask } from '../../render/renderer';
+import { rotateCamera, type CameraState } from '../../render/camera';
 import {
   collectTriggeredPortals,
   computePortalSwingSign,
@@ -377,5 +378,42 @@ describe('isometric math & picking', () => {
     // Walking / led horse passing near the pasture gate DOES trigger it open
     world.horses[0].gait = 'walk';
     expect(collectTriggeredPortals(world).has(gateKey)).toBe(true);
+  });
+
+  it('rotateCamera pivots cleanly around whatever world point is centered on screen across all 4 rotations (flat & elevated)', () => {
+    const mapSize = 36;
+    const flatHeights = Array.from({ length: mapSize + 1 }, () => Array(mapSize + 1).fill(0));
+    const hillHeights = Array.from({ length: mapSize + 1 }, () => Array(mapSize + 1).fill(3));
+
+    const testPoints: { wx: number; wy: number; z: number; heights?: number[][] }[] = [
+      { wx: 10.4, wy: 14.7, z: 0, heights: flatHeights },
+      { wx: 28.2, wy: 7.5, z: 0, heights: undefined },
+      { wx: 12.6, wy: 22.3, z: 3, heights: hillHeights },
+    ];
+
+    for (const pt of testPoints) {
+      const startIso = vertexToIso(pt.wx, pt.wy, pt.z, 0, mapSize);
+      let cam: CameraState = { x: startIso.sx, y: startIso.sy, zoom: 1.8, rotation: 0 };
+
+      // Rotate +1 four times (full 360°) — exact target world point must stay centered at every step!
+      for (let step = 1; step <= 4; step++) {
+        cam = rotateCamera(cam, 1, mapSize, pt.heights);
+        const expectedRot = (step % 4) as Rotation;
+        expect(cam.rotation).toBe(expectedRot);
+        const expectedIso = vertexToIso(pt.wx, pt.wy, pt.z, expectedRot, mapSize);
+        expect(cam.x).toBeCloseTo(expectedIso.sx, 4);
+        expect(cam.y).toBeCloseTo(expectedIso.sy, 4);
+      }
+
+      // Rotate -1 four times (reverse 360°) — exact target world point must stay centered at every step!
+      for (let step = 1; step <= 4; step++) {
+        cam = rotateCamera(cam, -1, mapSize, pt.heights);
+        const expectedRot = ((4 - (step % 4)) % 4) as Rotation;
+        expect(cam.rotation).toBe(expectedRot);
+        const expectedIso = vertexToIso(pt.wx, pt.wy, pt.z, expectedRot, mapSize);
+        expect(cam.x).toBeCloseTo(expectedIso.sx, 4);
+        expect(cam.y).toBeCloseTo(expectedIso.sy, 4);
+      }
+    }
   });
 });

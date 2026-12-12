@@ -1033,9 +1033,19 @@ export function App() {
         return;
       }
       if (e.code === 'KeyQ') {
-        camRef.current = rotateCamera(camRef.current, 1, worldRef.current.size);
+        camRef.current = rotateCamera(
+          camRef.current,
+          1,
+          worldRef.current.size,
+          worldRef.current.heights
+        );
       } else if (e.code === 'KeyE') {
-        camRef.current = rotateCamera(camRef.current, -1, worldRef.current.size);
+        camRef.current = rotateCamera(
+          camRef.current,
+          -1,
+          worldRef.current.size,
+          worldRef.current.heights
+        );
       } else if (e.code === 'KeyT') {
         const curToolDef = TOOL_DEFS[toolRef.current];
         if (isRotatableObject(curToolDef.object)) {
@@ -1597,7 +1607,12 @@ export function App() {
           }}
           onUndo={handleUndo}
           onRotateCamera={(d) => {
-            camRef.current = rotateCamera(camRef.current, (d === 1 ? -1 : 1), world.size);
+            camRef.current = rotateCamera(
+              camRef.current,
+              d === 1 ? -1 : 1,
+              worldRef.current.size,
+              worldRef.current.heights
+            );
           }}
           onZoomCamera={(f) => {
             const canvas = canvasRef.current;
@@ -1934,7 +1949,12 @@ export function App() {
             onToggleTerrainCliffMode={() => setTerrainCliffMode((v) => !v)}
             onCancelRectAnchor={clearRectBuildState}
             onRotateCamera={(d) => {
-              camRef.current = rotateCamera(camRef.current, (d === 1 ? -1 : 1), world.size);
+              camRef.current = rotateCamera(
+                camRef.current,
+                d === 1 ? -1 : 1,
+                worldRef.current.size,
+                worldRef.current.heights
+              );
             }}
             onToggleCutaway={() => setCutawayRoofs((v) => !v)}
             onToggleOverlay={() => setShowFacilityOverlay((v) => !v)}

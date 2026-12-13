@@ -36,7 +36,8 @@ function floodFillRemoveWhiteBg(
   edgeSoftenRadius = 1,
   whiteMatte = false,
   whiteMatteStart = 182,
-  enclosedMaxY = 1.0
+  enclosedMaxY = 1.0,
+  enclosedMinY = 0.0
 ) {
   const n = w * h;
   const visited = new Uint8Array(n);
@@ -90,9 +91,10 @@ function floodFillRemoveWhiteBg(
   // flood-fill from pure white interior pixels so adjacent near-white fringes clear right up
   // to the sepia ink contour with zero leftover white halo ring!
   if (removeEnclosedPureWhite) {
-    const seedChroma = enclosedThreshold >= 249 ? 6 : enclosedThreshold <= 235 ? 20 : 12;
+    const seedChroma = enclosedThreshold >= 250 ? 4 : enclosedThreshold >= 249 ? 6 : enclosedThreshold <= 235 ? 20 : 12;
+    const minSeedY = Math.max(0, Math.floor(h * enclosedMinY));
     const maxSeedY = Math.min(h, Math.ceil(h * enclosedMaxY));
-    for (let y = 0; y < maxSeedY; y++) {
+    for (let y = minSeedY; y < maxSeedY; y++) {
       for (let x = 0; x < w; x++) {
         const i = y * w + x;
         if (isBg[i]) continue;
@@ -411,7 +413,8 @@ async function runRecipe(recipePath) {
       entry.edgeSoftenRadius ?? 1,
       Boolean(entry.whiteMatte),
       entry.whiteMatteStart ?? 182,
-      entry.enclosedMaxY ?? 1.0
+      entry.enclosedMaxY ?? 1.0,
+      entry.enclosedMinY ?? 0.0
     );
     const trimmed = trimRgba(matted, info.width, info.height, 2);
 

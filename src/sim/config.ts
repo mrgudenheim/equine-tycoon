@@ -854,6 +854,17 @@ export const BREED_DEFS: Record<HorseBreed, BreedDefinition> = {
     allowsDun: true,
     allowsCream: true,
   },
+  mustang: {
+    id: 'mustang',
+    label: 'Mustang',
+    specialty: 'Endurance, Rugged Trails & Agility',
+    basePrice: 2200,
+    basePotentials: { speed: 80, stamina: 90, agility: 86, grace: 68, temperament: 68, conformation: 88 },
+    allowsPinto: true,
+    allowsCream: true,
+    allowsGray: true,
+    allowsDun: true,
+  },
 };
 
 export const SHOE_DEFS: Record<

@@ -7,7 +7,7 @@
  *   B = White markings zone -> blazes, socks & feathered stockings
  *   A = Sepia ink (#403226) preservation -> keeps hand-inked equine anatomy razor sharp
  *
- * Supports all 12 breeds & genetic coat modifiers (dapples, pinto tobiano patches,
+ * Supports all 13 breeds & genetic coat modifiers (dapples, pinto tobiano patches,
  * Appaloosa Blanket/Leopard spots, dun dorsal stripe, socks & facial blazes).
  */
 

@@ -341,7 +341,8 @@ export type HorseBreed =
   | 'andalusian'
   | 'icelandic'
   | 'irish_sport'
-  | 'fjord';
+  | 'fjord'
+  | 'mustang';
 
 export type HorseSex = 'mare' | 'stallion' | 'gelding';
 export type HorseLifeStage = 'foal' | 'yearling' | 'adult' | 'senior';

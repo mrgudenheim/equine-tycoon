@@ -171,6 +171,17 @@ const BREED_VISUAL_PROFILES: Record<HorseBreed, BreedVisualProfile> = {
     scaleMult: 0.93,
     uprightTwoToneMane: true,
   },
+  mustang: {
+    bodyLen: 0.99,
+    barrelDepth: 1.04,
+    legLen: 0.99,
+    neckArch: 1.03,
+    tailHigh: 0.34,
+    maneFull: 1.32,
+    feathering: false,
+    dishFace: false,
+    scaleMult: 0.98,
+  },
 };
 
 /**

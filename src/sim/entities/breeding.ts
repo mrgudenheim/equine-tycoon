@@ -182,6 +182,24 @@ export function createDefaultStudDirectory(): StudListing[] {
       { speed: 76, stamina: 94, agility: 84, grace: 78, temperament: 94, conformation: 90 },
       'Nordic Fjord Endurance Champion'
     ),
+    mkStud(
+      'stud_mustang',
+      'Canyon Spirit',
+      'mustang',
+      540,
+      {
+        extension: ['E', 'e'],
+        agouti: ['A', 'a'],
+        cream: ['Cr', 'cr'],
+        gray: ['g', 'g'],
+        tobiano: ['To', 'to'],
+        dun: ['D', 'd'],
+        blaze: true,
+        socks: 2,
+      },
+      { speed: 86, stamina: 96, agility: 92, grace: 74, temperament: 76, conformation: 94 },
+      'Wild Range Endurance & Trail Legend'
+    ),
   ];
 }
 

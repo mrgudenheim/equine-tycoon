@@ -263,9 +263,9 @@ const SHOTS: ShotKeyframe[] = [
     fromZoom: 1.52,
     toZoom: 1.62,
     rotation: 0,
-    title: '12 BREEDS, COAT GENETICS & FOALS',
+    title: '13 BREEDS, COAT GENETICS & FOALS',
     subtitle: 'Hand-feed treats to build Bond & breed foals with Mendelian coat inheritance',
-    pills: ['12 Distinct Breeds', 'Appaloosa · Dun · Pinto', 'Full Pedigrees'],
+    pills: ['13 Distinct Breeds', 'Appaloosa · Dun · Pinto', 'Full Pedigrees'],
     card: 'breeding',
   },
   {

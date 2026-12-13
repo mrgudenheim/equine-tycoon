@@ -75,7 +75,7 @@ export function getAvailablePastures(world: WorldState, excludeHorseId?: string)
 }
 
 export function refreshHorseMarket(world: WorldState, rng: () => number = Math.random): void {
-  // Shuffle all 12 breeds so every market rotation guarantees 7 distinct breeds across the full roster
+  // Shuffle all 13 breeds so every market rotation guarantees 7 distinct breeds across the full roster
   const breeds = Object.keys(BREED_DEFS) as HorseBreed[];
   for (let i = breeds.length - 1; i > 0; i--) {
     const j = Math.floor(rng() * (i + 1));

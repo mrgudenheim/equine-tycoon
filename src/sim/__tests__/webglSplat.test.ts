@@ -164,7 +164,7 @@ describe('WebGL2 Terrain Splatting & Depth Sort (Phase 1 + 2)', () => {
     expect(roofAtSameTile).toBeGreaterThan(front);
   });
 
-  it('defines valid biome foliage/rock tint profiles for all 10 biomes & coat-genetics shader uniforms for all 12 breeds', () => {
+  it('defines valid biome foliage/rock tint profiles for all 10 biomes & coat-genetics shader uniforms for all 13 breeds', () => {
     for (const biome of BIOME_ORDER) {
       const prof = BIOME_TINT_PROFILES[biome];
       expect(prof).toBeDefined();
@@ -178,7 +178,7 @@ describe('WebGL2 Terrain Splatting & Depth Sort (Phase 1 + 2)', () => {
     expect(BIOME_TINT_PROFILES.autumn.accentMix).toBeGreaterThan(0.6);
 
     const breeds = Object.keys(BREED_DEFS) as HorseBreed[];
-    expect(breeds.length).toBe(12);
+    expect(breeds.length).toBe(13);
     for (const breed of breeds) {
       const horse = createGeneratedHorse(`test_${breed}`, breed);
       const params = computeHorseShaderParams(horse);

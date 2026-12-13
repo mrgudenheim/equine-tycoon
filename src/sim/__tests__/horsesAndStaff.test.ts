@@ -431,15 +431,23 @@ describe('Phase 2: Horse genetics, market, pathfinding & staff AI', () => {
     expect(world.tiles[10][12].object!.cleanliness).toBe(100);
   });
 
-  it('supports all 12 breeds plus Mendelian Appaloosa Leopard/Blanket (Lp) and Fjord Dun (D) inheritance', () => {
+  it('supports all 13 breeds including Mustang plus Mendelian Appaloosa Leopard/Blanket (Lp) and Fjord Dun (D) inheritance', () => {
     const allBreeds = Object.keys(BREED_DEFS) as HorseBreed[];
-    expect(allBreeds.length).toBe(12);
+    expect(allBreeds.length).toBe(13);
+    expect(allBreeds).toContain('mustang');
     for (const breed of allBreeds) {
       const h = createGeneratedHorse(`test_${breed}`, breed, () => 0.42);
       expect(h.breed).toBe(breed);
       expect(h.appearance.label.length).toBeGreaterThan(0);
       expect(h.marketValue).toBeGreaterThanOrEqual(600);
     }
+
+    // Mustang generates valid hardy wild range stats and allows pinto/cream/gray/dun genetics
+    const mustang = createGeneratedHorse('test_mustang_wild', 'mustang', () => 0.15);
+    expect(mustang.breed).toBe('mustang');
+    expect(BREED_DEFS.mustang.label).toBe('Mustang');
+    expect(mustang.potentials.stamina).toBeGreaterThanOrEqual(78);
+    expect(mustang.potentials.conformation).toBeGreaterThanOrEqual(76);
 
     // Norwegian Fjord always generates Dun (D/D)
     const fjord = createGeneratedHorse('test_fjord_dun', 'fjord', () => 0.3);
@@ -473,7 +481,7 @@ describe('Phase 2: Horse genetics, market, pathfinding & staff AI', () => {
     expect(foalCoat.hasAppaloosa).toBe('blanket');
     expect(foalCoat.label).toContain('Blanket');
 
-    // Market refreshes shuffle across all 12 breeds so every breed appears in Market Listings
+    // Market refreshes shuffle across all 13 breeds so every breed appears in Market Listings
     const marketWorld = createInitialWorld(20, 'meadow', 99);
     const seenBreeds = new Set<HorseBreed>();
     let s = 12345;
@@ -481,10 +489,11 @@ describe('Phase 2: Horse genetics, market, pathfinding & staff AI', () => {
       s = (s * 1664525 + 1013904223) >>> 0;
       return s / 4294967296;
     };
-    for (let r = 0; r < 15; r++) {
+    for (let r = 0; r < 18; r++) {
       refreshHorseMarket(marketWorld, detRng);
       for (const l of marketWorld.market) seenBreeds.add(l.horse.breed);
     }
-    expect(seenBreeds.size).toBe(12);
+    expect(seenBreeds.size).toBe(13);
+    expect(seenBreeds.has('mustang')).toBe(true);
   });
 });

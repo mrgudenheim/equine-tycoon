@@ -1,4 +1,4 @@
-import { Assets, Texture } from 'pixi.js';
+import type { Texture } from 'pixi.js';
 
 export type AtlasTier = '2x' | '1x';
 
@@ -80,7 +80,9 @@ export function loadTerrainAtlasTexture(tier: AtlasTier): Promise<Texture | null
   if (existing) return existing;
 
   const promise = (async () => {
+    if (typeof window === 'undefined') return null;
     try {
+      const { Assets } = await import('pixi.js');
       const url = getTerrainAtlasUrl(tier);
       const tex = await Assets.load<Texture>({
         src: url,

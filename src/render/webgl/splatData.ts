@@ -38,8 +38,10 @@ export interface TerrainMeshBuffers {
   positions: Float32Array;
   /** World tile coordinates (0..size, 0..size) for rotation-invariant UV & splat lookups */
   worldCoords: Float32Array;
-  /** Per-vertex slope lighting (-1..+1) and normalized elevation (0..1) packed in vec2 */
+  /** Smooth per-vertex directional slope lighting (-1..+1) and normalized elevation (0..1) packed in vec2 */
   slopeAndElev: Float32Array;
+  /** Smooth per-vertex world slope gradient (gx, gy) for curved contour wisps & downhill grass strokes */
+  slopeGrad: Float32Array;
   indices: Uint32Array;
   vertexCount: number;
   indexCount: number;
@@ -460,7 +462,9 @@ export function computeGeometryVersionKey(
 
 /**
  * Build the indexed isometric heightfield mesh matching vertexToIso() 1:1.
- * Shared vertices across the (size+1)x(size+1) grid yield only 1,369 verts & 2,592 tris for a 36x36 map.
+ * Shared vertices across the (size+1)x(size+1) grid yield smooth organic hill shading
+ * (1,369 verts & 2,592 tris for a 36x36 map) with zero polygonal facet seams, while
+ * carrying rich directional slope lighting and smooth world slope gradients (gx, gy).
  */
 export function buildTerrainMeshBuffers(
   heights: number[][],
@@ -472,6 +476,7 @@ export function buildTerrainMeshBuffers(
   const positions = new Float32Array(vertexCount * 2);
   const worldCoords = new Float32Array(vertexCount * 2);
   const slopeAndElev = new Float32Array(vertexCount * 2);
+  const slopeGrad = new Float32Array(vertexCount * 2);
 
   for (let vy = 0; vy <= size; vy++) {
     for (let vx = 0; vx <= size; vx++) {
@@ -483,27 +488,39 @@ export function buildTerrainMeshBuffers(
       worldCoords[idx * 2] = vx;
       worldCoords[idx * 2 + 1] = vy;
 
-      // Compute smooth directional slope lighting from upper-left sun in rotated screen space
-      const hN = heights[Math.max(0, vy - 1)][vx];
-      const hS = heights[Math.min(size, vy + 1)][vx];
+      // Smooth central-difference world slope gradient (gx = dh/dx, gy = dh/dy)
       const hW = heights[vy][Math.max(0, vx - 1)];
       const hE = heights[vy][Math.min(size, vx + 1)];
-      // Rotate gradient into current camera view so sunlight always comes from upper-left
-      let dTopBot = hN - hS;
-      let dLeftRight = hW - hE;
+      const hN = heights[Math.max(0, vy - 1)][vx];
+      const hS = heights[Math.min(size, vy + 1)][vx];
+      const spanX = (vx === 0 || vx === size) ? 1 : 2;
+      const spanY = (vy === 0 || vy === size) ? 1 : 2;
+      const gx = (hE - hW) / spanX;
+      const gy = (hS - hN) / spanY;
+
+      // Rotate gradient into current camera rotated-grid space (grx, gry) matching rotateVertex()
+      let grx = gx;
+      let gry = gy;
       if (rotation === 1) {
-        dTopBot = hE - hW;
-        dLeftRight = hN - hS;
+        grx = gy;
+        gry = -gx;
       } else if (rotation === 2) {
-        dTopBot = hS - hN;
-        dLeftRight = hE - hW;
+        grx = -gx;
+        gry = -gy;
       } else if (rotation === 3) {
-        dTopBot = hW - hE;
-        dLeftRight = hS - hN;
+        grx = -gy;
+        gry = gx;
       }
-      const shade = Math.max(-1, Math.min(1, (dTopBot * 0.28 + dLeftRight * 0.22)));
-      slopeAndElev[idx * 2] = shade;
+
+      // Upper-left estate sunlight: back-left (+grx) brightest, front-left (-gry) warm lit,
+      // back-right (+gry) soft shaded, front-right (-grx) deeply shaded — smooth & distinct
+      const rawShade = grx * 0.72 - gry * 0.44;
+      const smoothShade = Math.tanh(rawShade * 1.15);
+
+      slopeAndElev[idx * 2] = smoothShade;
       slopeAndElev[idx * 2 + 1] = Math.min(1, h / 12);
+      slopeGrad[idx * 2] = gx;
+      slopeGrad[idx * 2 + 1] = gy;
     }
   }
 
@@ -516,7 +533,7 @@ export function buildTerrainMeshBuffers(
       const i1 = wy * vertsPerSide + (wx + 1);     // NE
       const i2 = (wy + 1) * vertsPerSide + (wx + 1); // SE
       const i3 = (wy + 1) * vertsPerSide + wx;     // SW
-      // Choose diagonal with smaller height difference for crisp terraced cliffs
+      // Choose diagonal with smaller height difference for smooth rounded hills & clean cliffs
       const diag02 = Math.abs(heights[wy][wx] - heights[wy + 1][wx + 1]);
       const diag13 = Math.abs(heights[wy][wx + 1] - heights[wy + 1][wx]);
       if (diag02 <= diag13) {
@@ -541,6 +558,7 @@ export function buildTerrainMeshBuffers(
     positions,
     worldCoords,
     slopeAndElev,
+    slopeGrad,
     indices,
     vertexCount,
     indexCount,

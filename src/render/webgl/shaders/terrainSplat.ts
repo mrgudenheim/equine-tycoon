@@ -15,6 +15,7 @@ precision highp float;
 attribute vec2 aPosition;
 attribute vec2 aWorldPos;
 attribute vec2 aSlopeAndElev;
+attribute vec2 aSlopeGrad;
 
 uniform mat3 uProjectionMatrix;
 uniform mat3 uWorldTransformMatrix;
@@ -23,11 +24,13 @@ uniform mat3 uTransformMatrix;
 varying vec2 vWorldPos;
 varying float vSlopeShade;
 varying float vElev;
+varying vec2 vSlopeGrad;
 
 void main() {
   vWorldPos = aWorldPos;
   vSlopeShade = aSlopeAndElev.x;
   vElev = aSlopeAndElev.y;
+  vSlopeGrad = aSlopeGrad;
   mat3 mvp = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
   gl_Position = vec4((mvp * vec3(aPosition, 1.0)).xy, 0.0, 1.0);
 }
@@ -39,6 +42,7 @@ precision highp float;
 varying vec2 vWorldPos;
 varying float vSlopeShade;
 varying float vElev;
+varying vec2 vSlopeGrad;
 
 uniform sampler2D uAtlas;
 uniform sampler2D uSurfaceMap;
@@ -267,11 +271,37 @@ void main() {
     terrainCol = mix(terrainCol, rockCol, smoothstep(0.35, 0.72, cliffMask));
   }
 
-  // Slope shading from upper-left warm sunlight
-  vec3 sunTint = vSlopeShade >= 0.0
-    ? mix(vec3(1.0), vec3(1.06, 1.04, 0.97), vSlopeShade * 0.85)
-    : mix(vec3(1.0), vec3(0.85, 0.88, 0.82), -vSlopeShade * 0.85);
+  // 1. Smooth watercolor directional slope shading from upper-left warm estate sunlight
+  // Slightly modulated by soft watercolor cloud noise so light-to-shadow transitions curve organically
+  float slopeMag = length(vSlopeGrad);
+  float softShade = clamp(
+    vSlopeShade + (noiseMed.g - 0.5) * 0.09 * smoothstep(0.08, 0.45, abs(vSlopeShade)),
+    -1.0,
+    1.0
+  );
+  vec3 sunTint = softShade >= 0.0
+    ? mix(vec3(1.0), vec3(1.16, 1.13, 1.02), softShade)
+    : mix(vec3(1.0), vec3(0.68, 0.75, 0.72), -softShade);
   terrainCol *= sunTint;
+
+  // 2a. Delicate hand-drawn downhill grass-slope pen hachure wisps on sloped grassy hillsides
+  if (slopeMag > 0.30 && centerId < 0.5 && cliffMask < 0.40 && sdf < 0.47) {
+    vec2 downDir = vSlopeGrad / slopeMag;
+    vec2 acrossDir = vec2(-downDir.y, downDir.x);
+    float uAcross = dot(vWorldPos, acrossDir);
+    float vDown = dot(vWorldPos, downDir);
+    float colId = floor(uAcross * 5.4);
+    float colF = fract(uAcross * 5.4);
+    float jitter = fract(sin(colId * 12.9898) * 43758.5453);
+    float rowF = fract(vDown * 2.4 + jitter);
+    float strokeWidth = 1.0 - smoothstep(0.04, 0.14, abs(colF - 0.5));
+    float strokeLen = smoothstep(0.16, 0.30, rowF) * (1.0 - smoothstep(0.56, 0.74, rowF));
+    float organicMask = smoothstep(0.34, 0.74, noiseBrush.b * 0.78 + noiseMed.g * 0.28);
+    float steepBoost = mix(0.22, 0.34, clamp((slopeMag - 0.35) * 0.75, 0.0, 1.0));
+    float hachure = strokeWidth * strokeLen * organicMask * steepBoost;
+    vec3 hachureCol = terrainCol * (softShade < 0.0 ? vec3(0.66, 0.70, 0.60) : vec3(0.76, 0.78, 0.64));
+    terrainCol = mix(terrainCol, hachureCol, hachure);
+  }
 
   // Winter snow cover on dry ground (paths & barn floors stay clearer than open meadow)
   if (uSnowAmount > 0.01 && sdf < 0.51) {
@@ -279,7 +309,23 @@ void main() {
     if (centerId > 4.5 && centerId < 5.5) snowFactor = 0.0; // dry indoor barn floor
     else if (centerId > 0.5 && centerId < 2.5) snowFactor *= 0.42; // dusted paths
     vec3 snowCol = vec3(0.93, 0.95, 0.96) * (0.95 + noiseMed.r * 0.08);
-    terrainCol = mix(terrainCol, snowCol, clamp(snowFactor, 0.0, 0.86));
+    // Preserve smooth slope shading on snowdrifts too (sunlit cream vs cool blue-lavender shadow)
+    vec3 snowShade = softShade >= 0.0
+      ? mix(vec3(1.0), vec3(1.06, 1.05, 1.02), softShade)
+      : mix(vec3(1.0), vec3(0.76, 0.82, 0.91), -softShade);
+    terrainCol = mix(terrainCol, snowCol * snowShade, clamp(snowFactor, 0.0, 0.86));
+  }
+
+  // 2b. Organic curved watercolor contour wisps driven by continuous elevation (zero polygon edges!)
+  // Appears gently only on sloped ground, curving naturally around rounded hillsides.
+  if (slopeMag > 0.24 && sdf < 0.475 && cliffMask < 0.42 && (centerId < 4.5 || centerId > 5.5)) {
+    float organicElev = vElev * 12.0 + (noiseBrush.b - 0.5) * 0.16 + (noiseMed.g - 0.5) * 0.10;
+    float contourPhase = abs(fract(organicElev + 0.5) - 0.5);
+    float penBreak = smoothstep(0.32, 0.76, noiseBrush.b * 0.68 + noiseMed.g * 0.38);
+    float contourWisp = (1.0 - smoothstep(0.012, 0.062, contourPhase)) * penBreak;
+    float slopeFade = smoothstep(0.24, 0.68, slopeMag);
+    vec3 contourCol = mix(terrainCol * vec3(0.68, 0.68, 0.56), vec3(0.56, 0.65, 0.76), uSnowAmount * 0.75);
+    terrainCol = mix(terrainCol, contourCol, contourWisp * slopeFade * mix(0.30, 0.22, uSnowAmount));
   }
 
   // Organic curved stream & pond shoreline with recessed 3D isometric earth embankment on the upper/back bank

@@ -250,9 +250,12 @@ function computeSlopeShade(
   } else {
     top = h3; right = h0; bottom = h1; left = h2;
   }
-  // Light comes from upper-left: higher top/left = sunlit, higher bottom/right = shaded
-  const diff = (top - bottom) * 9 + (left - right) * 7;
-  return diff < -26 ? -26 : diff > 26 ? 26 : diff;
+  // Match WebGL2 upper-left estate sunlight: back-left (+grx) brightest, front-left (-gry) warm lit,
+  // back-right (+gry) soft shaded, front-right (-grx) deeply shaded
+  const grx = (right - top + (bottom - left)) * 0.5;
+  const gry = (left - top + (bottom - right)) * 0.5;
+  const facetShade = Math.tanh((grx * 0.68 - gry * 0.42) * 0.92);
+  return Math.round(facetShade * 32);
 }
 
 /**

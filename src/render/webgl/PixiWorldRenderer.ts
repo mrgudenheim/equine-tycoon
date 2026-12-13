@@ -515,9 +515,10 @@ export class PixiWorldRenderer {
 
       const terrainGeom = new Geometry({
         attributes: {
-          aPosition: meshBuf.positions,
-          aWorldPos: meshBuf.worldCoords,
-          aSlopeAndElev: meshBuf.slopeAndElev,
+          aPosition: { buffer: meshBuf.positions, format: 'float32x2' },
+          aWorldPos: { buffer: meshBuf.worldCoords, format: 'float32x2' },
+          aSlopeAndElev: { buffer: meshBuf.slopeAndElev, format: 'float32x2' },
+          aSlopeGrad: { buffer: meshBuf.slopeGrad, format: 'float32x2' },
         },
         indexBuffer: meshBuf.indices,
       });
@@ -542,6 +543,7 @@ export class PixiWorldRenderer {
       g.getBuffer('aPosition').data = meshBuf.positions;
       g.getBuffer('aWorldPos').data = meshBuf.worldCoords;
       g.getBuffer('aSlopeAndElev').data = meshBuf.slopeAndElev;
+      g.getBuffer('aSlopeGrad').data = meshBuf.slopeGrad;
       g.indexBuffer.data = meshBuf.indices;
     }
   }

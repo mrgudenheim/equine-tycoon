@@ -1,4 +1,5 @@
 import type { ArenaFacility, Rotation, TileCoord, TileObjectType, WorldState } from '../types';
+import { isGrandstandAccessible } from './accessRules';
 import {
   getEdge,
   getTileEdges,
@@ -122,6 +123,9 @@ function countNearbyGrandstands(world: WorldState, tiles: TileCoord[], radius = 
       const origin = obj.partOf ?? { x, y };
       const key = `${origin.x},${origin.y}`;
       if (seen.has(key)) continue;
+      const originObj = world.tiles[origin.y]?.[origin.x]?.object;
+      const gFacing = (originObj?.facing ?? obj.facing ?? 0) as Rotation;
+      if (!isGrandstandAccessible(world, origin.x, origin.y, gFacing)) continue;
       if (tiles.some((t) => Math.abs(t.x - x) + Math.abs(t.y - y) <= radius)) {
         seen.add(key);
         count++;

@@ -15,6 +15,7 @@ import type {
 import { validateHorseAssignments } from '../entities/horseSim';
 import { recordExpense } from '../systems/economy';
 import { invalidateMaintenanceShedCache } from '../systems/maintenance';
+import { getGrandstandFootprint, getGrandstandPartnerTile } from './accessRules';
 import { isArenaJump, isXcJumpObstacle, recomputeArenas } from './arenaBuilder';
 import { recomputeBarns } from './barnBuilder';
 import { recomputePastures } from './pastureBuilder';
@@ -177,17 +178,7 @@ export function recomputeEstateRating(world: WorldState): number {
   return world.estateRating;
 }
 
-/**
- * Return the secondary partner tile for a 2x1 Spectator Grandstand anchored at (x, y).
- * Facing 0 (South) & 2 (North) run East-West (+x); facing 1 (West) & 3 (East) run North-South (+y).
- */
-export function getGrandstandPartnerTile(x: number, y: number, facing: Rotation): TileCoord {
-  return facing === 1 || facing === 3 ? { x, y: y + 1 } : { x: x + 1, y };
-}
-
-export function getGrandstandFootprint(x: number, y: number, facing: Rotation): [TileCoord, TileCoord] {
-  return [{ x, y }, getGrandstandPartnerTile(x, y, facing)];
-}
+export { getGrandstandFootprint, getGrandstandPartnerTile };
 
 function getSharedEdgeBetween(a: TileCoord, b: TileCoord): EdgeCoord | null {
   if (b.x === a.x + 1 && b.y === a.y) return { orientation: 'v', x: b.x, y: a.y };
@@ -915,6 +906,8 @@ export function rotateTileObject(
       world.tiles[oldPartner.y][oldPartner.x].object!.facing = nextFacing;
     }
     originObj.facing = nextFacing;
+    recomputeArenas(world);
+    recomputeRaceTrackRatings(world);
     return { ok: true, cost: 0 };
   }
 
@@ -923,6 +916,8 @@ export function rotateTileObject(
     recomputeBarns(world);
   } else if (obj.type === 'run_in_shed') {
     recomputePastures(world);
+  } else if (obj.type === 'maintenance_shed') {
+    invalidateMaintenanceShedCache(world);
   } else if (isArenaJump(obj.type)) {
     recomputeArenas(world);
   } else if (isXcJumpObstacle(obj.type)) {

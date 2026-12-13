@@ -7,6 +7,7 @@ import type {
   TrackPieceType,
   WorldState,
 } from '../types';
+import { isGrandstandAccessible } from './accessRules';
 import { pushNews, recomputeEstateRating } from './buildActions';
 import { isInBounds, isTileFlat } from './tileGrid';
 
@@ -353,7 +354,7 @@ export function recomputeRaceTrackRatings(world: WorldState): void {
       }
     }
 
-    // Count nearby Grandstands within 4 tiles (deduplicating 2x1 partner tiles by origin)
+    // Count nearby accessible Grandstands within 4 tiles (deduplicating 2x1 partner tiles by origin)
     let grandstands = 0;
     const seenGrandstands = new Set<string>();
     for (let y = 0; y < world.size; y++) {
@@ -363,6 +364,9 @@ export function recomputeRaceTrackRatings(world: WorldState): void {
         const origin = obj.partOf ?? { x, y };
         const key = `${origin.x},${origin.y}`;
         if (seenGrandstands.has(key)) continue;
+        const originObj = world.tiles[origin.y]?.[origin.x]?.object;
+        const gFacing = (originObj?.facing ?? obj.facing ?? 0) as Rotation;
+        if (!isGrandstandAccessible(world, origin.x, origin.y, gFacing)) continue;
         if (allTiles.some((t) => Math.abs(t.x - x) + Math.abs(t.y - y) <= 4)) {
           seenGrandstands.add(key);
           grandstands++;

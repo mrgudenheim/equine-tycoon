@@ -13,9 +13,15 @@ import type {
 } from '../sim/types';
 import { canTileGrowGrass, getGroundskeeperTractorSet } from '../sim/systems/maintenance';
 import { getFeedStorageCapacity } from '../sim/systems/nutrition';
+import {
+  getGrandstandAccessStatus,
+  getGrandstandPartnerTile,
+  getMaintenanceShedEntranceOffset,
+  isGrandstandAccessible,
+  isMaintenanceShedFrontClear,
+} from '../sim/world/accessRules';
 import { getJumpClearanceStatus, isAnyJumpObstacle, isArenaJump } from '../sim/world/arenaBuilder';
 import { getStallAisleOffset, isStallFrontClear } from '../sim/world/barnBuilder';
-import { getGrandstandPartnerTile } from '../sim/world/buildActions';
 import { getRunInEntranceOffset, isRunInFrontClear } from '../sim/world/pastureBuilder';
 import {
   getEdge,
@@ -1187,9 +1193,11 @@ export function renderWorld(
           const windSway = sampleWindField(wx, wy, animStore.simTimeSec, world.weather);
           let spectatorCount: number | undefined;
           if (tile.object.type === 'grandstand') {
+            const gOrigin = tile.object.partOf ?? { x: wx, y: wy };
+            const canEnter = isGrandstandAccessible(world, gOrigin.x, gOrigin.y, objFacing);
             const guestCount = world.guests.length;
             const hasLiveAction = world.testRiders.length > 0;
-            if (guestCount > 0 || hasLiveAction) {
+            if (canEnter && (guestCount > 0 || hasLiveAction)) {
               const baseSeats = Math.max(hasLiveAction ? 3 : 1, Math.ceil(guestCount / 2.5));
               const jitter = guestCount >= 3 && (tileSeed & 1) === 1 ? -1 : 0;
               spectatorCount = Math.max(1, Math.min(6, baseSeats + jitter));
@@ -1545,20 +1553,28 @@ export function renderWorld(
           pathEdgeSide: previewEdgeSide,
         });
 
-        // Directional entrance arrow when placing a barn stall or pasture run-in shelter
+        // Directional entrance arrow when placing a barn stall, pasture run-in shelter, or maintenance shed
         // (green = clear entrance tile, amber = blocked -> press T to rotate!)
-        if (def.object === 'stall' || def.object === 'run_in_shed') {
+        if (
+          def.object === 'stall' ||
+          def.object === 'run_in_shed' ||
+          def.object === 'maintenance_shed'
+        ) {
           const worldFacing = (opts.placementFacing ?? 0) as Rotation;
           const [adx, ady] =
             def.object === 'stall'
               ? getStallAisleOffset(worldFacing)
-              : getRunInEntranceOffset(worldFacing);
+              : def.object === 'run_in_shed'
+                ? getRunInEntranceOffset(worldFacing)
+                : getMaintenanceShedEntranceOffset(worldFacing);
           const ax = opts.hoverTile.x + adx;
           const ay = opts.hoverTile.y + ady;
           const frontClear =
             def.object === 'stall'
               ? isStallFrontClear(world, opts.hoverTile.x, opts.hoverTile.y, worldFacing)
-              : isRunInFrontClear(world, opts.hoverTile.x, opts.hoverTile.y, worldFacing);
+              : def.object === 'run_in_shed'
+                ? isRunInFrontClear(world, opts.hoverTile.x, opts.hoverTile.y, worldFacing)
+                : isMaintenanceShedFrontClear(world, opts.hoverTile.x, opts.hoverTile.y, worldFacing);
           const arrowCol = frontClear ? '#45f57a' : '#ffae33';
           // Project aisle direction from tile center toward the open aisle tile center
           const dirIso = vertexToIso(
@@ -1587,6 +1603,64 @@ export function renderWorld(
           ctx.lineCap = 'round';
           ctx.beginPath();
           ctx.moveTo(startX, startY);
+          ctx.lineTo(dirIso.sx, dirIso.sy);
+          ctx.stroke();
+          ctx.strokeStyle = arrowCol;
+          ctx.lineWidth = 2.4;
+          ctx.stroke();
+          ctx.fillStyle = arrowCol;
+          ctx.strokeStyle = '#1d1a14';
+          ctx.lineWidth = 1.2;
+          ctx.beginPath();
+          ctx.moveTo(dirIso.sx + Math.cos(ang) * 4, dirIso.sy + Math.sin(ang) * 4);
+          ctx.lineTo(dirIso.sx + Math.cos(ang + 2.4) * 7, dirIso.sy + Math.sin(ang + 2.4) * 7);
+          ctx.lineTo(dirIso.sx + Math.cos(ang - 2.4) * 7, dirIso.sy + Math.sin(ang - 2.4) * 7);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        } else if (def.object === 'grandstand') {
+          // Highlight front seating & side stair access tiles (at least one must be clear!) + front-facing arrow
+          const worldFacing = (opts.placementFacing ?? 0) as Rotation;
+          const access = getGrandstandAccessStatus(
+            world,
+            opts.hoverTile.x,
+            opts.hoverTile.y,
+            worldFacing
+          );
+          for (const entry of access.entries) {
+            if (!isInBounds(entry.tile.x, entry.tile.y, size)) continue;
+            const aq = getTilePolygon(entry.tile.x, entry.tile.y, heights, rot, size);
+            const col = entry.clear ? '#45f57a' : '#ffae33';
+            fillQuadOverlay(
+              ctx,
+              aq,
+              entry.clear ? 'rgba(72, 245, 124, 0.20)' : 'rgba(255, 174, 51, 0.22)',
+              col,
+              1.4
+            );
+          }
+          const [fdx, fdy] = getMaintenanceShedEntranceOffset(worldFacing);
+          const partner = getGrandstandPartnerTile(opts.hoverTile.x, opts.hoverTile.y, worldFacing);
+          const midWx = (opts.hoverTile.x + partner.x) * 0.5 + 0.5;
+          const midWy = (opts.hoverTile.y + partner.y) * 0.5 + 0.5;
+          const dirIso = vertexToIso(
+            midWx + fdx * 0.82,
+            midWy + fdy * 0.82,
+            heights[opts.hoverTile.y][opts.hoverTile.x],
+            rot,
+            size
+          );
+          const arrowCol = access.accessible ? '#45f57a' : '#ffae33';
+          const sX = cx + (dirIso.sx - cx) * 0.36;
+          const sY = cy + (dirIso.sy - cy) * 0.36;
+          const ang = Math.atan2(dirIso.sy - cy, dirIso.sx - cx);
+          ctx.save();
+          ctx.strokeStyle = '#1d1a14';
+          ctx.lineWidth = 4.2;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(sX, sY);
           ctx.lineTo(dirIso.sx, dirIso.sy);
           ctx.stroke();
           ctx.strokeStyle = arrowCol;
@@ -1704,11 +1778,36 @@ export function renderWorld(
     }
   }
 
-  // Highlight blocked pasture run-in shelters & blocked arena / XC jumps with the same amber '!' badge
+  // Highlight blocked pasture run-in shelters, pasture fixtures, arena / XC jumps,
+  // maintenance sheds (blocked door), and grandstands (no clear front or side access) with amber '!' badge
+  const blockedStructures: TileCoord[] = [];
+  const seenBlockedGrandstands = new Set<string>();
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const obj = tiles[y][x].object;
+      if (!obj) continue;
+      if (obj.type === 'maintenance_shed') {
+        if (!isMaintenanceShedFrontClear(world, x, y, (obj.facing ?? 0) as Rotation)) {
+          blockedStructures.push({ x, y });
+        }
+      } else if (obj.type === 'grandstand') {
+        const origin = obj.partOf ?? { x, y };
+        const gk = `${origin.x},${origin.y}`;
+        if (seenBlockedGrandstands.has(gk)) continue;
+        seenBlockedGrandstands.add(gk);
+        const originObj = tiles[origin.y]?.[origin.x]?.object;
+        const gFacing = (originObj?.facing ?? obj.facing ?? 0) as Rotation;
+        if (!isGrandstandAccessible(world, origin.x, origin.y, gFacing)) {
+          blockedStructures.push(origin);
+        }
+      }
+    }
+  }
   const outdoorBlockedLists: (TileCoord[] | undefined)[] = [
     ...world.pastures.map((p) => p.blockedTiles),
     ...(world.arenas ?? []).map((a) => a.blockedTiles),
     ...(world.xcCourses ?? []).map((xc) => xc.blockedTiles),
+    blockedStructures,
   ];
   for (const blocked of outdoorBlockedLists) {
     if (!blocked || blocked.length === 0) continue;

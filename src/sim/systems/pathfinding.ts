@@ -11,6 +11,7 @@ const PATH_BLOCKING_OBJECTS: ReadonlySet<TileObjectType> = new Set([
   'rock_boulder',
   'rock_outcrop',
   'grandstand',
+  'maintenance_shed',
 ]);
 
 /**

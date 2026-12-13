@@ -4,8 +4,9 @@ import {
   MAINTENANCE_SHED_CAPACITY,
   MAINTENANCE_SHED_MONTHLY_UPKEEP,
 } from '../config';
-import type { ActionResult, EdgeCoord, TileObjectType, WorldState } from '../types';
+import type { ActionResult, EdgeCoord, Rotation, TileObjectType, WorldState } from '../types';
 import { isPathBlockingObject } from './pathfinding';
+import { isMaintenanceShedFrontClear } from '../world/accessRules';
 import { pushNews, recomputeEstateRating } from '../world/buildActions';
 import { recomputePastures } from '../world/pastureBuilder';
 import {
@@ -18,24 +19,44 @@ import {
 } from '../world/tileGrid';
 import { getSeasonInfo } from './nutrition';
 
-const shedCountCache = new WeakMap<WorldState, number>();
+const shedCountCache = new WeakMap<WorldState, { accessible: number; built: number }>();
 
 export function invalidateMaintenanceShedCache(world: WorldState): void {
   shedCountCache.delete(world);
 }
 
-export function countMaintenanceSheds(world: WorldState): number {
+function getMaintenanceShedCounts(world: WorldState): { accessible: number; built: number } {
   const cached = shedCountCache.get(world);
   if (cached !== undefined) return cached;
-  let count = 0;
+  let built = 0;
+  let accessible = 0;
   for (let y = 0; y < world.size; y++) {
     const row = world.tiles[y];
     for (let x = 0; x < world.size; x++) {
-      if (row[x].object?.type === 'maintenance_shed') count++;
+      const obj = row[x].object;
+      if (obj?.type === 'maintenance_shed') {
+        built++;
+        if (isMaintenanceShedFrontClear(world, x, y, (obj.facing ?? 0) as Rotation)) {
+          accessible++;
+        }
+      }
     }
   }
-  shedCountCache.set(world, count);
-  return count;
+  const counts = { accessible, built };
+  shedCountCache.set(world, counts);
+  return counts;
+}
+
+/**
+ * Count accessible Maintenance Sheds (utility door opens onto a clear outdoor tile).
+ * Only accessible sheds grant Groundskeeper tractor capacity.
+ */
+export function countMaintenanceSheds(world: WorldState): number {
+  return getMaintenanceShedCounts(world).accessible;
+}
+
+export function countBuiltMaintenanceSheds(world: WorldState): number {
+  return getMaintenanceShedCounts(world).built;
 }
 
 export function getTractorCapacity(world: WorldState): number {
@@ -43,7 +64,7 @@ export function getTractorCapacity(world: WorldState): number {
 }
 
 export function getMaintenanceShedMonthlyUpkeep(world: WorldState): number {
-  return countMaintenanceSheds(world) * MAINTENANCE_SHED_MONTHLY_UPKEEP;
+  return countBuiltMaintenanceSheds(world) * MAINTENANCE_SHED_MONTHLY_UPKEEP;
 }
 
 export function hasMaintenanceShed(world: WorldState): boolean {
@@ -178,8 +199,9 @@ export function stepMaintenance(world: WorldState, stepFactor: number): void {
     }
   }
 
-  // 1. Tile-level growth, grazing, manure, troughs & flowers (also refreshes shed count in O(0) extra work)
-  let foundSheds = 0;
+  // 1. Tile-level growth, grazing, manure, troughs & flowers (also refreshes shed counts in O(0) extra work)
+  let foundBuiltSheds = 0;
+  let foundAccessibleSheds = 0;
   for (let y = 0; y < size; y++) {
     const row = world.tiles[y];
     const rowOff = y * size;
@@ -188,7 +210,12 @@ export function stepMaintenance(world: WorldState, stepFactor: number): void {
       const idx = rowOff + x;
       const horsesHere = horseTileCounts[idx];
       const pi = pastureIdxByTile[idx];
-      if (tile.object?.type === 'maintenance_shed') foundSheds++;
+      if (tile.object?.type === 'maintenance_shed') {
+        foundBuiltSheds++;
+        if (isMaintenanceShedFrontClear(world, x, y, (tile.object.facing ?? 0) as Rotation)) {
+          foundAccessibleSheds++;
+        }
+      }
 
       if (tile.surface === 'grass') {
         if (!canTileGrowGrass(tile) || isTileCliff(world.heights, x, y)) {
@@ -259,7 +286,7 @@ export function stepMaintenance(world: WorldState, stepFactor: number): void {
       }
     }
   }
-  shedCountCache.set(world, foundSheds);
+  shedCountCache.set(world, { accessible: foundAccessibleSheds, built: foundBuiltSheds });
 
   // 2. Fence, Gate & Barn Wall durability wear
   let newlyBroken = false;

@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { deserializeWorld, serializeWorld } from '../persistence/serializer';
+import { countMaintenanceSheds, getTractorCapacity } from '../systems/maintenance';
 import { findPath } from '../systems/pathfinding';
+import { isGrandstandAccessible, isMaintenanceShedFrontClear } from '../world/accessRules';
 import { isStallAccessible } from '../world/barnBuilder';
 import { recomputePastures } from '../world/pastureBuilder';
 import {
@@ -566,5 +568,70 @@ describe('terrain, barn & pasture tile-by-tile builders', () => {
     expect(world.pastures[0].waterTroughCount).toBe(0);
     expect(findPath(world, { x: 12, y: 8 }, { x: 13, y: 5 })).not.toBeNull();
     expect(findPath(world, { x: 12, y: 8 }, { x: 12, y: 5 })).toBeNull();
+  });
+
+  it('requires a clear utility door tile for Maintenance Sheds and front-or-side access for Grandstands', () => {
+    const world = createInitialWorld(22);
+    for (let y = 4; y <= 15; y++) {
+      for (let x = 4; x <= 16; x++) {
+        world.heights[y][x] = 0;
+        world.heights[y + 1][x] = 0;
+        world.heights[y][x + 1] = 0;
+        world.heights[y + 1][x + 1] = 0;
+        world.tiles[y][x].surface = 'grass';
+        world.tiles[y][x].object = null;
+      }
+    }
+
+    // 1. Maintenance Shed at (7, 7) facing South (0) -> door opens onto (7, 8), and shed itself blocks pathfinding
+    expect(applyTileTool(world, 'obj_maintenance_shed', 7, 7, 0).ok).toBe(true);
+    expect(findPath(world, { x: 5, y: 7 }, { x: 7, y: 7 })).toBeNull();
+    expect(isMaintenanceShedFrontClear(world, 7, 7, 0)).toBe(true);
+    expect(countMaintenanceSheds(world)).toBe(1);
+    expect(getTractorCapacity(world)).toBe(2);
+
+    // Blocking (7, 8) with a boulder disables tractor capacity until rotated or cleared!
+    expect(applyTileTool(world, 'obj_rock_boulder', 7, 8).ok).toBe(true);
+    expect(isMaintenanceShedFrontClear(world, 7, 7, 0)).toBe(false);
+    expect(countMaintenanceSheds(world)).toBe(0);
+    expect(getTractorCapacity(world)).toBe(0);
+
+    // Rotating the shed 90° West (facing 1 -> door opens onto clear (6, 7)) restores capacity immediately!
+    expect(rotateTileObject(world, 7, 7, 1).ok).toBe(true);
+    expect(countMaintenanceSheds(world)).toBe(1);
+    expect(getTractorCapacity(world)).toBe(2);
+
+    // 2. Build a 3x3 Arena (x: 11..13, y: 8..10) and place a 2x1 Grandstand right along its north rail
+    for (let y = 8; y <= 10; y++) {
+      for (let x = 11; x <= 13; x++) {
+        expect(applyTileTool(world, 'surface_sand', x, y).ok).toBe(true);
+      }
+    }
+    for (let x = 11; x <= 13; x++) {
+      applyEdgeTool(world, 'arena_rail', { orientation: 'h', x, y: 8 });
+      applyEdgeTool(world, x === 12 ? 'arena_gate' : 'arena_rail', { orientation: 'h', x, y: 11 });
+    }
+    for (let y = 8; y <= 10; y++) {
+      applyEdgeTool(world, 'arena_rail', { orientation: 'v', x: 11, y });
+      applyEdgeTool(world, 'arena_rail', { orientation: 'v', x: 14, y });
+    }
+
+    // Grandstand at (11, 7) facing South (0) -> footprint (11, 7)-(12, 7), front edge is the arena rail,
+    // BUT both side ends (10, 7) and (13, 7) are open -> still accessible & linked!
+    expect(applyTileTool(world, 'obj_grandstand', 11, 7, 0).ok).toBe(true);
+    expect(isGrandstandAccessible(world, 11, 7, 0)).toBe(true);
+    expect(world.arenas[0].linkedGrandstands).toBe(1);
+
+    // Block BOTH side ends (10, 7) and (13, 7) -> even though north back (11, 6)-(12, 6) is open,
+    // the grandstand has NO front or side entry -> inaccessible & unlinked!
+    expect(applyTileTool(world, 'obj_tree_oak', 10, 7).ok).toBe(true);
+    expect(applyTileTool(world, 'obj_tree_oak', 13, 7).ok).toBe(true);
+    expect(isGrandstandAccessible(world, 11, 7, 0)).toBe(false);
+    expect(world.arenas[0].linkedGrandstands).toBe(0);
+
+    // Clear one side end (10, 7) -> grandstand becomes accessible & linked again!
+    expect(applyTileTool(world, 'bulldoze', 10, 7).ok).toBe(true);
+    expect(isGrandstandAccessible(world, 11, 7, 0)).toBe(true);
+    expect(world.arenas[0].linkedGrandstands).toBe(1);
   });
 });

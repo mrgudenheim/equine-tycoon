@@ -1,6 +1,7 @@
 import { GUEST_ARCHETYPE_DEFS } from '../config';
 import { recordIncome } from '../systems/economy';
 import { findPath } from '../systems/pathfinding';
+import { getGrandstandAccessStatus } from '../world/accessRules';
 import type {
   Guest,
   GuestArchetype,
@@ -141,13 +142,24 @@ function assignGuestDestination(world: WorldState, guest: Guest): boolean {
       }
     }
   } else {
-    // Spectator: visit a Grandstand, Race Track, Arena, Treat Stand, or Pasture
+    // Spectator: visit an accessible Grandstand (via front or side entry), Bench, Pasture, or Barn
     const spots: { tile: TileCoord; label: string }[] = [];
+    const seenGrandstands = new Set<string>();
     for (let y = 0; y < world.size; y++) {
       for (let x = 0; x < world.size; x++) {
         const obj = world.tiles[y][x].object;
         if (obj?.type === 'grandstand') {
-          spots.push({ tile: { x, y }, label: 'Watching from Grandstand' });
+          const origin = obj.partOf ?? { x, y };
+          const gKey = `${origin.x},${origin.y}`;
+          if (seenGrandstands.has(gKey)) continue;
+          seenGrandstands.add(gKey);
+          const originObj = world.tiles[origin.y]?.[origin.x]?.object;
+          const gFacing = (originObj?.facing ?? obj.facing ?? 0) as Rotation;
+          const access = getGrandstandAccessStatus(world, origin.x, origin.y, gFacing);
+          if (access.clearTiles.length > 0) {
+            const pickTile = access.clearTiles[Math.floor(Math.random() * access.clearTiles.length)];
+            spots.push({ tile: pickTile, label: 'Watching from Grandstand' });
+          }
         } else if (obj?.type === 'bench') {
           spots.push({ tile: { x, y }, label: 'Relaxing on viewing bench' });
         }

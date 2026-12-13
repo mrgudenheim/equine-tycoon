@@ -4728,7 +4728,11 @@ export function drawBarnRoof(
       ctx.lineTo(sl.e1.sx, sl.e1.sy + 2.2);
       ctx.stroke();
 
-      // Hand-painted watercolor cedar shingles projected directly along the 3D gable slope!
+      // Hand-painted watercolor cedar shingles projected directly along the 3D gable slope
+      // using uniform world-space shingle density (matches maintenance_shed & trailhead roof scale)
+      const shingleDensityPerTile = 1.05;
+      const ridgeTiles = longSpan + 2 * ovEnd;
+      const slopeTiles = Math.hypot(shortSpan * 0.5 + ovSide, (peakZ - eaveZ) / 36);
       const texturedRoof =
         !isSnowy &&
         fillArchitecturalQuad(
@@ -4738,8 +4742,8 @@ export function drawBarnRoof(
           sl.e1,
           sl.e0,
           'mat_roof_shingles',
-          Math.max(1, longSpan * 0.52),
-          Math.max(0.75, shortSpan * 0.28),
+          Math.max(1.2, ridgeTiles * shingleDensityPerTile),
+          Math.max(0.85, slopeTiles * shingleDensityPerTile),
           sl.sunlit ? 'rgba(255, 244, 220, 0.06)' : 'rgba(46, 30, 18, 0.20)'
         );
 
@@ -5717,6 +5721,9 @@ export function drawTileObject(
         ? sPt(half + ovEnd, half + ovSide, eaveZ)
         : sPt(half + ovSide, half + ovEnd, eaveZ);
 
+      const shedShingleDensity = 1.05;
+      const shedRidgeTiles = (2 * half + 2 * ovEnd) / 32;
+      const shedSlopeTiles = Math.hypot((half + ovSide) / 32, (peakZ - eaveZ) / 36);
       const drawShedSlope = (r0: ScreenPoint, r1: ScreenPoint, e1: ScreenPoint, e0: ScreenPoint, sunlit: boolean) => {
         const textured =
           !isSnowy &&
@@ -5727,8 +5734,8 @@ export function drawTileObject(
             e1,
             e0,
             'mat_roof_shingles',
-            0.55,
-            0.34,
+            shedRidgeTiles * shedShingleDensity,
+            shedSlopeTiles * shedShingleDensity,
             sunlit ? 'rgba(255, 244, 220, 0.06)' : 'rgba(46, 30, 18, 0.22)'
           );
         if (!textured) {

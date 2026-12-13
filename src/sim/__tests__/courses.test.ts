@@ -13,32 +13,37 @@ import { createInitialWorld } from '../world/tileGrid';
 describe('Phase 3: Dressage/Jumping Arenas, Trails, Cross-Country & RCT Race Tracks', () => {
   it('recognizes enclosed Fiber-Sand Dressage & Show Jumping Arenas and scores ratings', () => {
     const world = createInitialWorld(28);
-    // Build a 4x3 flat Fiber-Sand arena at x=12..15, y=10..12
-    for (let y = 10; y <= 12; y++) {
-      for (let x = 12; x <= 15; x++) {
+    // Build a 5x5 flat Fiber-Sand arena at x=12..16, y=10..14 so jumps have clear takeoff & landing tiles
+    for (let y = 10; y <= 14; y++) {
+      for (let x = 12; x <= 16; x++) {
+        world.heights[y][x] = 0;
+        world.heights[y + 1][x] = 0;
+        world.heights[y][x + 1] = 0;
+        world.heights[y + 1][x + 1] = 0;
+        world.tiles[y][x].object = null;
         expect(applyTileTool(world, 'surface_fiber_sand', x, y).ok).toBe(true);
       }
     }
-    for (let x = 12; x <= 15; x++) {
+    for (let x = 12; x <= 16; x++) {
       expect(applyEdgeTool(world, 'arena_rail', { orientation: 'h', x, y: 10 }).ok).toBe(true);
       expect(
-        applyEdgeTool(world, x === 13 ? 'arena_gate' : 'arena_rail', {
+        applyEdgeTool(world, x === 14 ? 'arena_gate' : 'arena_rail', {
           orientation: 'h',
           x,
-          y: 13,
+          y: 15,
         }).ok
       ).toBe(true);
     }
-    for (let y = 10; y <= 12; y++) {
+    for (let y = 10; y <= 14; y++) {
       expect(applyEdgeTool(world, 'arena_rail', { orientation: 'v', x: 12, y }).ok).toBe(true);
-      expect(applyEdgeTool(world, 'arena_rail', { orientation: 'v', x: 16, y }).ok).toBe(true);
+      expect(applyEdgeTool(world, 'arena_rail', { orientation: 'v', x: 17, y }).ok).toBe(true);
     }
 
     // Add 4 dressage letters -> Dressage Arena, NOT counted as Pasture
     expect(applyTileTool(world, 'obj_dressage_letters', 12, 10).ok).toBe(true);
-    expect(applyTileTool(world, 'obj_dressage_letters', 15, 10).ok).toBe(true);
-    expect(applyTileTool(world, 'obj_dressage_letters', 12, 12).ok).toBe(true);
-    expect(applyTileTool(world, 'obj_dressage_letters', 15, 12).ok).toBe(true);
+    expect(applyTileTool(world, 'obj_dressage_letters', 16, 10).ok).toBe(true);
+    expect(applyTileTool(world, 'obj_dressage_letters', 12, 14).ok).toBe(true);
+    expect(applyTileTool(world, 'obj_dressage_letters', 16, 14).ok).toBe(true);
 
     expect(world.pastures.length).toBe(0);
     expect(world.arenas.length).toBe(1);
@@ -46,10 +51,10 @@ describe('Phase 3: Dressage/Jumping Arenas, Trails, Cross-Country & RCT Race Tra
     expect(world.arenas[0].letterCount).toBe(4);
     expect(world.arenas[0].ratings.safety).toBeGreaterThanOrEqual(8.0);
 
-    // Add 3 jumps -> switches to Show Jumping Arena with ordered sequence
-    expect(applyTileTool(world, 'obj_jump_crossrail', 13, 10).ok).toBe(true);
-    expect(applyTileTool(world, 'obj_jump_oxer', 14, 11).ok).toBe(true);
-    expect(applyTileTool(world, 'obj_jump_water_tray', 13, 12).ok).toBe(true);
+    // Add 3 jumps with clear takeoff & landing tiles -> switches to Show Jumping Arena with ordered sequence
+    expect(applyTileTool(world, 'obj_jump_crossrail', 13, 11, 0).ok).toBe(true);
+    expect(applyTileTool(world, 'obj_jump_oxer', 15, 12, 0).ok).toBe(true);
+    expect(applyTileTool(world, 'obj_jump_water_tray', 13, 13, 1).ok).toBe(true);
 
     expect(world.arenas[0].kind).toBe('jumping');
     expect(world.arenas[0].jumpSequence.length).toBe(3);
@@ -212,5 +217,64 @@ describe('Phase 3: Dressage/Jumping Arenas, Trails, Cross-Country & RCT Race Tra
     expect(landEW.y).toBeCloseTo(10.5, 5);
     expect((takeEW.x + landEW.x) * 0.5).toBeCloseTo(10.5, 5);
     expect(Math.abs(landEW.x - takeEW.x)).toBeGreaterThan(1.2);
+  });
+
+  it('requires clear entrance (takeoff) and exit (landing) tiles for both Arena and XC jumps', () => {
+    const world = createInitialWorld(24);
+    for (let y = 6; y <= 15; y++) {
+      for (let x = 6; x <= 17; x++) {
+        world.heights[y][x] = 0;
+        world.heights[y + 1][x] = 0;
+        world.heights[y][x + 1] = 0;
+        world.heights[y + 1][x + 1] = 0;
+        world.tiles[y][x].surface = 'grass';
+        world.tiles[y][x].object = null;
+      }
+    }
+
+    // Build a 4x4 arena at x=7..10, y=7..10
+    for (let y = 7; y <= 10; y++) {
+      for (let x = 7; x <= 10; x++) {
+        expect(applyTileTool(world, 'surface_fiber_sand', x, y).ok).toBe(true);
+      }
+    }
+    for (let x = 7; x <= 10; x++) {
+      expect(applyEdgeTool(world, 'arena_rail', { orientation: 'h', x, y: 7 }).ok).toBe(true);
+      expect(applyEdgeTool(world, x === 8 ? 'arena_gate' : 'arena_rail', { orientation: 'h', x, y: 11 }).ok).toBe(true);
+    }
+    for (let y = 7; y <= 10; y++) {
+      expect(applyEdgeTool(world, 'arena_rail', { orientation: 'v', x: 7, y }).ok).toBe(true);
+      expect(applyEdgeTool(world, 'arena_rail', { orientation: 'v', x: 11, y }).ok).toBe(true);
+    }
+
+    // Place a jump right against the north rail (8, 7) with facing 0 (N-S jump axis -> blocked by north rail!)
+    expect(applyTileTool(world, 'obj_jump_vertical', 8, 7, 0).ok).toBe(true);
+    expect(world.arenas[0].kind).toBe('jumping');
+    expect(world.arenas[0].jumpSequence.length).toBe(0);
+    expect(world.arenas[0].blockedJumpCount).toBe(1);
+    expect(world.arenas[0].blockedTiles).toEqual([{ x: 8, y: 7 }]);
+    expect(world.arenas[0].warnings.some((w) => w.includes('takeoff & landing'))).toBe(true);
+
+    // Rotate 90° to facing 1 (E-W jump axis -> entrance (7, 7) & exit (9, 7) are both clear inside arena!)
+    expect(rotateTileObject(world, 8, 7, 1).ok).toBe(true);
+    expect(world.arenas[0].jumpSequence.length).toBe(1);
+    expect(world.arenas[0].blockedJumpCount).toBe(0);
+    expect(world.arenas[0].blockedTiles).toEqual([]);
+
+    // Place a Cross-Country start box + XC log at (14, 10) facing 0 (N-S), then block its south landing with a tree!
+    expect(applyTileTool(world, 'obj_xc_start', 14, 7).ok).toBe(true);
+    expect(applyTileTool(world, 'obj_xc_log', 14, 10, 0).ok).toBe(true);
+    expect(world.xcCourses[0].obstacles.length).toBe(1);
+    expect(world.xcCourses[0].blockedJumpCount).toBe(0);
+
+    expect(applyTileTool(world, 'obj_tree_oak', 14, 11).ok).toBe(true);
+    expect(world.xcCourses[0].obstacles.length).toBe(0);
+    expect(world.xcCourses[0].blockedJumpCount).toBe(1);
+    expect(world.xcCourses[0].blockedTiles).toEqual([{ x: 14, y: 10 }]);
+
+    // Rotating the XC log 90° to E-W clears the blocked landing (west (13, 10) & east (15, 10) are open!)
+    expect(rotateTileObject(world, 14, 10, 1).ok).toBe(true);
+    expect(world.xcCourses[0].obstacles.length).toBe(1);
+    expect(world.xcCourses[0].blockedJumpCount).toBe(0);
   });
 });

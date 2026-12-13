@@ -1,9 +1,10 @@
-import type { ArenaFacility, TileCoord, TileObjectType, WorldState } from '../types';
+import type { ArenaFacility, Rotation, TileCoord, TileObjectType, WorldState } from '../types';
 import {
   getEdge,
   getTileEdges,
   isEnclosureBarrier,
   isInBounds,
+  isTileCliff,
   isTileFlat,
 } from './tileGrid';
 
@@ -28,6 +29,83 @@ export function isArenaJump(type?: TileObjectType): boolean {
     type === 'jump_oxer' ||
     type === 'jump_water_tray'
   );
+}
+
+export function isXcJumpObstacle(type?: TileObjectType): boolean {
+  return (
+    type === 'xc_log' ||
+    type === 'xc_brush' ||
+    type === 'xc_water_splash' ||
+    type === 'xc_bank'
+  );
+}
+
+export function isAnyJumpObstacle(type?: TileObjectType): boolean {
+  return isArenaJump(type) || isXcJumpObstacle(type);
+}
+
+/**
+ * Returns the [entrance (takeoff), exit (landing)] tile coordinates perpendicular to a jump's rails.
+ * Matches `getJumpPerpAxis(facing)` in `testRiders.ts`:
+ * - facing 0 or 2: rails run East-West, horses jump North-South -> [North (x, y-1), South (x, y+1)]
+ * - facing 1 or 3: rails run North-South, horses jump East-West -> [West (x-1, y), East (x+1, y)]
+ */
+export function getJumpClearanceTiles(
+  x: number,
+  y: number,
+  facing: Rotation
+): [TileCoord, TileCoord] {
+  const ax = facing === 1 || facing === 3 ? 1 : 0;
+  const ay = facing === 1 || facing === 3 ? 0 : 1;
+  return [
+    { x: x - ax, y: y - ay },
+    { x: x + ax, y: y + ay },
+  ];
+}
+
+function edgeIdxForDelta(dx: number, dy: number): number {
+  if (dy < 0) return 0; // North
+  if (dx > 0) return 1; // East
+  if (dy > 0) return 2; // South
+  return 3; // West
+}
+
+/**
+ * Evaluate whether a jump obstacle at (x, y) with `facing` has clear entrance (takeoff)
+ * and exit (landing) tiles on both perpendicular sides of its rail.
+ */
+export function getJumpClearanceStatus(
+  world: WorldState,
+  x: number,
+  y: number,
+  facing: Rotation,
+  mode: 'arena' | 'xc',
+  allowedTiles?: Set<string>
+): { entrance: TileCoord; exit: TileCoord; entranceClear: boolean; exitClear: boolean } {
+  const [entrance, exit] = getJumpClearanceTiles(x, y, facing);
+  const edges = getTileEdges(x, y);
+
+  const checkSide = (side: TileCoord): boolean => {
+    if (!isInBounds(side.x, side.y, world.size)) return false;
+    if (allowedTiles && !allowedTiles.has(`${side.x},${side.y}`)) return false;
+    const eIdx = edgeIdxForDelta(side.x - x, side.y - y);
+    if (getEdge(world, edges[eIdx]) !== 'none') return false;
+    if (isTileCliff(world.heights, side.x, side.y)) return false;
+    const t = world.tiles[side.y][side.x];
+    if (mode === 'arena') {
+      if (t.surface !== 'sand' && t.surface !== 'fiber_sand') return false;
+      return t.object === null;
+    }
+    if (t.surface === 'water' || t.surface === 'barn_floor') return false;
+    return t.object === null || t.object.type === 'flowers';
+  };
+
+  return {
+    entrance,
+    exit,
+    entranceClear: checkSide(entrance),
+    exitClear: checkSide(exit),
+  };
 }
 
 function round1(v: number): number {
@@ -153,6 +231,7 @@ export function recomputeArenas(world: WorldState): ArenaFacility[] {
       let flatCount = 0;
       let footingSum = 0;
       const jumps: TileCoord[] = [];
+      const blockedJumps: TileCoord[] = [];
       const jumpTypes = new Set<TileObjectType>();
 
       let minX = size;
@@ -173,13 +252,25 @@ export function recomputeArenas(world: WorldState): ArenaFacility[] {
 
         if (t.object?.type === 'dressage_letters') letterCount++;
         if (t.object && isArenaJump(t.object.type)) {
-          jumps.push(c);
-          jumpTypes.add(t.object.type);
+          const jFacing = (t.object.facing ?? 0) as Rotation;
+          const clearance = getJumpClearanceStatus(world, c.x, c.y, jFacing, 'arena', compSet);
+          if (clearance.entranceClear && clearance.exitClear) {
+            jumps.push(c);
+            jumpTypes.add(t.object.type);
+          } else {
+            blockedJumps.push(c);
+          }
         }
       }
 
       // Require arena rails, fiber sand, letters, or jumps (so plain dirt/sand pastures stay pastures!)
-      if (arenaRailEdges === 0 && fiberCount === 0 && letterCount === 0 && jumps.length === 0) {
+      if (
+        arenaRailEdges === 0 &&
+        fiberCount === 0 &&
+        letterCount === 0 &&
+        jumps.length === 0 &&
+        blockedJumps.length === 0
+      ) {
         continue;
       }
 
@@ -190,7 +281,7 @@ export function recomputeArenas(world: WorldState): ArenaFacility[] {
       const avgFootingQuality = Math.round(footingSum / comp.length);
       const flatRatio = flatCount / comp.length;
       const linkedGrandstands = countNearbyGrandstands(world, comp, 4);
-      const kind = jumps.length > 0 ? 'jumping' : 'dressage';
+      const kind = jumps.length > 0 || blockedJumps.length > 0 ? 'jumping' : 'dressage';
       const jumpSequence = orderJumpSequence(jumps);
 
       const warnings: string[] = [];
@@ -211,10 +302,12 @@ export function recomputeArenas(world: WorldState): ArenaFacility[] {
 
       if (kind === 'jumping') {
         const diffAvg =
-          jumpSequence.reduce(
-            (s, c) => s + (JUMP_DIFFICULTY[tiles[c.y][c.x].object!.type] ?? 4),
-            0
-          ) / jumpSequence.length;
+          jumpSequence.length > 0
+            ? jumpSequence.reduce(
+                (s, c) => s + (JUMP_DIFFICULTY[tiles[c.y][c.x].object!.type] ?? 4),
+                0
+              ) / jumpSequence.length
+            : 2.0;
         difficulty = round1(diffAvg + Math.min(1.6, jumpSequence.length * 0.28));
 
         // Evaluate stride spacing between consecutive jumps
@@ -230,7 +323,8 @@ export function recomputeArenas(world: WorldState): ArenaFacility[] {
           5.8 +
             Math.min(2.2, jumpSequence.length * 0.35) +
             (comp.length >= 20 ? 1.0 : 0) -
-            crampedPairs * 1.4
+            crampedPairs * 1.4 -
+            blockedJumps.length * 1.0
         );
         excitement = round1(
           4.2 +
@@ -244,15 +338,21 @@ export function recomputeArenas(world: WorldState): ArenaFacility[] {
             (hasFiberSand ? 1.4 : 0.4) +
             (avgFootingQuality / 100) * 1.8 -
             crampedPairs * 1.2 -
+            blockedJumps.length * 1.4 -
             (1 - flatRatio) * 2.5 -
             (gateCount === 0 ? 1.0 : 0)
         );
 
+        if (blockedJumps.length > 0) {
+          warnings.push(
+            `${blockedJumps.length} jump${blockedJumps.length > 1 ? 's' : ''} need clear takeoff & landing tiles inside the arena (press T to rotate or leave 1 tile from rails).`
+          );
+        }
         if (crampedPairs > 0) {
           warnings.push('Some jumps are too close together — leave 2+ tiles for clean strides.');
         }
         if (jumpSequence.length < 3) {
-          warnings.push('Add at least 3 jumps for a full Show Jumping course.');
+          warnings.push('Add at least 3 jumps with clear takeoff & landing tiles for a full Show Jumping course.');
         }
       } else {
         // Dressage Arena
@@ -325,6 +425,8 @@ export function recomputeArenas(world: WorldState): ArenaFacility[] {
         gateCount,
         letterCount,
         jumpSequence,
+        blockedJumpCount: blockedJumps.length,
+        blockedTiles: blockedJumps,
         avgFootingQuality,
         hasFiberSand,
         linkedGrandstands,

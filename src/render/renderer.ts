@@ -13,6 +13,7 @@ import type {
 } from '../sim/types';
 import { canTileGrowGrass, getGroundskeeperTractorSet } from '../sim/systems/maintenance';
 import { getFeedStorageCapacity } from '../sim/systems/nutrition';
+import { getJumpClearanceStatus, isAnyJumpObstacle, isArenaJump } from '../sim/world/arenaBuilder';
 import { getStallAisleOffset, isStallFrontClear } from '../sim/world/barnBuilder';
 import { getGrandstandPartnerTile } from '../sim/world/buildActions';
 import { getRunInEntranceOffset, isRunInFrontClear } from '../sim/world/pastureBuilder';
@@ -1595,6 +1596,72 @@ export function renderWorld(
           ctx.fill();
           ctx.stroke();
           ctx.restore();
+        } else if (isAnyJumpObstacle(def.object)) {
+          // Highlight BOTH entrance (takeoff) and exit (landing) tiles perpendicular to the jump rail
+          const worldFacing = (opts.placementFacing ?? 0) as Rotation;
+          const mode = isArenaJump(def.object) ? 'arena' : 'xc';
+          const status = getJumpClearanceStatus(
+            world,
+            opts.hoverTile.x,
+            opts.hoverTile.y,
+            worldFacing,
+            mode
+          );
+          const sides: [TileCoord, boolean][] = [
+            [status.entrance, status.entranceClear],
+            [status.exit, status.exitClear],
+          ];
+          for (const [side, clear] of sides) {
+            if (!isInBounds(side.x, side.y, size)) continue;
+            const sq = getTilePolygon(side.x, side.y, heights, rot, size);
+            const col = clear ? '#45f57a' : '#ffae33';
+            fillQuadOverlay(
+              ctx,
+              sq,
+              clear ? 'rgba(72, 245, 124, 0.22)' : 'rgba(255, 174, 51, 0.28)',
+              col,
+              1.6
+            );
+          }
+          // Draw crisp bidirectional jump-axis arrow across entrance -> jump -> exit
+          const bothClear = status.entranceClear && status.exitClear;
+          const arrowCol = bothClear ? '#45f57a' : '#ffae33';
+          const hZ = heights[opts.hoverTile.y][opts.hoverTile.x];
+          const pIn = vertexToIso(status.entrance.x + 0.5, status.entrance.y + 0.5, hZ, rot, size);
+          const pOut = vertexToIso(status.exit.x + 0.5, status.exit.y + 0.5, hZ, rot, size);
+          const sX = cx + (pIn.sx - cx) * 0.72;
+          const sY = cy + (pIn.sy - cy) * 0.72;
+          const eX = cx + (pOut.sx - cx) * 0.72;
+          const eY = cy + (pOut.sy - cy) * 0.72;
+          const angF = Math.atan2(eY - sY, eX - sX);
+          const angB = angF + Math.PI;
+          ctx.save();
+          ctx.strokeStyle = '#1d1a14';
+          ctx.lineWidth = 4.0;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.moveTo(sX, sY);
+          ctx.lineTo(eX, eY);
+          ctx.stroke();
+          ctx.strokeStyle = arrowCol;
+          ctx.lineWidth = 2.2;
+          ctx.stroke();
+          ctx.fillStyle = arrowCol;
+          ctx.strokeStyle = '#1d1a14';
+          ctx.lineWidth = 1.1;
+          for (const [tx, ty, a] of [
+            [eX, eY, angF],
+            [sX, sY, angB],
+          ] as const) {
+            ctx.beginPath();
+            ctx.moveTo(tx + Math.cos(a) * 3.5, ty + Math.sin(a) * 3.5);
+            ctx.lineTo(tx + Math.cos(a + 2.4) * 6.5, ty + Math.sin(a + 2.4) * 6.5);
+            ctx.lineTo(tx + Math.cos(a - 2.4) * 6.5, ty + Math.sin(a - 2.4) * 6.5);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          }
+          ctx.restore();
         }
       }
     }
@@ -1630,9 +1697,13 @@ export function renderWorld(
     }
   }
 
-  // Highlight blocked pasture run-in shelters with the same amber '!' badge
-  for (const p of world.pastures) {
-    const blocked = p.blockedTiles;
+  // Highlight blocked pasture run-in shelters & blocked arena / XC jumps with the same amber '!' badge
+  const outdoorBlockedLists: (TileCoord[] | undefined)[] = [
+    ...world.pastures.map((p) => p.blockedTiles),
+    ...(world.arenas ?? []).map((a) => a.blockedTiles),
+    ...(world.xcCourses ?? []).map((xc) => xc.blockedTiles),
+  ];
+  for (const blocked of outdoorBlockedLists) {
     if (!blocked || blocked.length === 0) continue;
     for (const bt of blocked) {
       if (!isInBounds(bt.x, bt.y, size)) continue;

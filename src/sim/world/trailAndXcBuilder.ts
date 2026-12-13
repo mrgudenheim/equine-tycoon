@@ -1,11 +1,13 @@
 import { BIOME_DEFS } from '../config';
 import type {
   CrossCountryCourse,
+  Rotation,
   TileCoord,
   TileObjectType,
   TrailCourse,
   WorldState,
 } from '../types';
+import { getJumpClearanceStatus } from './arenaBuilder';
 import { getTileAvgHeight, isInBounds, isTileWaterfall } from './tileGrid';
 
 const DIRS4: [number, number][] = [
@@ -286,8 +288,21 @@ export function recomputeCrossCountry(world: WorldState): CrossCountryCourse[] {
         }
       }
 
-      // Order obstacles sequentially starting from startBox
-      const remaining = [...pool];
+      // Separate clear vs blocked XC obstacles (each requires clear takeoff & landing tiles)
+      const clearPool: TileCoord[] = [];
+      const blockedObs: TileCoord[] = [];
+      for (const obs of pool) {
+        const obsFacing = (tiles[obs.y][obs.x].object?.facing ?? 0) as Rotation;
+        const clearance = getJumpClearanceStatus(world, obs.x, obs.y, obsFacing, 'xc');
+        if (clearance.entranceClear && clearance.exitClear) {
+          clearPool.push(obs);
+        } else {
+          blockedObs.push(obs);
+        }
+      }
+
+      // Order valid obstacles sequentially starting from startBox
+      const remaining = [...clearPool];
       const ordered: TileCoord[] = [];
       let cur = startBox;
       while (remaining.length > 0) {
@@ -341,10 +356,19 @@ export function recomputeCrossCountry(world: WorldState): CrossCountryCourse[] {
         2.5 + Math.min(5.5, totalDist * 0.16) + Math.min(2.0, elevationGain * 0.7)
       );
       const safety = round1(
-        7.8 - steepDrops * 1.1 - Math.max(0, ordered.length - 10) * 0.3 + (types.has('xc_log') ? 0.4 : 0)
+        7.8 -
+          steepDrops * 1.1 -
+          blockedObs.length * 1.2 -
+          Math.max(0, ordered.length - 10) * 0.3 +
+          (types.has('xc_log') ? 0.4 : 0)
       );
 
       const warnings: string[] = [];
+      if (blockedObs.length > 0) {
+        warnings.push(
+          `${blockedObs.length} XC obstacle${blockedObs.length > 1 ? 's' : ''} need clear takeoff & landing tiles (press T to rotate or clear nearby obstacles).`
+        );
+      }
       if (ordered.length < 3) {
         warnings.push('Place at least 3 Cross-Country obstacles (Logs, Brush, Water Splash, Banks) near the XC Start Box.');
       }
@@ -365,6 +389,8 @@ export function recomputeCrossCountry(world: WorldState): CrossCountryCourse[] {
         name: prev ? prev.name : `Emerald Cross-Country #${detected.length + 1}`,
         startBox,
         obstacles: ordered,
+        blockedJumpCount: blockedObs.length,
+        blockedTiles: blockedObs,
         route,
         elevationGain,
         hasWaterSplash,

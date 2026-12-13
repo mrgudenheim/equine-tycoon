@@ -5933,22 +5933,22 @@ export function drawTileObject(
       return;
     }
   } else if (type === 'jump_vertical') {
-    const flip = facing === 1 || facing === 3;
+    const flip = facing === 0 || facing === 2;
     if (drawIllustratedProp('fences_fixtures', 'jump_vertical', 0.70, 10.5, 5.0, flip, 0, 2)) {
       return;
     }
   } else if (type === 'jump_crossrail') {
-    const flip = facing === 1 || facing === 3;
+    const flip = facing === 0 || facing === 2;
     if (drawIllustratedProp('fences_fixtures', 'jump_crossrail', 0.70, 10.0, 4.8, flip, 0, 2)) {
       return;
     }
   } else if (type === 'jump_oxer') {
-    const flip = facing === 1 || facing === 3;
+    const flip = facing === 0 || facing === 2;
     if (drawIllustratedProp('fences_fixtures', 'jump_oxer', 0.70, 12.0, 5.6, flip, 0, 2)) {
       return;
     }
   } else if (type === 'jump_water_tray') {
-    const flip = facing === 1 || facing === 3;
+    const flip = facing === 0 || facing === 2;
     if (drawIllustratedProp('fences_fixtures', 'jump_water_tray', 0.70, 12.5, 5.8, flip, 0, 1)) {
       return;
     }
@@ -5958,7 +5958,7 @@ export function drawTileObject(
       return;
     }
   } else if (type === 'xc_log') {
-    const flip = facing === 1 || facing === 3;
+    const flip = facing === 0 || facing === 2;
     if (drawIllustratedProp('fences_fixtures', 'xc_log', 0.70, 10.5, 5.0, flip, 0, 2)) {
       return;
     }
@@ -5968,12 +5968,12 @@ export function drawTileObject(
       return;
     }
   } else if (type === 'xc_water_splash') {
-    const flip = facing === 1 || facing === 2;
+    const flip = facing === 1 || facing === 3;
     if (drawIllustratedProp('fences_fixtures', 'xc_water_splash', 0.86, 0, 0, flip, 0, 2)) {
       return;
     }
   } else if (type === 'xc_bank') {
-    const flip = facing === 1 || facing === 2;
+    const flip = facing === 1 || facing === 3;
     if (drawIllustratedProp('fences_fixtures', 'xc_bank', 0.74, 13.5, 6.4, flip, 0, 3)) {
       return;
     }

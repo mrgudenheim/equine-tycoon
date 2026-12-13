@@ -15,7 +15,7 @@ import type {
 import { validateHorseAssignments } from '../entities/horseSim';
 import { recordExpense } from '../systems/economy';
 import { invalidateMaintenanceShedCache } from '../systems/maintenance';
-import { isArenaJump, recomputeArenas } from './arenaBuilder';
+import { isArenaJump, isXcJumpObstacle, recomputeArenas } from './arenaBuilder';
 import { recomputeBarns } from './barnBuilder';
 import { recomputePastures } from './pastureBuilder';
 import { recomputeRaceTrackRatings } from './raceTrackBuilder';
@@ -921,6 +921,12 @@ export function rotateTileObject(
   obj.facing = (((obj.facing ?? 0) + delta + 4) & 3) as Rotation;
   if (obj.type === 'stall') {
     recomputeBarns(world);
+  } else if (obj.type === 'run_in_shed') {
+    recomputePastures(world);
+  } else if (isArenaJump(obj.type)) {
+    recomputeArenas(world);
+  } else if (isXcJumpObstacle(obj.type)) {
+    recomputeCrossCountry(world);
   }
   return { ok: true, cost: 0 };
 }

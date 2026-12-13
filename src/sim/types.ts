@@ -174,6 +174,10 @@ export interface ArenaFacility {
   gateCount: number;
   letterCount: number;
   jumpSequence: TileCoord[];
+  /** Number of arena jumps lacking clear takeoff and landing tiles inside the arena. */
+  blockedJumpCount?: number;
+  /** Coordinates of arena jumps currently blocked on their takeoff or landing side. */
+  blockedTiles?: TileCoord[];
   avgFootingQuality: number; // 0-100
   hasFiberSand: boolean;
   linkedGrandstands: number;
@@ -213,6 +217,10 @@ export interface CrossCountryCourse {
   name: string;
   startBox: TileCoord;
   obstacles: TileCoord[];
+  /** Number of XC obstacles lacking clear takeoff and landing tiles. */
+  blockedJumpCount?: number;
+  /** Coordinates of XC obstacles currently blocked on their takeoff or landing side. */
+  blockedTiles?: TileCoord[];
   route: TileCoord[];
   elevationGain: number;
   hasWaterSplash: boolean;

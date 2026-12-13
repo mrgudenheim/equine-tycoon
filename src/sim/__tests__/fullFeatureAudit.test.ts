@@ -145,7 +145,7 @@ describe('Full Feature Audit (Phases 1–5 + Nutrition + Groundskeeping)', () =>
       applyEdgeTool(world, 'arena_rail', { orientation: 'v', x: 23, y });
     }
     expect(applyTileTool(world, 'obj_jump_crossrail', 20, 11).ok).toBe(true);
-    expect(applyTileTool(world, 'obj_jump_oxer', 22, 13).ok).toBe(true);
+    expect(applyTileTool(world, 'obj_jump_oxer', 21, 12).ok).toBe(true);
     expect(world.arenas.some((a) => a.kind === 'jumping' && a.jumpSequence.length >= 2)).toBe(true);
 
     // Bridle Trail (clear any natural trees/water first along x:3..9, y:18)

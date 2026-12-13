@@ -22,7 +22,7 @@ import type {
 import { recordExpense } from '../systems/economy';
 import { canTileGrowGrass, groundskeeperHasTractor } from '../systems/maintenance';
 import { consumeFeedForHorse, resolveHorseFeedPlan } from '../systems/nutrition';
-import { findPath } from '../systems/pathfinding';
+import { findPath, isPathBlockingObject } from '../systems/pathfinding';
 import { recomputeArenas } from '../world/arenaBuilder';
 import { pushNews, recomputeEstateRating } from '../world/buildActions';
 import {
@@ -633,6 +633,7 @@ function pickNextTask(world: WorldState, member: StaffMember): StaffTask | null 
           }
           if (
             t.surface === 'grass' &&
+            !isPathBlockingObject(t.object?.type) &&
             ((t.manure ?? 0) > 42 || (t.grazingHealth ?? 100) < 52)
           ) {
             if (!isTargetClaimed(world, member.id, 'harrow_pasture', coord)) {

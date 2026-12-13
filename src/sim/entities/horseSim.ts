@@ -4,7 +4,7 @@ import {
   computeEffectiveTemperament,
   resolveHorseFeedPlan,
 } from '../systems/nutrition';
-import { findPath } from '../systems/pathfinding';
+import { findPath, isPathBlockingObject } from '../systems/pathfinding';
 import type {
   ActionResult,
   HorseBreed,
@@ -183,7 +183,11 @@ export function vetExamineListing(world: WorldState, listingId: string): ActionR
 
 export function findPastureSpawnTile(world: WorldState, pasture: PastureFacility): TileCoord {
   const open = pasture.tiles.filter((t) => world.tiles[t.y][t.x].object === null);
-  const pool = open.length > 0 ? open : pasture.tiles;
+  const walkable =
+    open.length > 0
+      ? open
+      : pasture.tiles.filter((t) => !isPathBlockingObject(world.tiles[t.y][t.x].object?.type));
+  const pool = walkable.length > 0 ? walkable : pasture.tiles;
   return pool[Math.floor(Math.random() * pool.length)];
 }
 
@@ -594,10 +598,33 @@ export function stepHorses(world: WorldState, stepFactor: number): void {
         if (dist > 0.08) {
           const speed = (horse.gait === 'trot' ? 0.095 : 0.055) * stepFactor;
           const move = Math.min(dist, speed);
-          horse.x += (dx / dist) * move;
-          horse.y += (dy / dist) * move;
-          horse.facing = directionToFacing(dx, dy);
-          horse.animPhase += (horse.gait === 'trot' ? 0.45 : 0.28) * stepFactor;
+          const nextX = horse.x + (dx / dist) * move;
+          const nextY = horse.y + (dy / dist) * move;
+          const nextTx = Math.max(0, Math.min(world.size - 1, Math.floor(nextX)));
+          const nextTy = Math.max(0, Math.min(world.size - 1, Math.floor(nextY)));
+          const blockedAhead =
+            (nextTx !== curTileX || nextTy !== curTileY) &&
+            isPathBlockingObject(world.tiles[nextTy]?.[nextTx]?.object?.type);
+          if (blockedAhead) {
+            // Steer cleanly around trees, shrubs, rocks, or grandstands inside the pasture
+            const goalTx = Math.max(0, Math.min(world.size - 1, Math.floor(horse.targetX)));
+            const goalTy = Math.max(0, Math.min(world.size - 1, Math.floor(horse.targetY)));
+            const detour = findPath(world, { x: curTileX, y: curTileY }, { x: goalTx, y: goalTy }, 180);
+            if (detour && detour.length > 0) {
+              horse.targetX = detour[0].x + 0.5;
+              horse.targetY = detour[0].y + 0.5;
+            } else {
+              horse.targetX = horse.x;
+              horse.targetY = horse.y;
+              horse.gait = 'idle';
+              horse.idleTicks = 6;
+            }
+          } else {
+            horse.x = nextX;
+            horse.y = nextY;
+            horse.facing = directionToFacing(dx, dy);
+            horse.animPhase += (horse.gait === 'trot' ? 0.45 : 0.28) * stepFactor;
+          }
         } else {
           horse.idleTicks -= stepFactor;
           horse.animPhase += 0.08 * stepFactor;

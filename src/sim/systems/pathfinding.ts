@@ -1,6 +1,24 @@
-import type { EdgeType, TileCoord, WorldState } from '../types';
+import type { EdgeType, TileCoord, TileObjectType, WorldState } from '../types';
 import { getStallAisleOffset, isBarnInteriorObstacle } from '../world/barnBuilder';
 import { isInBounds, isTileCliff } from '../world/tileGrid';
+
+const PATH_BLOCKING_OBJECTS: ReadonlySet<TileObjectType> = new Set([
+  'tree_oak',
+  'tree_pine',
+  'shrub_meadow',
+  'shrub_flowering',
+  'rock_boulder',
+  'rock_outcrop',
+  'grandstand',
+]);
+
+/**
+ * Returns true if the placed tile object physically blocks movement & A* pathfinding
+ * (trees, shrubs, rocks, and both footprint tiles of 2×1 grandstands).
+ */
+export function isPathBlockingObject(type: TileObjectType | undefined | null): boolean {
+  return Boolean(type && PATH_BLOCKING_OBJECTS.has(type));
+}
 
 function isEdgePassable(edge: EdgeType): boolean {
   return (
@@ -70,7 +88,11 @@ export function findPath(
     return null;
   }
   if (start.x === goal.x && start.y === goal.y) return [];
-  if (tiles[goal.y][goal.x].surface === 'water' || isTileCliff(heights, goal.x, goal.y)) {
+  if (
+    tiles[goal.y][goal.x].surface === 'water' ||
+    isTileCliff(heights, goal.x, goal.y) ||
+    isPathBlockingObject(tiles[goal.y][goal.x].object?.type)
+  ) {
     return null;
   }
 
@@ -174,6 +196,7 @@ export function findPath(
       if (nx !== curX + adx || ny !== curY + ady) return;
     }
     const nObj = nTile.object;
+    if (isPathBlockingObject(nObj?.type)) return;
     if (nObj && isBarnInteriorObstacle(nObj.type)) {
       if (nKey !== goalKey) return;
       if (nObj.type === 'stall') {

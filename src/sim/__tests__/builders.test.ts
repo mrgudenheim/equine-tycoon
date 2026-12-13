@@ -375,4 +375,53 @@ describe('terrain, barn & pasture tile-by-tile builders', () => {
     expect(p5Full.ratings.grassQuality).toBe(100);
     expect(p5Full.warnings.some((w) => w.includes('Crowded'))).toBe(false);
   });
+
+  it('blocks A* pathfinding across shrubs, trees, rocks, and both tiles of 2x1 grandstands', () => {
+    const world = createInitialWorld(20);
+    // Flatten & clear a 12x12 test yard
+    for (let y = 3; y <= 14; y++) {
+      for (let x = 3; x <= 14; x++) {
+        world.heights[y][x] = 0;
+        world.heights[y + 1][x] = 0;
+        world.heights[y][x + 1] = 0;
+        world.heights[y + 1][x + 1] = 0;
+        world.tiles[y][x].surface = 'grass';
+        world.tiles[y][x].object = null;
+      }
+    }
+
+    const obstacleTools = [
+      'obj_tree_oak',
+      'obj_tree_pine',
+      'obj_shrub_meadow',
+      'obj_shrub_flowering',
+      'obj_rock_boulder',
+      'obj_rock_outcrop',
+    ] as const;
+
+    // Place a vertical barrier of all 6 natural obstacles along x = 8, y = 5..10
+    obstacleTools.forEach((tool, idx) => {
+      const ty = 5 + idx;
+      expect(applyTileTool(world, tool, 8, ty).ok).toBe(true);
+      // Cannot path directly onto any natural obstacle
+      expect(findPath(world, { x: 6, y: ty }, { x: 8, y: ty })).toBeNull();
+    });
+
+    // Place a 2x1 Grandstand at (8, 11) with facing 1 -> occupies (8, 11) and (8, 12)
+    expect(applyTileTool(world, 'obj_grandstand', 8, 11, 1).ok).toBe(true);
+    expect(findPath(world, { x: 6, y: 11 }, { x: 8, y: 11 })).toBeNull();
+    expect(findPath(world, { x: 6, y: 12 }, { x: 8, y: 12 })).toBeNull();
+
+    // Path from west (6, 8) to east (10, 8) must detour cleanly around the entire obstacle wall!
+    const detour = findPath(world, { x: 6, y: 8 }, { x: 10, y: 8 });
+    expect(detour).not.toBeNull();
+    expect(detour!.length).toBeGreaterThan(4);
+    for (const step of detour!) {
+      expect(world.tiles[step.y][step.x].object).toBeNull();
+    }
+
+    // Meanwhile flowers remain passable so manicured flower beds don't trap paths
+    expect(applyTileTool(world, 'obj_flowers', 7, 8).ok).toBe(true);
+    expect(findPath(world, { x: 6, y: 8 }, { x: 7, y: 8 })).not.toBeNull();
+  });
 });

@@ -479,4 +479,92 @@ describe('terrain, barn & pasture tile-by-tile builders', () => {
     expect(world.pastures[0].shelterCount).toBe(0);
     expect(world.pastures[0].blockedShelterCount).toBe(1);
   });
+
+  it('requires at least one adjacent reachable empty tile for hay feeders, waterers, wash bays, tack racks, and hay bins', () => {
+    const world = createInitialWorld(22);
+    for (let y = 4; y <= 15; y++) {
+      for (let x = 4; x <= 17; x++) {
+        world.heights[y][x] = 0;
+        world.heights[y + 1][x] = 0;
+        world.heights[y][x + 1] = 0;
+        world.heights[y + 1][x + 1] = 0;
+        world.tiles[y][x].surface = 'grass';
+        world.tiles[y][x].object = null;
+      }
+    }
+
+    // 1. Barn (x: 5..7, y: 5..7) with door on south edge of (6, 7)
+    for (let y = 5; y <= 7; y++) {
+      for (let x = 5; x <= 7; x++) {
+        expect(applyTileTool(world, 'barn_floor', x, y).ok).toBe(true);
+      }
+    }
+    for (let x = 5; x <= 7; x++) {
+      applyEdgeTool(world, 'barn_wall', { orientation: 'h', x, y: 5 });
+      applyEdgeTool(world, x === 6 ? 'barn_door' : 'barn_wall', { orientation: 'h', x, y: 8 });
+    }
+    for (let y = 5; y <= 7; y++) {
+      applyEdgeTool(world, 'barn_wall', { orientation: 'v', x: 5, y });
+      applyEdgeTool(world, 'barn_wall', { orientation: 'v', x: 8, y });
+    }
+
+    // Put hay_bin (5,5), tack_rack (6,5), wash_bay (7,5) in back row, then wall them off behind 3 stalls across y=6!
+    expect(applyTileTool(world, 'obj_hay_bin', 5, 5).ok).toBe(true);
+    expect(applyTileTool(world, 'obj_tack_rack', 6, 5).ok).toBe(true);
+    expect(applyTileTool(world, 'obj_wash_bay', 7, 5).ok).toBe(true);
+    expect(world.barns[0].hasHayBin).toBe(true);
+    expect(world.barns[0].hasTackRack).toBe(true);
+    expect(world.barns[0].hasWashBay).toBe(true);
+
+    // Block the entire middle row y=6 with stalls -> back row has zero adjacent reachable empty tiles!
+    expect(applyTileTool(world, 'obj_stall', 5, 6, 0).ok).toBe(true);
+    expect(applyTileTool(world, 'obj_stall', 6, 6, 0).ok).toBe(true);
+    expect(applyTileTool(world, 'obj_stall', 7, 6, 0).ok).toBe(true);
+    expect(world.barns[0].hasHayBin).toBe(false);
+    expect(world.barns[0].hasTackRack).toBe(false);
+    expect(world.barns[0].hasWashBay).toBe(false);
+    expect(world.barns[0].blockedFixtureCount).toBe(3);
+
+    // Remove middle stall (6, 6) -> opens aisle to (6, 5) tack_rack only; (5,5) & (7,5) stay boxed in!
+    expect(applyTileTool(world, 'bulldoze', 6, 6).ok).toBe(true);
+    expect(world.barns[0].hasTackRack).toBe(true);
+    expect(world.barns[0].hasHayBin).toBe(false);
+    expect(world.barns[0].hasWashBay).toBe(false);
+    expect(world.barns[0].blockedFixtureCount).toBe(2);
+
+    // 2. Pasture (x: 11..14, y: 5..8) with gate on south edge of (12, 8)
+    for (let x = 11; x <= 14; x++) {
+      applyEdgeTool(world, 'fence_white', { orientation: 'h', x, y: 5 });
+      applyEdgeTool(world, x === 12 ? 'pasture_gate' : 'fence_white', { orientation: 'h', x, y: 9 });
+    }
+    for (let y = 5; y <= 8; y++) {
+      applyEdgeTool(world, 'fence_white', { orientation: 'v', x: 11, y });
+      applyEdgeTool(world, 'fence_white', { orientation: 'v', x: 15, y });
+    }
+
+    // Place water_trough (11,5), auto_waterer (12,5), hay_feeder (13,5) in top row
+    expect(applyTileTool(world, 'obj_water_trough', 11, 5).ok).toBe(true);
+    expect(applyTileTool(world, 'obj_auto_waterer', 12, 5).ok).toBe(true);
+    expect(applyTileTool(world, 'obj_hay_feeder', 13, 5).ok).toBe(true);
+    expect(world.pastures[0].waterTroughCount).toBe(2);
+    expect(world.pastures[0].hayFeederCount).toBe(1);
+    expect(world.pastures[0].blockedFixtureCount).toBe(0);
+
+    // Wall off all 3 fixtures behind rocks/trees on row y=6 + (14,5) -> zero adjacent reachable empty tiles!
+    expect(applyTileTool(world, 'obj_rock_boulder', 11, 6).ok).toBe(true);
+    expect(applyTileTool(world, 'obj_rock_boulder', 12, 6).ok).toBe(true);
+    expect(applyTileTool(world, 'obj_rock_boulder', 13, 6).ok).toBe(true);
+    expect(applyTileTool(world, 'obj_rock_boulder', 14, 5).ok).toBe(true);
+    expect(world.pastures[0].waterTroughCount).toBe(0);
+    expect(world.pastures[0].hayFeederCount).toBe(0);
+    expect(world.pastures[0].blockedFixtureCount).toBe(3);
+    expect(world.pastures[0].warnings.some((w) => w.includes('pasture fixture'))).toBe(true);
+
+    // Cannot walk through a hay_feeder as a corridor, only approach it as goal when adjacent tile is clear
+    expect(applyTileTool(world, 'bulldoze', 13, 6).ok).toBe(true);
+    expect(world.pastures[0].hayFeederCount).toBe(1);
+    expect(world.pastures[0].waterTroughCount).toBe(0);
+    expect(findPath(world, { x: 12, y: 8 }, { x: 13, y: 5 })).not.toBeNull();
+    expect(findPath(world, { x: 12, y: 8 }, { x: 12, y: 5 })).toBeNull();
+  });
 });

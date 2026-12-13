@@ -72,7 +72,7 @@ describe('Groundskeeping & Estate Maintenance', () => {
     expect(hasMaintenanceShed(world)).toBe(true);
     expect(applyTileTool(world, 'surface_sand', 12, 15).ok).toBe(true);
     expect(applyTileTool(world, 'obj_flowers', 11, 16).ok).toBe(true);
-    expect(applyTileTool(world, 'obj_water_trough', 15, 13).ok).toBe(true);
+    expect(applyTileTool(world, 'obj_water_trough', 16, 13).ok).toBe(true);
 
     expect(hireStaff(world, 'groundskeeper', 4).ok).toBe(true);
     const gk = world.staff[0];
@@ -84,7 +84,7 @@ describe('Groundskeeping & Estate Maintenance', () => {
     setEdgeDurability(world, { orientation: 'h', x: 14, y: 12 }, 0);
     world.tiles[12][15].manure = 80;
     world.tiles[12][15].grazingHealth = 30;
-    world.tiles[13][15].object!.troughLevel = 20;
+    world.tiles[13][16].object!.troughLevel = 20;
     world.tiles[15][12].footingQuality = 30;
     world.tiles[16][11].flowerWater = 20;
     world.tiles[15][13].grassHeight = 90;

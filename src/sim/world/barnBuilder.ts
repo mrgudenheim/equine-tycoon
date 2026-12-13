@@ -141,19 +141,9 @@ export function recomputeBarns(world: WorldState): BarnFacility[] {
 
       for (const cell of comp) {
         const tile = tiles[cell.y][cell.x];
-        if (tile.object) {
-          if (tile.object.type === 'stall') {
-            stallCount++;
-            cleanlinessSum += tile.object.cleanliness ?? 100;
-          } else if (tile.object.type === 'hay_bin') {
-            hasHayBin = true;
-          } else if (tile.object.type === 'tack_rack') {
-            hasTackRack = true;
-            tackRackCount++;
-            tackConditionSum += tile.object.tackCondition ?? 100;
-          } else if (tile.object.type === 'wash_bay') {
-            hasWashBay = true;
-          }
+        if (tile.object && tile.object.type === 'stall') {
+          stallCount++;
+          cleanlinessSum += tile.object.cleanliness ?? 100;
         }
 
         const edges = getTileEdges(cell.x, cell.y);
@@ -215,18 +205,37 @@ export function recomputeBarns(world: WorldState): BarnFacility[] {
         }
       }
 
-      // Evaluate aisleway reachability for every stall (strictly from its Dutch front door) & fixture
+      // Evaluate aisleway reachability for every stall (strictly from its Dutch front door) & fixture.
+      // Hay bins, tack racks, and wash bays ONLY grant their barn benefits when at least one adjacent
+      // barn floor tile is empty and reachable via pathfinding from a Barn Door (or open interior if no door yet).
       let accessibleStallCount = 0;
       let blockedStallCount = 0;
       let blockedFixtureCount = 0;
       const blockedTiles: TileCoord[] = [];
 
-      if (doorCount > 0) {
-        for (const cell of comp) {
-          const obj = tiles[cell.y][cell.x].object;
-          if (!obj) continue;
-          const edges = getTileEdges(cell.x, cell.y);
-          if (obj.type === 'stall') {
+      const fixtureHasAccessibleNeighbor = (cx: number, cy: number): boolean => {
+        const edges = getTileEdges(cx, cy);
+        for (const [dx, dy, eIdx] of DIRS) {
+          const nx = cx + dx;
+          const ny = cy + dy;
+          const nk = `${nx},${ny}`;
+          if (!compSet.has(nk)) continue;
+          if (!isInternalEdgePassable(getEdge(world, edges[eIdx]))) continue;
+          if (doorCount > 0) {
+            if (reachableAisleKeys.has(nk)) return true;
+          } else if (tiles[ny][nx].object === null) {
+            return true;
+          }
+        }
+        return false;
+      };
+
+      for (const cell of comp) {
+        const obj = tiles[cell.y][cell.x].object;
+        if (!obj) continue;
+        const edges = getTileEdges(cell.x, cell.y);
+        if (obj.type === 'stall') {
+          if (doorCount > 0) {
             const [dx, dy] = getStallAisleOffset(obj.facing ?? 0);
             const ax = cell.x + dx;
             const ay = cell.y + dy;
@@ -239,27 +248,25 @@ export function recomputeBarns(world: WorldState): BarnFacility[] {
               blockedStallCount++;
               blockedTiles.push({ x: cell.x, y: cell.y });
             }
-          } else if (
-            obj.type === 'hay_bin' ||
-            obj.type === 'tack_rack' ||
-            obj.type === 'wash_bay'
-          ) {
-            let hasAdjAisle = false;
-            for (const [dx, dy, eIdx] of DIRS) {
-              const nx = cell.x + dx;
-              const ny = cell.y + dy;
-              if (
-                isInternalEdgePassable(getEdge(world, edges[eIdx])) &&
-                reachableAisleKeys.has(`${nx},${ny}`)
-              ) {
-                hasAdjAisle = true;
-                break;
-              }
+          }
+        } else if (
+          obj.type === 'hay_bin' ||
+          obj.type === 'tack_rack' ||
+          obj.type === 'wash_bay'
+        ) {
+          if (fixtureHasAccessibleNeighbor(cell.x, cell.y)) {
+            if (obj.type === 'hay_bin') {
+              hasHayBin = true;
+            } else if (obj.type === 'tack_rack') {
+              hasTackRack = true;
+              tackRackCount++;
+              tackConditionSum += obj.tackCondition ?? 100;
+            } else if (obj.type === 'wash_bay') {
+              hasWashBay = true;
             }
-            if (!hasAdjAisle) {
-              blockedFixtureCount++;
-              blockedTiles.push({ x: cell.x, y: cell.y });
-            }
+          } else {
+            blockedFixtureCount++;
+            blockedTiles.push({ x: cell.x, y: cell.y });
           }
         }
       }

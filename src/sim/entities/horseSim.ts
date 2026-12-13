@@ -4,7 +4,7 @@ import {
   computeEffectiveTemperament,
   resolveHorseFeedPlan,
 } from '../systems/nutrition';
-import { findPath, isPathBlockingObject } from '../systems/pathfinding';
+import { findPath, isPastureFixtureObstacle, isPathBlockingObject } from '../systems/pathfinding';
 import type {
   ActionResult,
   HorseBreed,
@@ -605,7 +605,9 @@ export function stepHorses(world: WorldState, stepFactor: number): void {
           const nextObjType = world.tiles[nextTy]?.[nextTx]?.object?.type;
           const blockedAhead =
             (nextTx !== curTileX || nextTy !== curTileY) &&
-            (isPathBlockingObject(nextObjType) || nextObjType === 'run_in_shed');
+            (isPathBlockingObject(nextObjType) ||
+              isPastureFixtureObstacle(nextObjType) ||
+              nextObjType === 'run_in_shed');
           if (blockedAhead) {
             // Steer cleanly around trees, shrubs, rocks, or grandstands inside the pasture
             const goalTx = Math.max(0, Math.min(world.size - 1, Math.floor(horse.targetX)));
@@ -657,8 +659,10 @@ export function stepHorses(world: WorldState, stepFactor: number): void {
         }
         const hasUsableWater = pasture.tiles.some((c) => {
           const obj = world.tiles[c.y]?.[c.x]?.object;
-          if (obj?.type === 'auto_waterer') return true;
-          if (obj?.type === 'water_trough') return (obj.troughLevel ?? 100) > 12;
+          if (!obj) return false;
+          if (pasture.blockedTiles?.some((bt) => bt.x === c.x && bt.y === c.y)) return false;
+          if (obj.type === 'auto_waterer') return true;
+          if (obj.type === 'water_trough') return (obj.troughLevel ?? 100) > 12;
           return false;
         });
         if (hasUsableWater && horse.needs.thirst < 88) {

@@ -21,6 +21,14 @@ export function isPathBlockingObject(type: TileObjectType | undefined | null): b
   return Boolean(type && PATH_BLOCKING_OBJECTS.has(type));
 }
 
+/**
+ * Returns true for pasture fixtures (hay feeders, water troughs, auto-waterers) that can be
+ * approached as a pathfinding destination from an adjacent open tile, but never walked through.
+ */
+export function isPastureFixtureObstacle(type: TileObjectType | undefined | null): boolean {
+  return type === 'hay_feeder' || type === 'water_trough' || type === 'auto_waterer';
+}
+
 function isEdgePassable(edge: EdgeType): boolean {
   return (
     edge === 'none' ||
@@ -206,7 +214,7 @@ export function findPath(
       const [adx, ady] = getRunInEntranceOffset(nObj.facing ?? 0);
       if (curX !== nx + adx || curY !== ny + ady) return;
     }
-    if (nObj && isBarnInteriorObstacle(nObj.type)) {
+    if (nObj && (isBarnInteriorObstacle(nObj.type) || isPastureFixtureObstacle(nObj.type))) {
       if (nKey !== goalKey) return;
       if (nObj.type === 'stall') {
         const [adx, ady] = getStallAisleOffset(nObj.facing ?? 0);

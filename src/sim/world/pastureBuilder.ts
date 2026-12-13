@@ -163,6 +163,7 @@ export function recomputePastures(world: WorldState): PastureFacility[] {
       let hayFeederCount = 0;
       let shelterCount = 0;
       let blockedShelterCount = 0;
+      let blockedFixtureCount = 0;
       const blockedTiles: TileCoord[] = [];
       let grassTiles = 0;
       let grazingHealthSum = 0;
@@ -172,6 +173,16 @@ export function recomputePastures(world: WorldState): PastureFacility[] {
       let brokenFenceCount = 0;
       let fenceIntegritySum = 0;
       const seenEdges = new Set<string>();
+      const gateEntryTiles: TileCoord[] = [];
+      const allOpenWalkableTiles: TileCoord[] = [];
+
+      const isWalkablePastureTile = (tx: number, ty: number): boolean => {
+        if (!compSet.has(`${tx},${ty}`)) return false;
+        if (isTileCliff(world.heights, tx, ty)) return false;
+        const t = tiles[ty][tx];
+        if (t.surface === 'water') return false;
+        return t.object === null || t.object.type === 'flowers';
+      };
 
       for (const cell of comp) {
         const tile = tiles[cell.y][cell.x];
@@ -180,28 +191,12 @@ export function recomputePastures(world: WorldState): PastureFacility[] {
           grazingHealthSum += tile.grazingHealth ?? 100;
         }
         manureSum += tile.manure ?? 0;
-        if (tile.object) {
-          if (tile.object.type === 'water_trough') waterTroughCount++;
-          else if (tile.object.type === 'auto_waterer') {
-            waterTroughCount++;
-            autoWatererCount++;
-          } else if (tile.object.type === 'hay_feeder') hayFeederCount++;
-          else if (tile.object.type === 'run_in_shed') {
-            const sFacing = (tile.object.facing ?? 0) as Rotation;
-            const [sdx, sdy] = getRunInEntranceOffset(sFacing);
-            const fx = cell.x + sdx;
-            const fy = cell.y + sdy;
-            const frontInSamePasture = compSet.has(`${fx},${fy}`);
-            if (frontInSamePasture && isRunInFrontClear(world, cell.x, cell.y, sFacing)) {
-              shelterCount++;
-            } else {
-              blockedShelterCount++;
-              blockedTiles.push({ x: cell.x, y: cell.y });
-            }
-          }
-        }
+
+        const walkable = isWalkablePastureTile(cell.x, cell.y);
+        if (walkable) allOpenWalkableTiles.push(cell);
 
         const edges = getTileEdges(cell.x, cell.y);
+        let touchesGate = false;
         for (const [dx, dy, eIdx] of DIRS) {
           const nx = cell.x + dx;
           const ny = cell.y + dy;
@@ -210,10 +205,11 @@ export function recomputePastures(world: WorldState): PastureFacility[] {
 
           const ec = edges[eIdx];
           const key = `${ec.orientation}:${ec.x},${ec.y}`;
+          const eVal: EdgeType = getEdge(world, ec);
+          if (eVal === 'pasture_gate') touchesGate = true;
           if (seenEdges.has(key)) continue;
           seenEdges.add(key);
 
-          const eVal: EdgeType = getEdge(world, ec);
           if (
             eVal === 'pasture_gate' ||
             eVal === 'fence_white' ||
@@ -234,10 +230,94 @@ export function recomputePastures(world: WorldState): PastureFacility[] {
             totalFenceEdges++;
           }
         }
+        if (touchesGate && walkable) {
+          gateEntryTiles.push(cell);
+        }
       }
 
       // Require at least some actual fencing around it (not purely encircled by ponds)
       if (totalFenceEdges === 0) continue;
+
+      // Flood-fill open walkable pasture tiles reachable from Pasture Gates (or open interior if no gate yet)
+      const reachableOpenKeys = new Set<string>();
+      const openQueue: TileCoord[] = [];
+      const seedTiles =
+        gateCount > 0
+          ? gateEntryTiles
+          : allOpenWalkableTiles.length > 0
+            ? [allOpenWalkableTiles[0]]
+            : [];
+      for (const s of seedTiles) {
+        const k = `${s.x},${s.y}`;
+        if (!reachableOpenKeys.has(k)) {
+          reachableOpenKeys.add(k);
+          openQueue.push(s);
+        }
+      }
+      while (openQueue.length > 0) {
+        const cur = openQueue.shift()!;
+        const edges = getTileEdges(cur.x, cur.y);
+        for (const [dx, dy, eIdx] of DIRS) {
+          const nx = cur.x + dx;
+          const ny = cur.y + dy;
+          const nk = `${nx},${ny}`;
+          if (reachableOpenKeys.has(nk) || !isWalkablePastureTile(nx, ny)) continue;
+          if (!isRunInEntranceEdgePassable(getEdge(world, edges[eIdx]))) continue;
+          reachableOpenKeys.add(nk);
+          openQueue.push({ x: nx, y: ny });
+        }
+      }
+
+      // Evaluate reachability for pasture amenities:
+      // - Hay feeders, water troughs, and auto-waterers require at least 1 adjacent reachable empty tile
+      // - Run-in shelters require their open directional front tile to be empty and reachable
+      for (const cell of comp) {
+        const obj = tiles[cell.y][cell.x].object;
+        if (!obj) continue;
+        if (
+          obj.type === 'water_trough' ||
+          obj.type === 'auto_waterer' ||
+          obj.type === 'hay_feeder'
+        ) {
+          const edges = getTileEdges(cell.x, cell.y);
+          let hasAdjOpen = false;
+          for (const [dx, dy, eIdx] of DIRS) {
+            const nx = cell.x + dx;
+            const ny = cell.y + dy;
+            if (
+              isRunInEntranceEdgePassable(getEdge(world, edges[eIdx])) &&
+              reachableOpenKeys.has(`${nx},${ny}`)
+            ) {
+              hasAdjOpen = true;
+              break;
+            }
+          }
+          if (hasAdjOpen) {
+            if (obj.type === 'water_trough') waterTroughCount++;
+            else if (obj.type === 'auto_waterer') {
+              waterTroughCount++;
+              autoWatererCount++;
+            } else if (obj.type === 'hay_feeder') hayFeederCount++;
+          } else {
+            blockedFixtureCount++;
+            blockedTiles.push({ x: cell.x, y: cell.y });
+          }
+        } else if (obj.type === 'run_in_shed') {
+          const sFacing = (obj.facing ?? 0) as Rotation;
+          const [sdx, sdy] = getRunInEntranceOffset(sFacing);
+          const fx = cell.x + sdx;
+          const fy = cell.y + sdy;
+          if (
+            reachableOpenKeys.has(`${fx},${fy}`) &&
+            isRunInFrontClear(world, cell.x, cell.y, sFacing)
+          ) {
+            shelterCount++;
+          } else {
+            blockedShelterCount++;
+            blockedTiles.push({ x: cell.x, y: cell.y });
+          }
+        }
+      }
 
       const tileCount = comp.length;
       const grassRatio = grassTiles / tileCount;
@@ -323,6 +403,11 @@ export function recomputePastures(world: WorldState): PastureFacility[] {
           `${blockedShelterCount} run-in shelter${blockedShelterCount > 1 ? 's' : ''} blocked — leave an open pasture tile in front of each shelter entrance (press T to rotate).`
         );
       }
+      if (blockedFixtureCount > 0) {
+        warnings.push(
+          `${blockedFixtureCount} pasture fixture${blockedFixtureCount > 1 ? 's' : ''} blocked — leave at least one empty reachable tile next to each hay feeder or waterer.`
+        );
+      }
       if (shelterCount === 0) {
         warnings.push(
           `Tip: Add a Run-In Shelter for shade and rain protection (1 per ${HORSES_PER_SHELTER} horses).`
@@ -353,6 +438,7 @@ export function recomputePastures(world: WorldState): PastureFacility[] {
         hayFeederCount,
         shelterCount,
         blockedShelterCount,
+        blockedFixtureCount,
         blockedTiles,
         grassRatio,
         brokenFenceCount,

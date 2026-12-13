@@ -140,12 +140,20 @@ function createFreshEstate(
   return createScenarioWorld(scenario, biome);
 }
 
+const AUTOSAVE_INTERVAL_MS = 2 * 60 * 1000;
+
+function isShowcaseQuery(): boolean {
+  if (typeof window === 'undefined') return false;
+  return new URLSearchParams(window.location.search).get('showcase') === '1';
+}
+
 function createInitialAppWorld(): WorldState {
-  if (typeof window !== 'undefined') {
-    const params = new URLSearchParams(window.location.search);
-    if (params.get('showcase') === '1') {
-      return createShowcaseEstate().world;
-    }
+  if (isShowcaseQuery()) {
+    return createShowcaseEstate().world;
+  }
+  const saved = loadWorldFromLocalStorage();
+  if (saved) {
+    return saved;
   }
   return createFreshEstate();
 }
@@ -160,8 +168,14 @@ function createInitialCameraForViewport(mapSize: number): CameraState {
 
 export function App() {
   const { isCompact } = useCompactViewport();
-  const worldRef = useRef<WorldState>(createInitialAppWorld());
-  const camRef = useRef<CameraState>(createInitialCameraForViewport(worldRef.current.size));
+  const worldRef = useRef<WorldState>(null!);
+  if (!worldRef.current) {
+    worldRef.current = createInitialAppWorld();
+  }
+  const camRef = useRef<CameraState>(null!);
+  if (!camRef.current) {
+    camRef.current = createInitialCameraForViewport(worldRef.current.size);
+  }
   const canvasRef = useRef<HTMLDivElement | null>(null);
   const canvas2dRef = useRef<HTMLCanvasElement | null>(null);
   const canvasSizeRef = useRef<{ width: number; height: number }>({ width: 0, height: 0 });
@@ -1450,6 +1464,20 @@ export function App() {
       showToast('Failed to save estate.');
     }
   };
+
+  // Automatically save the estate every 2 minutes during active play (skipped in ?showcase=1 mode)
+  useEffect(() => {
+    if (isShowcaseQuery()) return;
+    const id = window.setInterval(() => {
+      if (document.hidden) return;
+      const ok = saveWorldToLocalStorage(worldRef.current);
+      if (ok) {
+        setSavedAvailable(true);
+        showToast('Auto-saved estate');
+      }
+    }, AUTOSAVE_INTERVAL_MS);
+    return () => window.clearInterval(id);
+  }, [showToast]);
 
   const handleLoad = () => {
     const loaded = loadWorldFromLocalStorage();

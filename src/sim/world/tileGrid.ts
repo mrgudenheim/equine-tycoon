@@ -1221,9 +1221,10 @@ export function createInitialWorld(
         else if (!onHill && r < 0.205) t.object = { type: r < 0.195 ? 'shrub_meadow' : 'shrub_flowering', facing: 0 };
       } else if (biome === 'desert') {
         if (onHill && r < 0.24) t.object = { type: r < 0.15 ? 'rock_outcrop' : 'rock_boulder', facing: 0 };
-        else if (r < 0.08) t.object = { type: r < 0.06 ? 'tree_pine' : 'tree_oak', facing: 0 };
-        else if (r < 0.145) t.object = { type: r < 0.125 ? 'rock_boulder' : 'rock_outcrop', facing: 0 };
-        else if (!onHill && r < 0.175) t.object = { type: 'shrub_meadow', facing: 0 };
+        else if (onHill && r < 0.285) t.object = { type: 'tree_oak', facing: 0 };
+        else if (r < 0.085) t.object = { type: r < 0.044 ? 'tree_pine' : 'tree_oak', facing: 0 };
+        else if (r < 0.148) t.object = { type: r < 0.128 ? 'rock_boulder' : 'rock_outcrop', facing: 0 };
+        else if (!onHill && r < 0.18) t.object = { type: 'shrub_meadow', facing: 0 };
       } else if (biome === 'autumn') {
         if (onHill && r < 0.3) t.object = { type: 'tree_oak', facing: 0 };
         else if (onHill && r < 0.36) t.object = { type: 'rock_boulder', facing: 0 };

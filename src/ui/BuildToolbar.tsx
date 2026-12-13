@@ -34,6 +34,19 @@ const FENCE_STYLES: { id: QuickPastureFence; label: string; icon: string; cost: 
   { id: 'fence_stone', label: 'Stone', icon: '🪨', cost: 36 },
 ];
 
+function getBiomeToolLabels(
+  t: { id: BuildTool; label: string; shortLabel: string },
+  biome: BiomeId
+): { label: string; shortLabel: string } {
+  if (biome === 'desert') {
+    if (t.id === 'obj_tree_oak') return { label: 'Desert Mesquite', shortLabel: 'Mesquite' };
+    if (t.id === 'obj_tree_pine') return { label: 'Saguaro Cactus', shortLabel: 'Saguaro' };
+  } else if (biome === 'tuscany') {
+    if (t.id === 'obj_tree_pine') return { label: 'Italian Cypress', shortLabel: 'Cypress' };
+  }
+  return { label: t.label, shortLabel: t.shortLabel };
+}
+
 export function BuildToolbar({
   activeCategory,
   activeTool,
@@ -100,7 +113,9 @@ export function BuildToolbar({
               🏁 Open Race Track Builder
             </button>
           )}
-          {toolsInCategory.map((t) => (
+          {toolsInCategory.map((t) => {
+            const labels = getBiomeToolLabels(t, biome);
+            return (
             <button
               key={t.id}
               className={`tool-card ${activeTool === t.id ? 'selected' : ''}`}
@@ -113,9 +128,10 @@ export function BuildToolbar({
                   {t.target === 'rect' ? 'Drag' : t.cost > 0 ? `$${t.cost}` : 'Free'}
                 </span>
               </div>
-              <span className="tool-name">{t.shortLabel}</span>
+              <span className="tool-name">{labels.shortLabel}</span>
             </button>
-          ))}
+            );
+          })}
         </div>
 
         <div className="tool-hint-box">
@@ -244,18 +260,21 @@ export function BuildToolbar({
                 🏁 Track
               </button>
             )}
-            {toolsInCategory.map((t) => (
+            {toolsInCategory.map((t) => {
+              const labels = getBiomeToolLabels(t, biome);
+              return (
               <button
                 key={t.id}
                 className={`storybook-tool-item ${activeTool === t.id ? 'selected' : ''}`}
                 onClick={() => onSelectTool(t.id)}
-                title={`${t.label}${t.cost > 0 ? ` ($${t.cost})` : ''} — ${t.description}`}
+                title={`${labels.label}${t.cost > 0 ? ` ($${t.cost})` : ''} — ${t.description}`}
               >
                 <ToolThumbnail toolId={t.id} biome={biome} fallback={t.icon} size="tool" />
-                <span className="storybook-tool-label">{t.shortLabel}</span>
+                <span className="storybook-tool-label">{labels.shortLabel}</span>
                 {t.cost > 0 && <span className="storybook-tool-cost">${t.cost}</span>}
               </button>
-            ))}
+              );
+            })}
           </div>
         </aside>
       )}

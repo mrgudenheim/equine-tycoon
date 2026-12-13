@@ -58,6 +58,20 @@
       "removeEnclosedWhite": true
     },
     {
+      "name": "tree_mesquite",
+      "file": "C:/Users/bgude/.gemini/antigravity/brain/25c79615-1c79-4648-a6e2-fafa54f79aac/mesquite_tree_isometric_sprite_1797128956485.jpg",
+      "maxW2x": 204,
+      "maxH2x": 170,
+      "logicalW": 94,
+      "logicalH": 76,
+      "anchorX": 0.5,
+      "anchorY": 0.90,
+      "kind": "foliage",
+      "removeEnclosedWhite": true,
+      "whiteThreshold": 230,
+      "enclosedThreshold": 238
+    },
+    {
       "name": "rock_boulder",
       "file": "C:/Users/bgude/.gemini/antigravity/brain/25c79615-1c79-4648-a6e2-fafa54f79aac/fieldstone_crag_wildflower_spritesheet_1797067742289.jpg",
       "region": [0.02, 0.25, 0.33, 0.80],

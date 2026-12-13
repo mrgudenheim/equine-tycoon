@@ -341,7 +341,16 @@ export function ToolThumbnail({
   const key = toolId ?? (categoryId ? `cat:${categoryId}` : '');
   const src = useMemo(() => {
     if (!key) return null;
-    const atlasMapping = ATLAS_THUMB_MAP[key];
+    let atlasMapping = ATLAS_THUMB_MAP[key];
+    if (key === 'obj_tree_oak' && biome === 'desert') {
+      atlasMapping = ['foliage_nature', 'tree_mesquite'];
+    } else if (key === 'obj_tree_pine' && biome === 'desert') {
+      atlasMapping = ['foliage_nature', 'tree_saguaro'];
+    } else if (key === 'obj_tree_pine' && biome === 'tuscany') {
+      atlasMapping = ['foliage_nature', 'tree_cypress'];
+    } else if (key === 'cat:scenery' && biome === 'desert') {
+      atlasMapping = ['foliage_nature', 'tree_mesquite'];
+    }
     if (atlasMapping) {
       const atlasThumb = getAtlasThumbnailUrl(atlasMapping[0], atlasMapping[1]);
       if (atlasThumb) return atlasThumb;

@@ -5424,7 +5424,7 @@ export function drawTileObject(
 
   if (type === 'tree_oak') {
     const frame =
-      biome === 'desert' ? 'tree_saguaro' : biome === 'tuscany' && propRand(11) > 0.5 ? 'tree_cypress' : 'tree_oak';
+      biome === 'desert' ? 'tree_mesquite' : biome === 'tuscany' && propRand(11) > 0.5 ? 'tree_cypress' : 'tree_oak';
     const baseScale = 0.82 + propRand(101) * 0.34; // 0.82x .. 1.16x
     const aspectY = 0.94 + propRand(211) * 0.12;   // subtle tall vs broad canopy variety
     const flip = propRand(307) > 0.5;

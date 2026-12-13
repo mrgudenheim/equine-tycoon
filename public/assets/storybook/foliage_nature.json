@@ -1,24 +1,24 @@
 {
   "name": "foliage_nature",
   "version": 1,
-  "width": 1024,
+  "width": 992,
   "height": 320,
   "tiers": {
     "2x": {
       "file": "foliage_nature.webp",
       "maskFile": "foliage_nature_mask.webp",
-      "width": 1024,
+      "width": 992,
       "height": 320,
       "scale": 2,
-      "bytes": 160850
+      "bytes": 188810
     },
     "1x": {
       "file": "foliage_nature_1x.webp",
       "maskFile": "foliage_nature_mask_1x.webp",
-      "width": 512,
+      "width": 496,
       "height": 160,
       "scale": 1,
-      "bytes": 50844
+      "bytes": 59416
     }
   },
   "frames": {
@@ -66,8 +66,19 @@
       "anchorY": 0.94,
       "kind": "foliage"
     },
-    "rock_outcrop": {
+    "tree_mesquite": {
       "x": 514,
+      "y": 6,
+      "w": 204,
+      "h": 155,
+      "logicalW": 94,
+      "logicalH": 71.42,
+      "anchorX": 0.5,
+      "anchorY": 0.9,
+      "kind": "foliage"
+    },
+    "rock_outcrop": {
+      "x": 724,
       "y": 6,
       "w": 129,
       "h": 116,
@@ -78,7 +89,7 @@
       "kind": "rock"
     },
     "flowers_lavender": {
-      "x": 649,
+      "x": 859,
       "y": 6,
       "w": 116,
       "h": 87,
@@ -89,8 +100,8 @@
       "kind": "structure"
     },
     "flowers": {
-      "x": 771,
-      "y": 6,
+      "x": 6,
+      "y": 224,
       "w": 116,
       "h": 84,
       "logicalW": 46,
@@ -100,8 +111,8 @@
       "kind": "structure"
     },
     "rock_boulder": {
-      "x": 893,
-      "y": 6,
+      "x": 128,
+      "y": 224,
       "w": 116,
       "h": 83,
       "logicalW": 46,
@@ -111,7 +122,7 @@
       "kind": "rock"
     },
     "flowers_sunburst": {
-      "x": 6,
+      "x": 250,
       "y": 224,
       "w": 116,
       "h": 83,
@@ -122,7 +133,7 @@
       "kind": "structure"
     },
     "tall_grass_tuft": {
-      "x": 128,
+      "x": 372,
       "y": 224,
       "w": 88,
       "h": 75,
@@ -133,7 +144,7 @@
       "kind": "foliage"
     },
     "shrub_flowering": {
-      "x": 222,
+      "x": 466,
       "y": 224,
       "w": 100,
       "h": 75,
@@ -144,7 +155,7 @@
       "kind": "foliage"
     },
     "shrub_meadow": {
-      "x": 328,
+      "x": 572,
       "y": 224,
       "w": 96,
       "h": 67,

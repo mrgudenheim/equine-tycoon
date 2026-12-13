@@ -658,6 +658,63 @@ export function getBiomeIllustratedSprite(
   return entry;
 }
 
+function smoothstep(edge0: number, edge1: number, x: number): number {
+  const t = Math.max(0, Math.min(1, (x - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+}
+
+function hash2D(ix: number, iy: number): number {
+  const n = Math.sin(ix * 127.1 + iy * 311.7) * 43758.5453123;
+  return n - Math.floor(n);
+}
+
+function valueNoise2D(x: number, y: number): number {
+  const ix = Math.floor(x);
+  const iy = Math.floor(y);
+  const fx = x - ix;
+  const fy = y - iy;
+  const ux = fx * fx * (3 - 2 * fx);
+  const uy = fy * fy * (3 - 2 * fy);
+  const a = hash2D(ix, iy);
+  const b = hash2D(ix + 1, iy);
+  const c = hash2D(ix, iy + 1);
+  const d = hash2D(ix + 1, iy + 1);
+  return a + (b - a) * ux + (c - a) * uy + (a - b - c + d) * ux * uy;
+}
+
+/** Two-octave organic noise with a rotated second octave to prevent axis-aligned lines. */
+function organicFbm2D(x: number, y: number): number {
+  const n1 = valueNoise2D(x, y);
+  const rx = x * 1.6 - y * 1.2;
+  const ry = x * 1.2 + y * 1.6;
+  const n2 = valueNoise2D(rx, ry);
+  return n1 * 0.66 + n2 * 0.34;
+}
+
+/** Jittered 2D Voronoi cell query for organic dapples and Appaloosa spots. */
+function jitteredCellSpot(x: number, y: number, seed: number): { dist: number; cellHash: number } {
+  const gx = Math.floor(x);
+  const gy = Math.floor(y);
+  let bestDist = 99;
+  let bestHash = 0;
+  for (let oy = -1; oy <= 1; oy++) {
+    for (let ox = -1; ox <= 1; ox++) {
+      const cx = gx + ox;
+      const cy = gy + oy;
+      const jx = 0.18 + hash2D(cx + seed * 13.7, cy - seed * 7.3) * 0.64;
+      const jy = 0.18 + hash2D(cx - seed * 9.1, cy + seed * 17.9) * 0.64;
+      const dx = cx + jx - x;
+      const dy = cy + jy - y;
+      const d = Math.hypot(dx, dy);
+      if (d < bestDist) {
+        bestDist = d;
+        bestHash = hash2D(cx * 3.1 + seed * 5.3, cy * 5.7 - seed * 2.9);
+      }
+    }
+  }
+  return { dist: bestDist, cellHash: bestHash };
+}
+
 function renderGeneticsHorseFrame(
   frameName: string,
   params: HorseShaderUniformParams,
@@ -700,6 +757,36 @@ function renderGeneticsHorseFrame(
     const [wr, wg, wb] = params.markingRgb;
     const seed = params.seed;
 
+    // For Dun dorsal stripe (mode 5), trace the horse's actual curved topline contour per column
+    // so the stripe hugs the croup & back naturally with zero horizontal/vertical box edges.
+    let smoothTopY: Float32Array | null = null;
+    if (params.patternMode === 5) {
+      const rawTopY = new Float32Array(sw);
+      rawTopY.fill(-1);
+      for (let x = 0; x < sw; x++) {
+        for (let y = 0; y < sh; y++) {
+          const idx = (y * sw + x) * 4;
+          if (d[idx + 3] > 24 && m[idx] > 75) {
+            rawTopY[x] = y;
+            break;
+          }
+        }
+      }
+      smoothTopY = new Float32Array(sw);
+      for (let x = 0; x < sw; x++) {
+        let sum = 0;
+        let cnt = 0;
+        for (let k = -3; k <= 3; k++) {
+          const nx = x + k;
+          if (nx >= 0 && nx < sw && rawTopY[nx] >= 0) {
+            sum += rawTopY[nx];
+            cnt++;
+          }
+        }
+        smoothTopY[x] = cnt > 0 ? sum / cnt : -1;
+      }
+    }
+
     for (let y = 0; y < sh; y++) {
       const v = y / Math.max(1, sh - 1);
       for (let x = 0; x < sw; x++) {
@@ -737,45 +824,76 @@ function renderGeneticsHorseFrame(
           b = cb * 0.50 + (cb - cb * 0.50) * t;
         }
 
-        // Coat genetics patterns locked to local sprite coordinates
+        // Coat genetics patterns locked to local sprite coordinates (100% organic, no box cuts)
         if (coatZone > 0.2) {
           if (params.patternMode === 1) {
-            // Dapples
-            const dp = Math.abs(Math.sin((u * 14 + seed * 3) * Math.PI) * Math.cos((v * 11 + seed * 2) * Math.PI));
-            const k = 0.88 + dp * 0.22;
+            // Subtle organic jittered Voronoi dapple rings concentrated softly on croup & barrel
+            const rx = u * 15.5 - v * 4.2 + seed * 4.3;
+            const ry = u * 4.2 + v * 14.5 - seed * 2.7;
+            const cell = jitteredCellSpot(rx, ry, seed);
+            const ring = smoothstep(0.18, 0.38, cell.dist) * (1 - smoothstep(0.42, 0.62, cell.dist));
+            const torsoFocus = (1 - smoothstep(0.68, 0.86, u)) * (1 - smoothstep(0.64, 0.84, v));
+            const cluster = (0.45 + 0.55 * organicFbm2D(u * 5.0 + seed * 2.1, v * 5.0 + seed * 1.3)) * torsoFocus;
+            const k = 0.94 + (1 - ring * cluster) * 0.11;
             r *= k; g *= k; b *= k;
           } else if (params.patternMode === 2) {
-            // Pinto / Tobiano patches
-            const pv = Math.sin(u * 8.5 + seed * 4.2) * Math.cos(v * 7.2 - seed * 2.4);
-            if (pv > 0.16 && v > 0.22 && v < 0.82) {
-              const pw = Math.min(1, (pv - 0.16) * 5.0);
+            // Pinto / Tobiano: sweeping domain-warped organic patches (no grid or horizontal cuts)
+            const wu = u * 3.2 + seed * 5.7;
+            const wv = v * 2.9 - seed * 3.4;
+            const warpX = (organicFbm2D(wu * 1.3 + 4.1, wv * 1.3 - 1.7) - 0.5) * 1.15;
+            const warpY = (organicFbm2D(wu * 1.3 - 2.9, wv * 1.3 + 5.3) - 0.5) * 1.15;
+            const n = organicFbm2D(wu + warpX, wv + warpY);
+            // Smoothly keep tobiano heads mostly colored while allowing patches over back/flank/legs
+            const headKeep = 1 - smoothstep(0.72, 0.88, u) * (1 - smoothstep(0.18, 0.54, v)) * 0.55;
+            const pw = smoothstep(0.50, 0.57, n * headKeep);
+            if (pw > 0.005) {
               r = r + (wr * shade * 0.96 - r) * pw;
               g = g + (wg * shade * 0.96 - g) * pw;
               b = b + (wb * shade * 0.96 - b) * pw;
             }
           } else if (params.patternMode === 3 || params.patternMode === 4) {
-            // Appaloosa Blanket (3) or Leopard (4)
-            const inBlanket = params.patternMode === 4 || (u < 0.54 && v > 0.20 && v < 0.72);
-            if (inBlanket) {
-              const gx = Math.floor(u * 20 + seed * 5);
-              const gy = Math.floor(v * 18 + seed * 5);
-              const fx = (u * 20 + seed * 5) - gx - 0.5;
-              const fy = (v * 18 + seed * 5) - gy - 0.5;
-              const dist = Math.hypot(fx, fy);
-              const isSpot = dist < 0.23 && (((gx * 17 + gy * 31) & 3) !== 0);
-              const targetR = isSpot ? cr * 0.62 : wr * shade * 0.96;
-              const targetG = isSpot ? cg * 0.58 : wg * shade * 0.96;
-              const targetB = isSpot ? cb * 0.56 : wb * shade * 0.96;
-              r = r + (targetR - r) * 0.88;
-              g = g + (targetG - g) * 0.88;
-              b = b + (targetB - b) * 0.88;
+            // Appaloosa Blanket (3: organic croup dome) or Leopard (4: full body) with jittered spots
+            let blanketW = 1.0;
+            if (params.patternMode === 3) {
+              const dx = (u - 0.31) / 0.27;
+              const dy = (v - 0.42) / 0.25;
+              const edgeWarp = (organicFbm2D(u * 7.0 + seed * 4.1, v * 7.0 - seed * 2.9) - 0.5) * 0.44;
+              blanketW = 1 - smoothstep(0.76, 1.04, Math.hypot(dx, dy) + edgeWarp);
             }
-          } else if (params.patternMode === 5) {
-            // Dun dorsal stripe along back topline
-            if (v > 0.16 && v < 0.30 && u > 0.18 && u < 0.72) {
-              r = r * 0.68 + mr * 0.32;
-              g = g * 0.68 + mg * 0.32;
-              b = b * 0.68 + mb * 0.32;
+            if (blanketW > 0.005) {
+              const sx2 = u * 16.5 - v * 3.5 + seed * 5.1;
+              const sy2 = u * 3.5 + v * 15.0 + seed * 3.7;
+              const cell = jitteredCellSpot(sx2, sy2, seed + 0.37);
+              const spotRad = 0.17 + cell.cellHash * 0.13;
+              const hasSpot = cell.cellHash > 0.22;
+              const spotW = hasSpot ? 1 - smoothstep(spotRad * 0.65, spotRad, cell.dist) : 0;
+              const targetR = wr * shade * 0.96 + (cr * 0.56 - wr * shade * 0.96) * spotW;
+              const targetG = wg * shade * 0.96 + (cg * 0.52 - wg * shade * 0.96) * spotW;
+              const targetB = wb * shade * 0.96 + (cb * 0.50 - wb * shade * 0.96) * spotW;
+              const mixW = blanketW * 0.88;
+              r = r + (targetR - r) * mixW;
+              g = g + (targetG - g) * mixW;
+              b = b + (targetB - b) * mixW;
+            }
+          } else if (params.patternMode === 5 && smoothTopY) {
+            // Primitive Dun dorsal stripe hugging the horse's actual curved croup & back topline
+            const topY = smoothTopY[x];
+            if (topY >= 0) {
+              const dy = y - topY;
+              const wobble = (organicFbm2D(u * 14 + seed * 3.1, 1.7) - 0.5) * 1.6;
+              const stripeDepth = Math.max(2.6, sh * 0.048) + wobble;
+              if (dy >= -0.5 && dy < stripeDepth) {
+                const depthFade = 1 - smoothstep(stripeDepth * 0.32, stripeDepth, dy);
+                // Smoothly taper along croup -> back -> withers before the neck rises
+                const backFade = smoothstep(0.15, 0.26, u) * (1 - smoothstep(0.50, 0.62, u));
+                const stripeW = depthFade * backFade * 0.48;
+                if (stripeW > 0.005) {
+                  const dmShade = Math.max(0.55, Math.min(1.12, shade * 0.92));
+                  r = r + (mr * dmShade - r) * stripeW;
+                  g = g + (mg * dmShade - g) * stripeW;
+                  b = b + (mb * dmShade - b) * stripeW;
+                }
+              }
             }
           }
         }
@@ -796,11 +914,14 @@ function renderGeneticsHorseFrame(
           fg = fg + (mg * mShade - fg) * maneW;
           fb = fb + (mb * mShade - fb) * maneW;
         }
-        if (params.hasSocks && v > 0.78 && coatZone > 0.2) {
-          const sockW = Math.min(1, (v - 0.78) * 14) * 0.85 * (1 - inkPreserve * 0.85);
-          fr = fr + (wr * Math.min(1.04, shade) - fr) * sockW;
-          fg = fg + (wg * Math.min(1.04, shade) - fg) * sockW;
-          fb = fb + (wb * Math.min(1.04, shade) - fb) * sockW;
+        if (params.hasSocks && v > 0.74 && coatZone > 0.2) {
+          const sockLine = 0.77 + (organicFbm2D(u * 11 + seed * 3.3, 2.5) - 0.5) * 0.045;
+          const sockW = smoothstep(sockLine, sockLine + 0.045, v) * 0.85 * (1 - inkPreserve * 0.85);
+          if (sockW > 0.005) {
+            fr = fr + (wr * Math.min(1.04, shade) - fr) * sockW;
+            fg = fg + (wg * Math.min(1.04, shade) - fg) * sockW;
+            fb = fb + (wb * Math.min(1.04, shade) - fb) * sockW;
+          }
         }
         if (params.hasBlaze && whiteZone > 0.2) {
           const bw = whiteZone * 0.9 * (1 - inkPreserve * 0.85);

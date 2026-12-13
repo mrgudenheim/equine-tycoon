@@ -180,7 +180,14 @@ export function computeEffectiveTemperament(horse: Horse, plan: FeedPlan): numbe
   const forageHot = FORAGE_DEFS[plan.forage].hotnessDelta;
   const grainHot = GRAIN_DEFS[plan.grain].hotnessDelta;
   // Idle/under-exercised horses feel the "hotness" more strongly; active trotters burn it off
-  const activityRelief = horse.gait === 'trot' ? 0.45 : horse.gait === 'walk' ? 0.75 : 1.0;
+  const activityRelief =
+    horse.gait === 'canter'
+      ? 0.35
+      : horse.gait === 'trot'
+        ? 0.45
+        : horse.gait === 'walk'
+          ? 0.75
+          : 1.0;
   const hotPenalty = Math.round((forageHot + grainHot) * activityRelief);
   const calmingBonus = plan.supplements.includes('calming') ? 14 : 0;
   return Math.max(10, Math.min(100, horse.stats.temperament + calmingBonus - hotPenalty));

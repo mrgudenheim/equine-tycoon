@@ -173,6 +173,130 @@ const BREED_VISUAL_PROFILES: Record<HorseBreed, BreedVisualProfile> = {
   },
 };
 
+/**
+ * Map a continuous animation phase (radians) to a smooth modulo frame index in [0..frameCount-1].
+ */
+function selectCycleFrameIdx(animPhase: number, frameCount: number, cadenceMult = 1): number {
+  const twoPi = Math.PI * 2;
+  const wrapped = (((animPhase * cadenceMult) % twoPi) + twoPi) % twoPi;
+  return Math.floor((wrapped / twoPi) * frameCount) % frameCount;
+}
+
+/**
+ * Select the illustrated atlas frame name for a horse or mounted test-rider horse across
+ * 8-frame front/back walk, trot, 3-beat canter, and 4-beat gallop cycles (Phases 1–2)
+ * plus idle, grazing, and jumping.
+ */
+export function selectHorseLocomotionFrame(
+  gait: 'idle' | 'walk' | 'trot' | 'canter' | 'graze' | 'rest' | 'gallop',
+  animPhase: number,
+  facingAway: boolean,
+  jumpArc = 0
+): string {
+  const walkIdx = selectCycleFrameIdx(animPhase, 8, 1.45);
+  const trotIdx = selectCycleFrameIdx(animPhase, 8, 1.35);
+  const canterIdx = selectCycleFrameIdx(animPhase, 8, 1.35);
+  const gallopIdx = selectCycleFrameIdx(animPhase, 8, 1.45);
+  if (facingAway) {
+    if (gait === 'gallop') return `horse_back_gallop_${gallopIdx}`;
+    if (gait === 'canter') return `horse_back_canter_${canterIdx}`;
+    if (gait === 'trot') return `horse_back_trot_${trotIdx}`;
+    if (gait === 'walk') return `horse_back_walk_${walkIdx}`;
+    return 'horse_back_idle';
+  }
+  if (jumpArc > 0.1) return 'horse_jump';
+  if (gait === 'graze') return 'horse_graze';
+  if (gait === 'gallop') return `horse_gallop_${gallopIdx}`;
+  if (gait === 'canter') return `horse_canter_${canterIdx}`;
+  if (gait === 'trot') return `horse_trot_${trotIdx}`;
+  if (gait === 'walk') return `horse_walk_${walkIdx}`;
+  return 'horse_idle';
+}
+
+/**
+ * Per-frame saddle-hollow (seatU, seatV) and mouth/bit (bitU, bitV) normalized sprite anchors
+ * calibrated across all 8-frame front & back walk/trot cycles so mounted riders & reins stay locked.
+ */
+const HORSE_RIDER_FRAME_ANCHORS: Record<
+  string,
+  { seatU: number; seatV: number; bitU: number; bitV: number }
+> = {
+  // Front-3/4 8-frame walk cycle
+  horse_walk_0: { seatU: 0.45, seatV: 0.31, bitU: 0.88, bitV: 0.27 },
+  horse_walk_1: { seatU: 0.45, seatV: 0.30, bitU: 0.88, bitV: 0.26 },
+  horse_walk_2: { seatU: 0.45, seatV: 0.31, bitU: 0.88, bitV: 0.27 },
+  horse_walk_3: { seatU: 0.46, seatV: 0.33, bitU: 0.88, bitV: 0.28 },
+  horse_walk_4: { seatU: 0.45, seatV: 0.31, bitU: 0.88, bitV: 0.27 },
+  horse_walk_5: { seatU: 0.45, seatV: 0.31, bitU: 0.88, bitV: 0.27 },
+  horse_walk_6: { seatU: 0.46, seatV: 0.33, bitU: 0.88, bitV: 0.28 },
+  horse_walk_7: { seatU: 0.46, seatV: 0.32, bitU: 0.88, bitV: 0.28 },
+  // Back-3/4 8-frame walk cycle
+  horse_back_walk_0: { seatU: 0.44, seatV: 0.38, bitU: 0.86, bitV: 0.20 },
+  horse_back_walk_1: { seatU: 0.44, seatV: 0.37, bitU: 0.86, bitV: 0.19 },
+  horse_back_walk_2: { seatU: 0.44, seatV: 0.37, bitU: 0.86, bitV: 0.19 },
+  horse_back_walk_3: { seatU: 0.44, seatV: 0.37, bitU: 0.86, bitV: 0.20 },
+  horse_back_walk_4: { seatU: 0.44, seatV: 0.38, bitU: 0.86, bitV: 0.20 },
+  horse_back_walk_5: { seatU: 0.45, seatV: 0.38, bitU: 0.86, bitV: 0.20 },
+  horse_back_walk_6: { seatU: 0.45, seatV: 0.38, bitU: 0.86, bitV: 0.20 },
+  horse_back_walk_7: { seatU: 0.44, seatV: 0.38, bitU: 0.86, bitV: 0.20 },
+  // Front-3/4 8-frame trot cycle (subtle vertical suspension tracking on frames 3 & 7)
+  horse_trot_0: { seatU: 0.46, seatV: 0.31, bitU: 0.88, bitV: 0.26 },
+  horse_trot_1: { seatU: 0.46, seatV: 0.31, bitU: 0.88, bitV: 0.26 },
+  horse_trot_2: { seatU: 0.46, seatV: 0.30, bitU: 0.88, bitV: 0.25 },
+  horse_trot_3: { seatU: 0.47, seatV: 0.30, bitU: 0.89, bitV: 0.24 },
+  horse_trot_4: { seatU: 0.46, seatV: 0.31, bitU: 0.88, bitV: 0.26 },
+  horse_trot_5: { seatU: 0.46, seatV: 0.31, bitU: 0.88, bitV: 0.26 },
+  horse_trot_6: { seatU: 0.46, seatV: 0.30, bitU: 0.88, bitV: 0.25 },
+  horse_trot_7: { seatU: 0.47, seatV: 0.30, bitU: 0.89, bitV: 0.24 },
+  // Back-3/4 8-frame trot cycle
+  horse_back_trot_0: { seatU: 0.44, seatV: 0.38, bitU: 0.86, bitV: 0.20 },
+  horse_back_trot_1: { seatU: 0.44, seatV: 0.38, bitU: 0.86, bitV: 0.20 },
+  horse_back_trot_2: { seatU: 0.45, seatV: 0.37, bitU: 0.87, bitV: 0.19 },
+  horse_back_trot_3: { seatU: 0.45, seatV: 0.37, bitU: 0.87, bitV: 0.19 },
+  horse_back_trot_4: { seatU: 0.44, seatV: 0.38, bitU: 0.86, bitV: 0.20 },
+  horse_back_trot_5: { seatU: 0.44, seatV: 0.38, bitU: 0.86, bitV: 0.20 },
+  horse_back_trot_6: { seatU: 0.45, seatV: 0.37, bitU: 0.87, bitV: 0.19 },
+  horse_back_trot_7: { seatU: 0.45, seatV: 0.37, bitU: 0.87, bitV: 0.19 },
+  // Front-3/4 8-frame collected 3-beat canter cycle
+  horse_canter_0: { seatU: 0.45, seatV: 0.30, bitU: 0.89, bitV: 0.25 },
+  horse_canter_1: { seatU: 0.45, seatV: 0.29, bitU: 0.89, bitV: 0.24 },
+  horse_canter_2: { seatU: 0.46, seatV: 0.30, bitU: 0.89, bitV: 0.25 },
+  horse_canter_3: { seatU: 0.46, seatV: 0.30, bitU: 0.89, bitV: 0.25 },
+  horse_canter_4: { seatU: 0.45, seatV: 0.30, bitU: 0.89, bitV: 0.25 },
+  horse_canter_5: { seatU: 0.46, seatV: 0.29, bitU: 0.89, bitV: 0.24 },
+  horse_canter_6: { seatU: 0.46, seatV: 0.29, bitU: 0.89, bitV: 0.24 },
+  horse_canter_7: { seatU: 0.46, seatV: 0.30, bitU: 0.89, bitV: 0.25 },
+  // Back-3/4 8-frame collected 3-beat canter cycle
+  horse_back_canter_0: { seatU: 0.44, seatV: 0.38, bitU: 0.86, bitV: 0.20 },
+  horse_back_canter_1: { seatU: 0.44, seatV: 0.37, bitU: 0.86, bitV: 0.19 },
+  horse_back_canter_2: { seatU: 0.45, seatV: 0.37, bitU: 0.86, bitV: 0.19 },
+  horse_back_canter_3: { seatU: 0.45, seatV: 0.37, bitU: 0.86, bitV: 0.20 },
+  horse_back_canter_4: { seatU: 0.45, seatV: 0.38, bitU: 0.86, bitV: 0.20 },
+  horse_back_canter_5: { seatU: 0.45, seatV: 0.37, bitU: 0.87, bitV: 0.19 },
+  horse_back_canter_6: { seatU: 0.45, seatV: 0.36, bitU: 0.87, bitV: 0.19 },
+  horse_back_canter_7: { seatU: 0.45, seatV: 0.37, bitU: 0.87, bitV: 0.19 },
+  // Front-3/4 8-frame 4-beat flat-out low-neck Derby gallop cycle
+  horse_gallop_0: { seatU: 0.45, seatV: 0.24, bitU: 0.92, bitV: 0.31 },
+  horse_gallop_1: { seatU: 0.45, seatV: 0.24, bitU: 0.92, bitV: 0.32 },
+  horse_gallop_2: { seatU: 0.46, seatV: 0.24, bitU: 0.92, bitV: 0.32 },
+  horse_gallop_3: { seatU: 0.46, seatV: 0.24, bitU: 0.92, bitV: 0.32 },
+  horse_gallop_4: { seatU: 0.46, seatV: 0.25, bitU: 0.92, bitV: 0.33 },
+  horse_gallop_5: { seatU: 0.47, seatV: 0.25, bitU: 0.93, bitV: 0.34 },
+  horse_gallop_6: { seatU: 0.47, seatV: 0.24, bitU: 0.93, bitV: 0.38 },
+  horse_gallop_7: { seatU: 0.45, seatV: 0.23, bitU: 0.92, bitV: 0.33 },
+  // Back-3/4 8-frame 4-beat flat-out Derby gallop cycle
+  horse_back_gallop_0: { seatU: 0.45, seatV: 0.37, bitU: 0.87, bitV: 0.20 },
+  horse_back_gallop_1: { seatU: 0.45, seatV: 0.37, bitU: 0.88, bitV: 0.20 },
+  horse_back_gallop_2: { seatU: 0.45, seatV: 0.37, bitU: 0.88, bitV: 0.20 },
+  horse_back_gallop_3: { seatU: 0.46, seatV: 0.38, bitU: 0.89, bitV: 0.20 },
+  horse_back_gallop_4: { seatU: 0.46, seatV: 0.38, bitU: 0.89, bitV: 0.20 },
+  horse_back_gallop_5: { seatU: 0.46, seatV: 0.38, bitU: 0.89, bitV: 0.21 },
+  horse_back_gallop_6: { seatU: 0.47, seatV: 0.38, bitU: 0.90, bitV: 0.21 },
+  horse_back_gallop_7: { seatU: 0.46, seatV: 0.37, bitU: 0.88, bitV: 0.20 },
+  // Existing jump frame (expanded in Phase 3)
+  horse_jump: { seatU: 0.48, seatV: 0.31, bitU: 0.89, bitV: 0.25 },
+};
+
 const HORSE_INK = STORYBOOK_INK_PRIMARY;
 
 function parseRgb(hex: string): [number, number, number] {
@@ -247,7 +371,7 @@ interface SculptedHorseParams {
   socks: number;
   profile: BreedVisualProfile;
   isFoal: boolean;
-  gait: 'idle' | 'walk' | 'trot' | 'graze' | 'rest' | 'gallop';
+  gait: 'idle' | 'walk' | 'trot' | 'canter' | 'graze' | 'rest' | 'gallop';
   animPhase: number;
   facingAway: boolean;
   jumpArc: number; // 0..1 when leaping over jump/XC obstacle
@@ -634,22 +758,26 @@ function drawSculptedHorseAndRider(
   const strideAmp =
     gait === 'gallop'
       ? 4.8
-      : gait === 'trot'
-        ? 3.7
-        : gait === 'walk'
-          ? 2.4
-          : 0;
+      : gait === 'canter'
+        ? 4.3
+        : gait === 'trot'
+          ? 3.7
+          : gait === 'walk'
+            ? 2.4
+            : 0;
 
   const bounce =
     jumpArc > 0
       ? Math.sin(jumpArc * Math.PI) * -13.5
       : gait === 'gallop'
         ? Math.abs(Math.sin(animPhase)) * -2.2
-        : gait === 'trot'
-          ? Math.abs(Math.sin(animPhase)) * -1.6
-          : gait === 'walk'
-            ? Math.abs(Math.sin(animPhase)) * -0.75
-            : Math.sin(animPhase) * 0.2;
+        : gait === 'canter'
+          ? Math.abs(Math.sin(animPhase)) * -1.9
+          : gait === 'trot'
+            ? Math.abs(Math.sin(animPhase)) * -1.6
+            : gait === 'walk'
+              ? Math.abs(Math.sin(animPhase)) * -0.75
+              : Math.sin(animPhase) * 0.2;
 
   // Explicit 2:1 isometric diagonal torso orientation (ZERO 2D shear distortion!)
   const isoY = (facingAway ? -1 : 1) * 2.55 * isoAmt;
@@ -664,8 +792,9 @@ function drawSculptedHorseAndRider(
     ctx.rotate(jumpPitch);
   }
 
-  // Subtle turf dust puffs behind hooves when galloping or landing
-  if (gait === 'gallop' || (jumpArc > 0.78 && jumpArc < 0.99)) {
+  // Subtle turf dust puffs behind hooves when galloping, cantering, or landing
+  const isFastGait = gait === 'gallop' || gait === 'canter';
+  if (isFastGait || (jumpArc > 0.78 && jumpArc < 0.99)) {
     const puffPhase = (animPhase * 0.5) % 1;
     ctx.fillStyle = 'rgba(222, 208, 174, 0.45)';
     ctx.beginPath();
@@ -674,11 +803,11 @@ function drawSculptedHorseAndRider(
     ctx.fill();
   }
 
-  // Leg phase offsets (authentic 4-beat walk, 2-beat diagonal trot, 3-beat gallop)
-  const pFarHind = gait === 'gallop' ? animPhase + 0.35 : animPhase + Math.PI;
-  const pFarFore = gait === 'gallop' ? animPhase + Math.PI + 0.22 : animPhase;
-  const pNearHind = gait === 'gallop' ? animPhase : animPhase;
-  const pNearFore = gait === 'gallop' ? animPhase + Math.PI + 0.72 : animPhase + Math.PI;
+  // Leg phase offsets (authentic 4-beat walk, 2-beat diagonal trot, 3-beat canter / 4-beat gallop)
+  const pFarHind = isFastGait ? animPhase + 0.35 : animPhase + Math.PI;
+  const pFarFore = isFastGait ? animPhase + Math.PI + 0.22 : animPhase;
+  const pNearHind = isFastGait ? animPhase : animPhase;
+  const pNearFore = isFastGait ? animPhase + Math.PI + 0.72 : animPhase + Math.PI;
 
   // Crisp 3D 4-hoof isometric parallelogram footprint
   const crossX = (facingAway ? -2.0 : 2.0) * isoAmt;
@@ -2074,21 +2203,9 @@ export function drawHorseSprite(
   const isPortrait = scale > 1.1;
   const breedScale = profile.scaleMult ?? 1.0;
 
-  // Phase 5: Frame-by-Frame Illustrated Horse Sprite Sheet + Coat-Genetics Mask Shader!
-  const selectHorseFrameName = (): string => {
-    const stepIdx = Math.floor(((animPhase % (Math.PI * 2)) + Math.PI * 2) / Math.PI) & 1;
-    if (facingAway) {
-      if (gait === 'trot') return 'horse_back_trot';
-      if (gait === 'walk') return 'horse_back_walk';
-      return 'horse_back_idle';
-    }
-    if (gait === 'graze') return 'horse_graze';
-    if (gait === 'trot') return stepIdx === 0 ? 'horse_trot_0' : 'horse_trot_1';
-    if (gait === 'walk') return stepIdx === 0 ? 'horse_walk_0' : 'horse_walk_1';
-    return 'horse_idle';
-  };
-
-  const illusHorse = getGeneticsIllustratedHorseSprite(selectHorseFrameName(), horse);
+  // Frame-by-Frame Illustrated Horse Sprite Sheet (8/8 Walk & Trot + Coat-Genetics Mask Shader!)
+  const frameName = selectHorseLocomotionFrame(gait, animPhase, facingAway, 0);
+  const illusHorse = getGeneticsIllustratedHorseSprite(frameName, horse);
 
   // Illustrated horses render at unified 1.0x world scale (~37 px warmblood vs 30.6 px staff & 42 px barn);
   // keep legacy 1.22x boost only for the procedural vector fallback!
@@ -2136,12 +2253,15 @@ export function drawHorseSprite(
   ctx.fill();
 
   if (illusHorse) {
+    // Subtle organic bob — dialed back on 8-frame walk/trot/canter since painted frames & suspension anchorY carry authentic vertical motion
     const strideBob =
-      gait === 'trot'
-        ? Math.abs(Math.sin(animPhase * 2)) * 1.4
-        : gait === 'walk'
-          ? Math.abs(Math.sin(animPhase * 2)) * 0.7
-          : Math.sin(animPhase) * 0.25;
+      gait === 'canter'
+        ? Math.abs(Math.sin(animPhase * 2)) * 0.38
+        : gait === 'trot'
+          ? Math.abs(Math.sin(animPhase * 2)) * 0.45
+          : gait === 'walk'
+            ? Math.abs(Math.sin(animPhase * 2)) * 0.22
+            : Math.sin(animPhase) * 0.2;
     const hw = illusHorse.logicalW * 0.88;
     const hh = illusHorse.logicalH * 0.88;
     ctx.drawImage(
@@ -3650,35 +3770,24 @@ export function drawTestRiderSprite(
         : BREED_VISUAL_PROFILES.warmblood;
 
   const isGrayCoat = rider.coatHex.toLowerCase() === '#c5c9cc';
-  const gait =
-    discipline === 'racing' || discipline === 'jumping'
+  const gait: 'walk' | 'trot' | 'canter' | 'gallop' =
+    discipline === 'racing'
       ? 'gallop'
-      : discipline === 'dressage'
-        ? 'trot'
-        : 'walk';
+      : discipline === 'jumping'
+        ? 'canter'
+        : discipline === 'dressage'
+          ? 'trot'
+          : 'walk';
 
   const shadowAngle = facingAway ? -0.38 : 0.38;
 
   const animPhase = renderAnimPhase ?? rider.animPhase;
-  const selectRiderHorseFrame = (): string => {
-    const stepIdx = Math.floor(((animPhase % (Math.PI * 2)) + Math.PI * 2) / Math.PI) & 1;
-    if (facingAway) {
-      if (gait === 'gallop') return 'horse_back_gallop';
-      if (gait === 'trot') return 'horse_back_trot';
-      return 'horse_back_walk';
-    }
-    if (rider.jumpArc > 0.10) return 'horse_jump';
-    if (gait === 'gallop') return 'horse_gallop';
-    if (gait === 'trot') return stepIdx === 0 ? 'horse_trot_0' : 'horse_trot_1';
-    return stepIdx === 0 ? 'horse_walk_0' : 'horse_walk_1';
-  };
-
   let riderSeedHash = 0;
   for (let i = 0; i < rider.id.length; i++) {
     riderSeedHash = (Math.imul(riderSeedHash, 31) + rider.id.charCodeAt(i)) | 0;
   }
   const riderSeed = ((riderSeedHash >>> 0) % 997) / 997;
-  const frameName = selectRiderHorseFrame();
+  const frameName = selectHorseLocomotionFrame(gait, animPhase, facingAway, rider.jumpArc);
   const illusHorse = getGeneticsIllustratedTestRiderHorseSprite(
     frameName,
     rider.coatHex,
@@ -3724,10 +3833,12 @@ export function drawTestRiderSprite(
       rider.jumpArc > 0.05
         ? 0
         : gait === 'gallop'
-          ? Math.abs(Math.sin(animPhase * 2)) * 1.9
-          : gait === 'trot'
-            ? Math.abs(Math.sin(animPhase * 2)) * 1.3
-            : Math.abs(Math.sin(animPhase * 2)) * 0.65;
+          ? Math.abs(Math.sin(animPhase * 2)) * 0.42
+          : gait === 'canter'
+            ? Math.abs(Math.sin(animPhase * 2)) * 0.38
+            : gait === 'trot'
+              ? Math.abs(Math.sin(animPhase * 2)) * 0.42
+              : Math.abs(Math.sin(animPhase * 2)) * 0.22;
 
     const hw = illusHorse.logicalW * 0.88;
     const hh = illusHorse.logicalH * 0.88;
@@ -3744,22 +3855,10 @@ export function drawTestRiderSprite(
 
     ctx.drawImage(illusHorse.canvas, drawX, drawY, hw, hh);
 
-    // Per-frame saddle-hollow (seatU, seatV) & mouth/bit (bitU, bitV) anchors calibrated to each horse sprite
-    const FRAME_ANCHORS: Record<string, { seatU: number; seatV: number; bitU: number; bitV: number }> = {
-      horse_walk_0:      { seatU: 0.45, seatV: 0.32, bitU: 0.87, bitV: 0.27 },
-      horse_walk_1:      { seatU: 0.46, seatV: 0.31, bitU: 0.87, bitV: 0.27 },
-      horse_trot_0:      { seatU: 0.46, seatV: 0.32, bitU: 0.88, bitV: 0.26 },
-      horse_trot_1:      { seatU: 0.46, seatV: 0.32, bitU: 0.88, bitV: 0.26 },
-      horse_gallop:      { seatU: 0.47, seatV: 0.34, bitU: 0.90, bitV: 0.26 },
-      horse_jump:        { seatU: 0.48, seatV: 0.31, bitU: 0.89, bitV: 0.25 },
-      horse_back_walk:   { seatU: 0.44, seatV: 0.38, bitU: 0.86, bitV: 0.20 },
-      horse_back_trot:   { seatU: 0.44, seatV: 0.38, bitU: 0.86, bitV: 0.20 },
-      horse_back_gallop: { seatU: 0.45, seatV: 0.38, bitU: 0.88, bitV: 0.20 },
-    };
-    const anchors = FRAME_ANCHORS[frameName] ?? {
+    const anchors = HORSE_RIDER_FRAME_ANCHORS[frameName] ?? {
       seatU: facingAway ? 0.44 : 0.46,
-      seatV: facingAway ? 0.38 : 0.32,
-      bitU: 0.87,
+      seatV: facingAway ? 0.38 : 0.31,
+      bitU: facingAway ? 0.86 : 0.88,
       bitV: facingAway ? 0.20 : 0.27,
     };
 

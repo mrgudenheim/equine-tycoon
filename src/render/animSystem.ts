@@ -312,6 +312,7 @@ export function collectTriggeredStallDoors(
       Boolean(h.leadByStaffId) ||
       h.gait === 'walk' ||
       h.gait === 'trot' ||
+      h.gait === 'canter' ||
       (h.transitPath?.length ?? 0) > 0;
     checkEntity(h.x, h.y, isMoving, h.transitPath?.[0]);
   }

@@ -155,6 +155,7 @@ export function collectTriggeredPortals(
       Boolean(h.leadByStaffId) ||
       h.gait === 'walk' ||
       h.gait === 'trot' ||
+      h.gait === 'canter' ||
       (h.transitPath?.length ?? 0) > 0;
     triggerNearbyPortalsForEntity(world, h.x, h.y, isMoving, h.transitPath, outTriggered);
   }

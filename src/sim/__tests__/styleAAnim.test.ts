@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import horseManifest from '../../../public/assets/storybook/entities_horses.json';
 import {
   collectTriggeredStallDoors,
   computeHorseTurnPivot,
@@ -6,6 +7,7 @@ import {
   sampleWindField,
   updateWorldRenderAnimations,
 } from '../../render/animSystem';
+import { selectHorseLocomotionFrame } from '../../render/entitySprites';
 import {
   clearStorybookSpriteCache,
   getCachedSprite,
@@ -197,5 +199,28 @@ describe('Phase 1: Style A toolkit, 60 FPS animation interpolation & micro-parti
     expect(getStorybookCacheStats().spriteMisses).toBeGreaterThanOrEqual(1);
     clearStorybookSpriteCache();
     expect(getStorybookCacheStats().spriteMisses).toBe(0);
+  });
+
+  it('cycles smoothly through all 8 front & back frames for walk, trot, canter, and gallop matching entities_horses.json', () => {
+    const frames = horseManifest.frames as Record<string, unknown>;
+
+    const sampleSet = (gait: 'walk' | 'trot' | 'canter' | 'gallop', facingAway: boolean) => {
+      const seen = new Set<string>();
+      for (let i = 0; i < 64; i++) {
+        const phase = (i / 64) * Math.PI * 4;
+        seen.add(selectHorseLocomotionFrame(gait, phase, facingAway, 0));
+      }
+      return seen;
+    };
+
+    for (const gait of ['walk', 'trot', 'canter', 'gallop'] as const) {
+      const front = sampleSet(gait, false);
+      const back = sampleSet(gait, true);
+      expect(front.size).toBe(8);
+      expect(back.size).toBe(8);
+      for (const f of [...front, ...back]) {
+        expect(frames[f]).toBeDefined();
+      }
+    }
   });
 });

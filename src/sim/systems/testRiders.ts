@@ -346,7 +346,9 @@ export function stepTestRiders(world: WorldState, stepFactor: number): void {
       }
     }
 
-    r.animPhase += (r.courseKind === 'track' ? 0.65 : 0.38) * stepFactor;
+    const isCanterCourse =
+      r.courseKind === 'xc' || (r.courseKind === 'arena' && r.waypoints.some((w) => w.isJump));
+    r.animPhase += (r.courseKind === 'track' ? 0.65 : isCanterCourse ? 0.5 : 0.38) * stepFactor;
 
     // Wear footing on arena & track tiles as riders train/gallop -> triggers Groundskeeper dragging!
     const tx = Math.max(0, Math.min(world.size - 1, Math.floor(r.x)));

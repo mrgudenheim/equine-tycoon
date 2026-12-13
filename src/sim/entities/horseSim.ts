@@ -596,7 +596,8 @@ export function stepHorses(world: WorldState, stepFactor: number): void {
         const dist = Math.hypot(dx, dy);
 
         if (dist > 0.08) {
-          const speed = (horse.gait === 'trot' ? 0.095 : 0.055) * stepFactor;
+          const speed =
+            (horse.gait === 'canter' ? 0.135 : horse.gait === 'trot' ? 0.095 : 0.055) * stepFactor;
           const move = Math.min(dist, speed);
           const nextX = horse.x + (dx / dist) * move;
           const nextY = horse.y + (dy / dist) * move;
@@ -626,7 +627,8 @@ export function stepHorses(world: WorldState, stepFactor: number): void {
             horse.x = nextX;
             horse.y = nextY;
             horse.facing = directionToFacing(dx, dy);
-            horse.animPhase += (horse.gait === 'trot' ? 0.45 : 0.28) * stepFactor;
+            horse.animPhase +=
+              (horse.gait === 'canter' ? 0.56 : horse.gait === 'trot' ? 0.45 : 0.28) * stepFactor;
           }
         } else {
           horse.idleTicks -= stepFactor;
@@ -643,7 +645,13 @@ export function stepHorses(world: WorldState, stepFactor: number): void {
               const dest = findPastureSpawnTile(world, pasture);
               horse.targetX = dest.x + 0.25 + Math.random() * 0.5;
               horse.targetY = dest.y + 0.25 + Math.random() * 0.5;
-              horse.gait = horse.needs.energy > 65 && Math.random() < 0.25 ? 'trot' : 'walk';
+              if (horse.needs.energy > 75 && Math.random() < 0.22) {
+                horse.gait = 'canter';
+              } else if (horse.needs.energy > 65 && Math.random() < 0.28) {
+                horse.gait = 'trot';
+              } else {
+                horse.gait = 'walk';
+              }
               horse.idleTicks = 10;
             }
           }
@@ -717,7 +725,9 @@ export function stepHorses(world: WorldState, stepFactor: number): void {
       horse.needs.hooves -
         0.055 * shoeWear * hoofTraitMult * biotinMult * biomeDef.hoofWearMult * stepFactor
     );
-    if (horse.gait === 'trot') {
+    if (horse.gait === 'canter') {
+      horse.needs.energy = clamp100(horse.needs.energy - 0.22 * stepFactor);
+    } else if (horse.gait === 'trot') {
       horse.needs.energy = clamp100(horse.needs.energy - 0.14 * stepFactor);
     } else if (horse.gait === 'walk') {
       horse.needs.energy = clamp100(horse.needs.energy - 0.04 * stepFactor);

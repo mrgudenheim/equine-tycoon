@@ -202,10 +202,15 @@ const loadedAtlases = new Map<IllustratedAtlasName, LoadedAtlasRecord>();
 const loadingPromises = new Map<IllustratedAtlasName, Promise<LoadedAtlasRecord | null>>();
 const tintedSpriteCache = new Map<string, TintedSpriteEntry>();
 const thumbnailUrlCache = new Map<string, string>();
-const MAX_TINT_CACHE = 420;
+const MAX_TINT_CACHE_DESKTOP = 720;
+const MAX_TINT_CACHE_MOBILE = 360;
 const atlasReadyListeners = new Set<() => void>();
 
 let currentTier: AtlasTier = '2x';
+
+function getMaxTintCache(): number {
+  return currentTier === '1x' ? MAX_TINT_CACHE_MOBILE : MAX_TINT_CACHE_DESKTOP;
+}
 
 export function subscribeAtlasReady(cb: () => void): () => void {
   atlasReadyListeners.add(cb);
@@ -515,9 +520,11 @@ export function getArchitecturalMaterialCanvas(
 }
 
 function putTintCache(key: string, entry: TintedSpriteEntry): void {
-  if (tintedSpriteCache.size >= MAX_TINT_CACHE) {
+  const maxEntries = getMaxTintCache();
+  while (tintedSpriteCache.size >= maxEntries) {
     const firstKey = tintedSpriteCache.keys().next().value;
-    if (firstKey !== undefined) tintedSpriteCache.delete(firstKey);
+    if (firstKey === undefined) break;
+    tintedSpriteCache.delete(firstKey);
   }
   tintedSpriteCache.set(key, entry);
 }
@@ -663,7 +670,12 @@ function renderGeneticsHorseFrame(
 
   const cacheKey = `${cacheKeyPrefix}:${rec.tier}`;
   const hit = tintedSpriteCache.get(cacheKey);
-  if (hit) return hit;
+  if (hit) {
+    // Refresh LRU recency so active 8-frame herd cycles stay hot in cache
+    tintedSpriteCache.delete(cacheKey);
+    tintedSpriteCache.set(cacheKey, hit);
+    return hit;
+  }
 
   const sx = Math.round(frame.x * rec.scaleRatio);
   const sy = Math.round(frame.y * rec.scaleRatio);

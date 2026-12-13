@@ -34,6 +34,7 @@ import {
   drawEdgeStructure,
   drawGroundTile,
   drawIslandSkirt,
+  drawRaceTrackFrontRail,
   drawTileObject,
   drawWebGLSurfaceDetails,
   drawWoodBridgeFrontRail,
@@ -682,7 +683,9 @@ export function renderWorld(
         } else if (
           tile.surface === 'water' ||
           tile.surface === 'sand' ||
-          tile.surface === 'fiber_sand'
+          tile.surface === 'fiber_sand' ||
+          tile.surface === 'track_turf' ||
+          tile.surface === 'track_dirt'
         ) {
           const isW = (tx: number, ty: number) =>
             tx >= 0 &&
@@ -1298,6 +1301,10 @@ export function renderWorld(
     if (tile.surface === 'wood_bridge') {
       fillTilePolygon(wx, wy, heights, rot, size, scratchQuad);
       drawWoodBridgeFrontRail(ctx, scratchQuad, computeBridgeConnMask(wx, wy), isSnowy);
+    } else if (tile.surface === 'track_turf' || tile.surface === 'track_dirt') {
+      // Front chest-height championship running rail (stands cleanly in front of galloping racehorses!)
+      fillTilePolygon(wx, wy, heights, rot, size, scratchQuad);
+      drawRaceTrackFrontRail(ctx, scratchQuad, tile.surface, computeSurfaceConnMask(wx, wy, tile.surface));
     }
 
     // Front edges (owned by this tile, standing in front of this tile's object & behind next tiles!)

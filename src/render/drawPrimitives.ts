@@ -1953,191 +1953,15 @@ export function drawGroundTile(
     if (s3 === 0) traceCurb(3, s0, s2);
     ctx.stroke();
   } else if (surface === 'track_dirt' || surface === 'track_turf') {
-    // Championship Derby Turf & Harrowed Dirt Race Track with manicured mowing/harrow stripes,
-    // isometric centerline guides & crisp white inner/outer running-rail curbs!
-    const q0 = quad[0], q1 = quad[1], q2 = quad[2], q3 = quad[3];
-    const rX = (u: number, v: number) =>
-      (1 - u) * (1 - v) * q0.sx + u * (1 - v) * q1.sx + u * v * q2.sx + (1 - u) * v * q3.sx;
-    const rY = (u: number, v: number) =>
-      (1 - u) * (1 - v) * q0.sy + u * (1 - v) * q1.sy + u * v * q2.sy + (1 - u) * v * q3.sy;
-
-    const c0 = (surfaceConnMask & 1) !== 0; // TR (v=0)
-    const c1 = (surfaceConnMask & 2) !== 0; // BR (u=1)
-    const c2 = (surfaceConnMask & 4) !== 0; // BL (v=1)
-    const c3 = (surfaceConnMask & 8) !== 0; // TL (u=0)
-    const alongU = (c1 || c3) && !(c0 && c2);
-    const alongV = (c0 || c2) && !(c1 && c3);
-    const isTurf = surface === 'track_turf';
-
-    const fillSubQuad = (u0: number, v0: number, u1: number, v1: number, col: string) => {
-      ctx.fillStyle = col;
-      ctx.beginPath();
-      ctx.moveTo(rX(u0, v0), rY(u0, v0));
-      ctx.lineTo(rX(u1, v0), rY(u1, v0));
-      ctx.lineTo(rX(u1, v1), rY(u1, v1));
-      ctx.lineTo(rX(u0, v1), rY(u0, v1));
-      ctx.closePath();
-      ctx.fill();
-    };
-
-    if (isTurf) {
-      // Iconic Ascot / Keeneland alternating manicured velvet lawn-mower stripes!
-      const lightBand = isSnowy ? 'rgba(255, 255, 255, 0.16)' : 'rgba(136, 224, 102, 0.24)';
-      const darkBand = isSnowy ? 'rgba(95, 138, 105, 0.14)' : 'rgba(22, 82, 30, 0.20)';
-      if (alongU && !alongV) {
-        // Stripes running lengthwise along U, alternating across V
-        fillSubQuad(0, 0.08, 1, 0.30, darkBand);
-        fillSubQuad(0, 0.30, 1, 0.50, lightBand);
-        fillSubQuad(0, 0.50, 1, 0.70, darkBand);
-        fillSubQuad(0, 0.70, 1, 0.92, lightBand);
-      } else if (alongV && !alongU) {
-        // Stripes running lengthwise along V, alternating across U
-        fillSubQuad(0.08, 0, 0.30, 1, darkBand);
-        fillSubQuad(0.30, 0, 0.50, 1, lightBand);
-        fillSubQuad(0.50, 0, 0.70, 1, darkBand);
-        fillSubQuad(0.70, 0, 0.92, 1, lightBand);
-      } else {
-        // Sweeping bend tile: rich alternating checkered-emerald turf sheen
-        fillSubQuad(0.06, 0.06, 0.50, 0.50, lightBand);
-        fillSubQuad(0.50, 0.06, 0.94, 0.50, darkBand);
-        fillSubQuad(0.06, 0.50, 0.50, 0.94, darkBand);
-        fillSubQuad(0.50, 0.50, 0.94, 0.94, lightBand);
-      }
-    } else {
-      // Championship harrowed clay-sand dirt cushion: subtle alternating graded lanes + fine harrow lines
-      const hiBand = 'rgba(246, 212, 162, 0.16)';
-      const loBand = 'rgba(104, 62, 26, 0.14)';
-      if (alongU && !alongV) {
-        fillSubQuad(0, 0.12, 1, 0.50, hiBand);
-        fillSubQuad(0, 0.50, 1, 0.88, loBand);
-      } else if (alongV && !alongU) {
-        fillSubQuad(0.12, 0, 0.50, 1, hiBand);
-        fillSubQuad(0.50, 0, 0.88, 1, loBand);
-      }
-      ctx.strokeStyle = 'rgba(112, 68, 30, 0.28)';
-      ctx.lineWidth = 0.85;
-      ctx.beginPath();
-      for (const f of [0.22, 0.40, 0.60, 0.78]) {
-        if (alongV && !alongU) {
-          ctx.moveTo(rX(f, 0.04), rY(f, 0.04));
-          ctx.lineTo(rX(f, 0.96), rY(f, 0.96));
-        } else {
-          ctx.moveTo(rX(0.04, f), rY(0.04, f));
-          ctx.lineTo(rX(0.96, f), rY(0.96, f));
-        }
-      }
-      ctx.stroke();
-    }
-
-    // Subtle isometric furlong lane guide aligned strictly along the track centerline (NEVER flat screen X!)
-    ctx.strokeStyle = isTurf ? 'rgba(255, 255, 255, 0.30)' : 'rgba(252, 238, 210, 0.30)';
-    ctx.lineWidth = 1.05;
-    ctx.setLineDash([4, 4]);
-    ctx.beginPath();
-    if (alongU && !alongV) {
-      ctx.moveTo(rX(0.06, 0.5), rY(0.06, 0.5));
-      ctx.lineTo(rX(0.94, 0.5), rY(0.94, 0.5));
-    } else if (alongV && !alongU) {
-      ctx.moveTo(rX(0.5, 0.06), rY(0.5, 0.06));
-      ctx.lineTo(rX(0.5, 0.94), rY(0.5, 0.94));
-    } else {
-      // Corner / bend: gentle inner curve connecting the two active sides
-      const e0: [number, number] | null = c0 ? [0.5, 0] : c1 ? [1, 0.5] : c2 ? [0.5, 1] : c3 ? [0, 0.5] : null;
-      const e1: [number, number] | null =
-        c3 && (!e0 || e0[0] !== 0) ? [0, 0.5] :
-        c2 && (!e0 || e0[1] !== 1) ? [0.5, 1] :
-        c1 && (!e0 || e0[0] !== 1) ? [1, 0.5] : null;
-      if (e0 && e1) {
-        ctx.moveTo(rX(e0[0], e0[1]), rY(e0[0], e0[1]));
-        ctx.quadraticCurveTo(rX(0.5, 0.5), rY(0.5, 0.5), rX(e1[0], e1[1]), rY(e1[0], e1[1]));
-      }
-    }
-    ctx.stroke();
-    ctx.setLineDash([]);
-
-    // Crisp white championship running-rail verge + spaced white rail posts along every open track edge!
-    const drawTrackRailVerge = (side: 0 | 1 | 2 | 3) => {
-      const inset = 0.075;
-      const [uA, vA, uB, vB] =
-        side === 0
-          ? [0.02, inset, 0.98, inset]
-          : side === 1
-            ? [1 - inset, 0.02, 1 - inset, 0.98]
-            : side === 2
-              ? [0.02, 1 - inset, 0.98, 1 - inset]
-              : [inset, 0.02, inset, 0.98];
-
-      // Soft rail cast shadow on the turf/dirt
-      ctx.strokeStyle = isTurf ? 'rgba(18, 52, 22, 0.34)' : 'rgba(68, 40, 18, 0.32)';
-      ctx.lineWidth = 2.4;
-      ctx.beginPath();
-      ctx.moveTo(rX(uA, vA), rY(uA, vA) + 1.0);
-      ctx.lineTo(rX(uB, vB), rY(uB, vB) + 1.0);
-      ctx.stroke();
-
-      // Raised warm cream championship running rail (3.2px lifted above ground, fine sepia outline)
-      const railLift = 3.2;
-      ctx.strokeStyle = STORYBOOK_INK_PRIMARY;
-      ctx.lineWidth = 1.9;
-      ctx.beginPath();
-      for (const f of [0.18, 0.5, 0.82]) {
-        const pu = uA + (uB - uA) * f;
-        const pv = vA + (vB - vA) * f;
-        ctx.moveTo(rX(pu, pv), rY(pu, pv));
-        ctx.lineTo(rX(pu, pv), rY(pu, pv) - railLift);
-      }
-      ctx.stroke();
-
-      ctx.strokeStyle = STORYBOOK_MATERIALS.creamWoodShadow;
-      ctx.lineWidth = 1.25;
-      ctx.beginPath();
-      for (const f of [0.18, 0.5, 0.82]) {
-        const pu = uA + (uB - uA) * f;
-        const pv = vA + (vB - vA) * f;
-        ctx.moveTo(rX(pu, pv), rY(pu, pv));
-        ctx.lineTo(rX(pu, pv), rY(pu, pv) - railLift);
-      }
-      ctx.stroke();
-
-      ctx.strokeStyle = STORYBOOK_INK_PRIMARY;
-      ctx.lineWidth = 2.45;
-      ctx.lineCap = 'round';
-      ctx.beginPath();
-      ctx.moveTo(rX(uA, vA), rY(uA, vA) - railLift);
-      ctx.lineTo(rX(uB, vB), rY(uB, vB) - railLift);
-      ctx.stroke();
-
-      ctx.strokeStyle = STORYBOOK_MATERIALS.creamWoodHi;
-      ctx.lineWidth = 1.45;
-      ctx.beginPath();
-      ctx.moveTo(rX(uA, vA), rY(uA, vA) - railLift);
-      ctx.lineTo(rX(uB, vB), rY(uB, vB) - railLift);
-      ctx.stroke();
-      ctx.lineCap = 'butt';
-    };
-    if (!c0) drawTrackRailVerge(0);
-    if (!c3) drawTrackRailVerge(3);
-    if (!c1) drawTrackRailVerge(1);
-    if (!c2) drawTrackRailVerge(2);
-
-    // Directional hoof divots / churned ruts when track needs maintenance
-    if ((wear?.footingQuality ?? 100) < 65) {
-      ctx.strokeStyle = isTurf ? 'rgba(72, 54, 28, 0.48)' : 'rgba(82, 48, 22, 0.48)';
-      ctx.lineWidth = 1.25;
-      ctx.beginPath();
-      if (alongV && !alongU) {
-        ctx.moveTo(rX(0.35, 0.18), rY(0.35, 0.18));
-        ctx.lineTo(rX(0.42, 0.78), rY(0.42, 0.78));
-        ctx.moveTo(rX(0.65, 0.24), rY(0.65, 0.24));
-        ctx.lineTo(rX(0.58, 0.82), rY(0.58, 0.82));
-      } else {
-        ctx.moveTo(rX(0.18, 0.35), rY(0.18, 0.35));
-        ctx.lineTo(rX(0.78, 0.42), rY(0.78, 0.42));
-        ctx.moveTo(rX(0.24, 0.65), rY(0.24, 0.65));
-        ctx.lineTo(rX(0.82, 0.58), rY(0.82, 0.58));
-      }
-      ctx.stroke();
-    }
+    drawRaceTrackSurfaceOverlay(
+      ctx,
+      quad,
+      surface,
+      surfaceConnMask,
+      isSnowy,
+      wear?.footingQuality ?? 100,
+      'back'
+    );
   }
 }
 
@@ -2680,6 +2504,521 @@ export function drawWebGLSurfaceDetails(
       ctx.lineTo(cx + 9, cy - 2);
       ctx.stroke();
     }
+  } else if (surface === 'track_turf' || surface === 'track_dirt') {
+    drawRaceTrackSurfaceOverlay(ctx, quad, surface, surfaceConnMask, isSnowy, footingQuality, 'back');
+  }
+}
+
+/**
+ * Detect a 90° race track corner bend (2 adjacent connected edges) and its inner pivot corner (pu, pv).
+ */
+function detectRaceTrackCorner(
+  surfaceConnMask: number
+): { pu: number; pv: number; a0: number; a1: number; kind: 'right' | 'bottom' | 'left' | 'top' } | null {
+  const c0 = (surfaceConnMask & 1) !== 0; // TR (v=0)
+  const c1 = (surfaceConnMask & 2) !== 0; // BR (u=1)
+  const c2 = (surfaceConnMask & 4) !== 0; // BL (v=1)
+  const c3 = (surfaceConnMask & 8) !== 0; // TL (u=0)
+  if (c0 && c1 && !c2 && !c3) {
+    return { pu: 1, pv: 0, a0: Math.PI * 0.5, a1: Math.PI, kind: 'right' };
+  }
+  if (c1 && c2 && !c3 && !c0) {
+    return { pu: 1, pv: 1, a0: Math.PI, a1: Math.PI * 1.5, kind: 'bottom' };
+  }
+  if (c2 && c3 && !c0 && !c1) {
+    return { pu: 0, pv: 1, a0: Math.PI * 1.5, a1: Math.PI * 2.0, kind: 'left' };
+  }
+  if (c3 && c0 && !c1 && !c2) {
+    return { pu: 0, pv: 0, a0: 0, a1: Math.PI * 0.5, kind: 'top' };
+  }
+  return null;
+}
+
+/**
+ * Draw championship white horse-scale running rails (`railLift = 9.6 px`, dual rail bars &
+ * sturdy white posts) for either the `'back'` pass (behind horses on this tile) or `'front'` pass
+ * (in front of horses galloping through this tile).
+ */
+function drawRaceTrackRailsPass(
+  ctx: CanvasRenderingContext2D,
+  quad: [ScreenPoint, ScreenPoint, ScreenPoint, ScreenPoint],
+  surface: 'track_turf' | 'track_dirt',
+  surfaceConnMask: number,
+  pass: 'back' | 'front' | 'all'
+): void {
+  const q0 = quad[0], q1 = quad[1], q2 = quad[2], q3 = quad[3];
+  const rX = (u: number, v: number) =>
+    (1 - u) * (1 - v) * q0.sx + u * (1 - v) * q1.sx + u * v * q2.sx + (1 - u) * v * q3.sx;
+  const rY = (u: number, v: number) =>
+    (1 - u) * (1 - v) * q0.sy + u * (1 - v) * q1.sy + u * v * q2.sy + (1 - u) * v * q3.sy;
+
+  const c0 = (surfaceConnMask & 1) !== 0; // TR (v=0)
+  const c1 = (surfaceConnMask & 2) !== 0; // BR (u=1)
+  const c2 = (surfaceConnMask & 4) !== 0; // BL (v=1)
+  const c3 = (surfaceConnMask & 8) !== 0; // TL (u=0)
+  const isTurf = surface === 'track_turf';
+  const corner = detectRaceTrackCorner(surfaceConnMask);
+
+  // Chest-height championship running rail (~9.6px matching ~1.05m rail next to 37px horses & 12px arena rails)
+  const railLift = 9.6;
+  const midLift = 4.8;
+
+  const strokeCornerArc = (
+    pu: number,
+    pv: number,
+    a0: number,
+    a1: number,
+    rad: number,
+    liftY = 0,
+    steps = 10
+  ) => {
+    for (let i = 0; i <= steps; i++) {
+      const a = a0 + ((a1 - a0) * i) / steps;
+      const u = pu + Math.cos(a) * rad;
+      const v = pv + Math.sin(a) * rad;
+      const sx = rX(u, v);
+      const sy = rY(u, v) - liftY;
+      if (i === 0) ctx.moveTo(sx, sy);
+      else ctx.lineTo(sx, sy);
+    }
+  };
+
+  const drawCurvedTrackRail = (
+    pu: number,
+    pv: number,
+    a0: number,
+    a1: number,
+    rad: number,
+    postFracs: number[],
+    steps = 12
+  ) => {
+    // Soft ground shadow directly beneath the curved rail
+    ctx.strokeStyle = isTurf ? 'rgba(18, 52, 22, 0.30)' : 'rgba(68, 40, 18, 0.28)';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    strokeCornerArc(pu, pv, a0, a1, rad, -1.2, steps);
+    ctx.stroke();
+
+    // Sturdy vertical white posts rising to full rail height
+    ctx.strokeStyle = STORYBOOK_INK_PRIMARY;
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (const f of postFracs) {
+      const a = a0 + (a1 - a0) * f;
+      const u = pu + Math.cos(a) * rad;
+      const v = pv + Math.sin(a) * rad;
+      ctx.moveTo(rX(u, v), rY(u, v));
+      ctx.lineTo(rX(u, v), rY(u, v) - railLift);
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = STORYBOOK_MATERIALS.creamWoodShadow;
+    ctx.lineWidth = 1.45;
+    ctx.beginPath();
+    for (const f of postFracs) {
+      const a = a0 + (a1 - a0) * f;
+      const u = pu + Math.cos(a) * rad;
+      const v = pv + Math.sin(a) * rad;
+      ctx.moveTo(rX(u, v), rY(u, v));
+      ctx.lineTo(rX(u, v), rY(u, v) - railLift);
+    }
+    ctx.stroke();
+
+    // Secondary lower safety rail bar
+    ctx.strokeStyle = STORYBOOK_INK_PRIMARY;
+    ctx.lineWidth = 1.9;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    strokeCornerArc(pu, pv, a0, a1, rad, midLift, steps);
+    ctx.stroke();
+
+    ctx.strokeStyle = STORYBOOK_MATERIALS.creamWoodShadow;
+    ctx.lineWidth = 1.05;
+    ctx.beginPath();
+    strokeCornerArc(pu, pv, a0, a1, rad, midLift, steps);
+    ctx.stroke();
+
+    // Main top championship running rail
+    ctx.strokeStyle = STORYBOOK_INK_PRIMARY;
+    ctx.lineWidth = 2.75;
+    ctx.beginPath();
+    strokeCornerArc(pu, pv, a0, a1, rad, railLift, steps);
+    ctx.stroke();
+
+    ctx.strokeStyle = STORYBOOK_MATERIALS.creamWoodHi;
+    ctx.lineWidth = 1.65;
+    ctx.beginPath();
+    strokeCornerArc(pu, pv, a0, a1, rad, railLift, steps);
+    ctx.stroke();
+    ctx.lineCap = 'butt';
+  };
+
+  const drawTrackRailVerge = (side: 0 | 1 | 2 | 3) => {
+    const inset = 0.075;
+    const [uA, vA, uB, vB] =
+      side === 0
+        ? [0.0, inset, 1.0, inset]
+        : side === 1
+          ? [1 - inset, 0.0, 1 - inset, 1.0]
+          : side === 2
+            ? [0.0, 1 - inset, 1.0, 1 - inset]
+            : [inset, 0.0, inset, 1.0];
+
+    // Soft ground shadow
+    ctx.strokeStyle = isTurf ? 'rgba(18, 52, 22, 0.30)' : 'rgba(68, 40, 18, 0.28)';
+    ctx.lineWidth = 2.6;
+    ctx.beginPath();
+    ctx.moveTo(rX(uA, vA), rY(uA, vA) + 1.2);
+    ctx.lineTo(rX(uB, vB), rY(uB, vB) + 1.2);
+    ctx.stroke();
+
+    // Sturdy vertical white posts
+    ctx.strokeStyle = STORYBOOK_INK_PRIMARY;
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    for (const f of [0.16, 0.5, 0.84]) {
+      const pu = uA + (uB - uA) * f;
+      const pv = vA + (vB - vA) * f;
+      ctx.moveTo(rX(pu, pv), rY(pu, pv));
+      ctx.lineTo(rX(pu, pv), rY(pu, pv) - railLift);
+    }
+    ctx.stroke();
+
+    ctx.strokeStyle = STORYBOOK_MATERIALS.creamWoodShadow;
+    ctx.lineWidth = 1.45;
+    ctx.beginPath();
+    for (const f of [0.16, 0.5, 0.84]) {
+      const pu = uA + (uB - uA) * f;
+      const pv = vA + (vB - vA) * f;
+      ctx.moveTo(rX(pu, pv), rY(pu, pv));
+      ctx.lineTo(rX(pu, pv), rY(pu, pv) - railLift);
+    }
+    ctx.stroke();
+
+    // Secondary lower safety rail bar
+    ctx.strokeStyle = STORYBOOK_INK_PRIMARY;
+    ctx.lineWidth = 1.9;
+    ctx.beginPath();
+    ctx.moveTo(rX(uA, vA), rY(uA, vA) - midLift);
+    ctx.lineTo(rX(uB, vB), rY(uB, vB) - midLift);
+    ctx.stroke();
+
+    ctx.strokeStyle = STORYBOOK_MATERIALS.creamWoodShadow;
+    ctx.lineWidth = 1.05;
+    ctx.beginPath();
+    ctx.moveTo(rX(uA, vA), rY(uA, vA) - midLift);
+    ctx.lineTo(rX(uB, vB), rY(uB, vB) - midLift);
+    ctx.stroke();
+
+    // Main top championship running rail
+    ctx.strokeStyle = STORYBOOK_INK_PRIMARY;
+    ctx.lineWidth = 2.75;
+    ctx.beginPath();
+    ctx.moveTo(rX(uA, vA), rY(uA, vA) - railLift);
+    ctx.lineTo(rX(uB, vB), rY(uB, vB) - railLift);
+    ctx.stroke();
+
+    ctx.strokeStyle = STORYBOOK_MATERIALS.creamWoodHi;
+    ctx.lineWidth = 1.65;
+    ctx.beginPath();
+    ctx.moveTo(rX(uA, vA), rY(uA, vA) - railLift);
+    ctx.lineTo(rX(uB, vB), rY(uB, vB) - railLift);
+    ctx.stroke();
+    ctx.lineCap = 'butt';
+  };
+
+  if (corner) {
+    const aMid = (corner.a0 + corner.a1) * 0.5;
+    const drawBack = pass === 'back' || pass === 'all';
+    const drawFront = pass === 'front' || pass === 'all';
+
+    if (corner.kind === 'bottom') {
+      // Top-of-oval bend: outer sweeping arc is BEHIND horses, inner tight corner is IN FRONT
+      if (drawBack) {
+        drawCurvedTrackRail(corner.pu, corner.pv, corner.a0, corner.a1, 0.925, [0.12, 0.37, 0.63, 0.88]);
+      }
+      if (drawFront) {
+        drawCurvedTrackRail(corner.pu, corner.pv, corner.a0, corner.a1, 0.075, [0.5], 6);
+      }
+    } else if (corner.kind === 'top') {
+      // Bottom-of-oval bend: inner tight corner is BEHIND horses, outer sweeping arc is IN FRONT
+      if (drawBack) {
+        drawCurvedTrackRail(corner.pu, corner.pv, corner.a0, corner.a1, 0.075, [0.5], 6);
+      }
+      if (drawFront) {
+        drawCurvedTrackRail(corner.pu, corner.pv, corner.a0, corner.a1, 0.925, [0.12, 0.37, 0.63, 0.88]);
+      }
+    } else if (corner.kind === 'left') {
+      // Left-side bend: upper half of outer arc is BEHIND horses, lower half + inner arc are IN FRONT
+      if (drawBack) {
+        drawCurvedTrackRail(corner.pu, corner.pv, corner.a0, aMid, 0.925, [0.24, 0.74], 7);
+      }
+      if (drawFront) {
+        drawCurvedTrackRail(corner.pu, corner.pv, corner.a0, corner.a1, 0.075, [0.5], 6);
+        drawCurvedTrackRail(corner.pu, corner.pv, aMid, corner.a1, 0.925, [0.26, 0.76], 7);
+      }
+    } else {
+      // Right-side bend: upper half of outer arc is BEHIND horses, lower half + inner arc are IN FRONT
+      if (drawBack) {
+        drawCurvedTrackRail(corner.pu, corner.pv, aMid, corner.a1, 0.925, [0.26, 0.76], 7);
+      }
+      if (drawFront) {
+        drawCurvedTrackRail(corner.pu, corner.pv, corner.a0, corner.a1, 0.075, [0.5], 6);
+        drawCurvedTrackRail(corner.pu, corner.pv, corner.a0, aMid, 0.925, [0.24, 0.74], 7);
+      }
+    }
+  } else {
+    if (pass === 'back' || pass === 'all') {
+      if (!c0) drawTrackRailVerge(0);
+      if (!c3) drawTrackRailVerge(3);
+    }
+    if (pass === 'front' || pass === 'all') {
+      if (!c1) drawTrackRailVerge(1);
+      if (!c2) drawTrackRailVerge(2);
+    }
+  }
+}
+
+/**
+ * Draw the foreground/lower running rails of a race track tile in Pass 2 so galloping horses
+ * pass cleanly BEHIND the front rail and IN FRONT OF the back rail!
+ */
+export function drawRaceTrackFrontRail(
+  ctx: CanvasRenderingContext2D,
+  quad: [ScreenPoint, ScreenPoint, ScreenPoint, ScreenPoint],
+  surface: 'track_turf' | 'track_dirt',
+  surfaceConnMask: number
+): void {
+  drawRaceTrackRailsPass(ctx, quad, surface, surfaceConnMask, 'front');
+}
+
+/**
+ * Draw championship Derby Turf mowed stripes (with seamless palindromic 5-stripe sweeping
+ * concentric curves around every 90° turn!), harrowed dirt lanes, curved centerline furlong
+ * guides, and back-side raised white running rails. Shared by both WebGL2 and Canvas2D.
+ */
+function drawRaceTrackSurfaceOverlay(
+  ctx: CanvasRenderingContext2D,
+  quad: [ScreenPoint, ScreenPoint, ScreenPoint, ScreenPoint],
+  surface: 'track_turf' | 'track_dirt',
+  surfaceConnMask: number,
+  isSnowy: boolean,
+  footingQuality: number,
+  railPass: 'back' | 'all' = 'back'
+): void {
+  const q0 = quad[0], q1 = quad[1], q2 = quad[2], q3 = quad[3];
+  const rX = (u: number, v: number) =>
+    (1 - u) * (1 - v) * q0.sx + u * (1 - v) * q1.sx + u * v * q2.sx + (1 - u) * v * q3.sx;
+  const rY = (u: number, v: number) =>
+    (1 - u) * (1 - v) * q0.sy + u * (1 - v) * q1.sy + u * v * q2.sy + (1 - u) * v * q3.sy;
+
+  const c0 = (surfaceConnMask & 1) !== 0; // TR (v=0)
+  const c1 = (surfaceConnMask & 2) !== 0; // BR (u=1)
+  const c2 = (surfaceConnMask & 4) !== 0; // BL (v=1)
+  const c3 = (surfaceConnMask & 8) !== 0; // TL (u=0)
+  const isTurf = surface === 'track_turf';
+  const corner = detectRaceTrackCorner(surfaceConnMask);
+
+  const alongU = !corner && (c1 || c3) && !(c0 && c2);
+  const alongV = !corner && (c0 || c2) && !(c1 && c3);
+
+  const fillSubQuad = (u0: number, v0: number, u1: number, v1: number, col: string) => {
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.moveTo(rX(u0, v0), rY(u0, v0));
+    ctx.lineTo(rX(u1, v0), rY(u1, v0));
+    ctx.lineTo(rX(u1, v1), rY(u1, v1));
+    ctx.lineTo(rX(u0, v1), rY(u0, v1));
+    ctx.closePath();
+    ctx.fill();
+  };
+
+  // Fill a smooth concentric quarter-circle annular stripe around corner pivot (pu, pv)
+  const fillCornerArcBand = (
+    pu: number,
+    pv: number,
+    a0: number,
+    a1: number,
+    rad0: number,
+    rad1: number,
+    col: string,
+    steps = 10
+  ) => {
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    for (let i = 0; i <= steps; i++) {
+      const a = a0 + ((a1 - a0) * i) / steps;
+      const u = pu + Math.cos(a) * rad1;
+      const v = pv + Math.sin(a) * rad1;
+      if (i === 0) ctx.moveTo(rX(u, v), rY(u, v));
+      else ctx.lineTo(rX(u, v), rY(u, v));
+    }
+    for (let i = steps; i >= 0; i--) {
+      const a = a0 + ((a1 - a0) * i) / steps;
+      const u = pu + Math.cos(a) * rad0;
+      const v = pv + Math.sin(a) * rad0;
+      ctx.lineTo(rX(u, v), rY(u, v));
+    }
+    ctx.closePath();
+    ctx.fill();
+  };
+
+  const strokeCornerArc = (
+    pu: number,
+    pv: number,
+    a0: number,
+    a1: number,
+    rad: number,
+    liftY = 0,
+    steps = 12
+  ) => {
+    for (let i = 0; i <= steps; i++) {
+      const a = a0 + ((a1 - a0) * i) / steps;
+      const u = pu + Math.cos(a) * rad;
+      const v = pv + Math.sin(a) * rad;
+      const sx = rX(u, v);
+      const sy = rY(u, v) - liftY;
+      if (i === 0) ctx.moveTo(sx, sy);
+      else ctx.lineTo(sx, sy);
+    }
+  };
+
+  if (isTurf) {
+    // Palindromic 5-stripe manicured Ascot / Churchill Downs lawn-mower bands (Dark, Light, Dark, Light, Dark)
+    // Symmetry around 0.50 guarantees every straightaway stripe connects seamlessly into every 90° curved corner!
+    const lightBand = isSnowy ? 'rgba(255, 255, 255, 0.22)' : 'rgba(182, 236, 120, 0.36)';
+    const darkBand = isSnowy ? 'rgba(104, 146, 118, 0.16)' : 'rgba(30, 92, 34, 0.28)';
+    const sheenLine = isSnowy ? 'rgba(255, 255, 255, 0.16)' : 'rgba(232, 248, 192, 0.20)';
+    const stops = [0.06, 0.236, 0.412, 0.588, 0.764, 0.94];
+
+    if (corner) {
+      for (let i = 0; i < 5; i++) {
+        fillCornerArcBand(
+          corner.pu,
+          corner.pv,
+          corner.a0,
+          corner.a1,
+          stops[i],
+          stops[i + 1],
+          i % 2 === 0 ? darkBand : lightBand
+        );
+      }
+      // Delicate freshly-rolled mower sheen seams sweeping around the turn
+      ctx.strokeStyle = sheenLine;
+      ctx.lineWidth = 0.75;
+      ctx.beginPath();
+      for (let i = 1; i < 5; i++) {
+        strokeCornerArc(corner.pu, corner.pv, corner.a0, corner.a1, stops[i], 0, 10);
+      }
+      ctx.stroke();
+    } else if (alongV && !alongU) {
+      for (let i = 0; i < 5; i++) {
+        fillSubQuad(stops[i], 0, stops[i + 1], 1, i % 2 === 0 ? darkBand : lightBand);
+      }
+      ctx.strokeStyle = sheenLine;
+      ctx.lineWidth = 0.75;
+      ctx.beginPath();
+      for (let i = 1; i < 5; i++) {
+        ctx.moveTo(rX(stops[i], 0), rY(stops[i], 0));
+        ctx.lineTo(rX(stops[i], 1), rY(stops[i], 1));
+      }
+      ctx.stroke();
+    } else {
+      // Straightaway along U (or isolated/junction turf tile)
+      for (let i = 0; i < 5; i++) {
+        fillSubQuad(0, stops[i], 1, stops[i + 1], i % 2 === 0 ? darkBand : lightBand);
+      }
+      ctx.strokeStyle = sheenLine;
+      ctx.lineWidth = 0.75;
+      ctx.beginPath();
+      for (let i = 1; i < 5; i++) {
+        ctx.moveTo(rX(0, stops[i]), rY(0, stops[i]));
+        ctx.lineTo(rX(1, stops[i]), rY(1, stops[i]));
+      }
+      ctx.stroke();
+    }
+  } else {
+    // Championship harrowed clay-sand dirt cushion: concentric graded lanes + sweeping harrow grooves!
+    const hiBand = 'rgba(246, 212, 162, 0.18)';
+    const loBand = 'rgba(104, 62, 26, 0.15)';
+    const dirtStops = [0.08, 0.36, 0.64, 0.92];
+    if (corner) {
+      fillCornerArcBand(corner.pu, corner.pv, corner.a0, corner.a1, dirtStops[0], dirtStops[1], loBand);
+      fillCornerArcBand(corner.pu, corner.pv, corner.a0, corner.a1, dirtStops[1], dirtStops[2], hiBand);
+      fillCornerArcBand(corner.pu, corner.pv, corner.a0, corner.a1, dirtStops[2], dirtStops[3], loBand);
+      ctx.strokeStyle = 'rgba(112, 68, 30, 0.28)';
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      for (const f of [0.22, 0.40, 0.60, 0.78]) {
+        strokeCornerArc(corner.pu, corner.pv, corner.a0, corner.a1, f, 0, 10);
+      }
+      ctx.stroke();
+    } else if (alongV && !alongU) {
+      fillSubQuad(dirtStops[0], 0, dirtStops[1], 1, loBand);
+      fillSubQuad(dirtStops[1], 0, dirtStops[2], 1, hiBand);
+      fillSubQuad(dirtStops[2], 0, dirtStops[3], 1, loBand);
+      ctx.strokeStyle = 'rgba(112, 68, 30, 0.28)';
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      for (const f of [0.22, 0.40, 0.60, 0.78]) {
+        ctx.moveTo(rX(f, 0.04), rY(f, 0.04));
+        ctx.lineTo(rX(f, 0.96), rY(f, 0.96));
+      }
+      ctx.stroke();
+    } else {
+      fillSubQuad(0, dirtStops[0], 1, dirtStops[1], loBand);
+      fillSubQuad(0, dirtStops[1], 1, dirtStops[2], hiBand);
+      fillSubQuad(0, dirtStops[2], 1, dirtStops[3], loBand);
+      ctx.strokeStyle = 'rgba(112, 68, 30, 0.28)';
+      ctx.lineWidth = 0.85;
+      ctx.beginPath();
+      for (const f of [0.22, 0.40, 0.60, 0.78]) {
+        ctx.moveTo(rX(0.04, f), rY(0.04, f));
+        ctx.lineTo(rX(0.96, f), rY(0.96, f));
+      }
+      ctx.stroke();
+    }
+  }
+
+  // Isometric furlong centerline guide (smooth quarter-circle arc on bends!)
+  ctx.strokeStyle = isTurf ? 'rgba(255, 255, 255, 0.30)' : 'rgba(252, 238, 210, 0.30)';
+  ctx.lineWidth = 1.05;
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath();
+  if (corner) {
+    strokeCornerArc(corner.pu, corner.pv, corner.a0, corner.a1, 0.5, 0, 12);
+  } else if (alongV && !alongU) {
+    ctx.moveTo(rX(0.5, 0.06), rY(0.5, 0.06));
+    ctx.lineTo(rX(0.5, 0.94), rY(0.5, 0.94));
+  } else {
+    ctx.moveTo(rX(0.06, 0.5), rY(0.06, 0.5));
+    ctx.lineTo(rX(0.94, 0.5), rY(0.94, 0.5));
+  }
+  ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Back-side championship running rails (drawn behind galloping horses; front rails draw in Pass 2!)
+  drawRaceTrackRailsPass(ctx, quad, surface, surfaceConnMask, railPass);
+
+  // Directional hoof divots / churned ruts when track needs maintenance
+  if (footingQuality < 65) {
+    ctx.strokeStyle = isTurf ? 'rgba(72, 54, 28, 0.48)' : 'rgba(82, 48, 22, 0.48)';
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    if (alongV && !alongU) {
+      ctx.moveTo(rX(0.35, 0.18), rY(0.35, 0.18));
+      ctx.lineTo(rX(0.42, 0.78), rY(0.42, 0.78));
+      ctx.moveTo(rX(0.65, 0.24), rY(0.65, 0.24));
+      ctx.lineTo(rX(0.58, 0.82), rY(0.58, 0.82));
+    } else {
+      ctx.moveTo(rX(0.18, 0.35), rY(0.18, 0.35));
+      ctx.lineTo(rX(0.78, 0.42), rY(0.78, 0.42));
+      ctx.moveTo(rX(0.24, 0.65), rY(0.24, 0.65));
+      ctx.lineTo(rX(0.82, 0.58), rY(0.82, 0.58));
+    }
+    ctx.stroke();
   }
 }
 

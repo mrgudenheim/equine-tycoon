@@ -6004,13 +6004,13 @@ export function drawTileObject(
 
   const facing: Rotation = meta?.facing ?? 0;
 
-  // When placed on a path, tuck benches, trash bins & hitching posts neatly onto the path curb!
+  // When placed on a path, tuck benches, trash bins, hitching posts & trailhead signs neatly onto the path curb!
   const edgeSide = meta?.pathEdgeSide;
   if (
     edgeSide !== undefined &&
-    (type === 'bench' || type === 'trash_bin' || type === 'hitching_post')
+    (type === 'bench' || type === 'trash_bin' || type === 'hitching_post' || type === 'trailhead')
   ) {
-    const curbDist = type === 'trash_bin' ? 11.2 : 10.6;
+    const curbDist = type === 'trash_bin' ? 11.2 : type === 'trailhead' ? 10.2 : 10.6;
     const offLx = edgeSide === 1 ? curbDist : edgeSide === 3 ? -curbDist : 0;
     const offLy = edgeSide === 2 ? curbDist : edgeSide === 0 ? -curbDist : 0;
     cx = cx + offLx - offLy;
@@ -6372,7 +6372,9 @@ export function drawTileObject(
       return;
     }
   } else if (type === 'trailhead') {
-    if (drawIllustratedProp('fences_fixtures', 'trailhead', 0.76, 12.5, 5.8, false, 0, 4)) {
+    const side = meta?.pathEdgeSide ?? facing;
+    const flip = side === 0 || side === 2;
+    if (drawIllustratedProp('fences_fixtures', 'trailhead', 0.76, 10.8, 4.8, flip, 0, 4)) {
       return;
     }
   } else if (type === 'bench') {

@@ -209,7 +209,7 @@ describe('isometric math & picking', () => {
     world.hEdges[9][8] = 'barn_wall';
     const rots: Rotation[] = [0, 1, 2, 3];
     for (const rot of rots) {
-      for (const obj of ['bench', 'trash_bin', 'hitching_post'] as const) {
+      for (const obj of ['bench', 'trash_bin', 'hitching_post', 'trailhead'] as const) {
         const rotSide = computePathEdgeSide(world, 8, 8, rot, obj);
         expect(rotSide).toBeDefined();
         // World side = (rotSide + rot) & 3 must stay South (2) under all 4 camera rotations

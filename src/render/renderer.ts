@@ -276,6 +276,7 @@ const PATHSIDE_EDGE_OBJECTS = new Set<TileObjectType>([
   'bench',
   'trash_bin',
   'hitching_post',
+  'trailhead',
 ]);
 
 function isPathSurfaceForCurb(surface: string): boolean {
@@ -300,7 +301,9 @@ export function computePathEdgeSide(
 ): (0 | 1 | 2 | 3) | undefined {
   if (!PATHSIDE_EDGE_OBJECTS.has(objType)) return undefined;
   const tile = world.tiles[wy]?.[wx];
-  if (!tile || !isPathSurfaceForCurb(tile.surface)) return undefined;
+  const allowCurb =
+    tile && (isPathSurfaceForCurb(tile.surface) || (objType === 'trailhead' && tile.surface === 'grass'));
+  if (!allowCurb) return undefined;
 
   const { size, tiles, hEdges, vEdges } = world;
   const worldDirs: [number, number][] = [

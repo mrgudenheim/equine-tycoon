@@ -1,4 +1,5 @@
 import { BIOME_DEFS } from '../../sim/config';
+import { canTileGrowGrass } from '../../sim/systems/maintenance';
 import type { BiomeId, Rotation, SurfaceType, WorldState } from '../../sim/types';
 import { getTileHeightSpan } from '../../sim/world/tileGrid';
 import { getWaterFlowField } from '../../sim/world/waterFlow';
@@ -279,7 +280,9 @@ export function buildTerrainSplatBuffers(world: WorldState): TerrainSplatBuffers
       const tile = tiles[wy][wx];
       const id = SURFACE_TO_ID[tile.surface] ?? 0;
       const idx4 = (wy * size + wx) * 4;
-      const grassH = Math.max(0, Math.min(100, tile.grassHeight ?? 24));
+      const grassH = canTileGrowGrass(tile)
+        ? Math.max(0, Math.min(100, tile.grassHeight ?? 24))
+        : 12;
       const wearVal =
         tile.surface === 'sand' ||
         tile.surface === 'fiber_sand' ||

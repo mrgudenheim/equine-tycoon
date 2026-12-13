@@ -161,44 +161,40 @@ describe('Groundskeeping & Estate Maintenance', () => {
     expect(world.ledgerHistory[0].expenses.constructionAndRepairs).toBeGreaterThanOrEqual(160);
   });
 
-  it('grows grass across all undeveloped grass tiles except underneath flowers and rocks', () => {
+  it('grows grass across all undeveloped grass tiles except underneath flowers, rocks, and fixtures', () => {
     const world = createInitialWorld(24);
     world.clock.month = 5; // Spring
-    // Pick 4 open grass tiles far from the starter gravel path
+    // Pick open grass tiles far from the starter gravel path
     const openTile = world.tiles[4][4];
-    const flowerTile = world.tiles[4][5];
-    const boulderTile = world.tiles[4][6];
-    const outcropTile = world.tiles[4][7];
+    const fixtureCases: Array<{ x: number; y: number; tool: Parameters<typeof applyTileTool>[1] }> = [
+      { x: 5, y: 4, tool: 'obj_flowers' },
+      { x: 6, y: 4, tool: 'obj_rock_boulder' },
+      { x: 7, y: 4, tool: 'obj_rock_outcrop' },
+      { x: 8, y: 4, tool: 'obj_water_trough' },
+      { x: 9, y: 4, tool: 'obj_hay_feeder' },
+      { x: 10, y: 4, tool: 'obj_auto_waterer' },
+    ];
     openTile.surface = 'grass';
     openTile.object = null;
     openTile.grassHeight = 20;
 
-    flowerTile.surface = 'grass';
-    flowerTile.object = null;
-    flowerTile.grassHeight = 80;
-    expect(applyTileTool(world, 'obj_flowers', 5, 4).ok).toBe(true);
-    expect(flowerTile.grassHeight).toBe(20);
-
-    boulderTile.surface = 'grass';
-    boulderTile.object = null;
-    boulderTile.grassHeight = 80;
-    expect(applyTileTool(world, 'obj_rock_boulder', 6, 4).ok).toBe(true);
-    expect(boulderTile.grassHeight).toBe(20);
-
-    outcropTile.surface = 'grass';
-    outcropTile.object = null;
-    outcropTile.grassHeight = 80;
-    expect(applyTileTool(world, 'obj_rock_outcrop', 7, 4).ok).toBe(true);
-    expect(outcropTile.grassHeight).toBe(20);
+    for (const fc of fixtureCases) {
+      const tile = world.tiles[fc.y][fc.x];
+      tile.surface = 'grass';
+      tile.object = null;
+      tile.grassHeight = 80;
+      expect(applyTileTool(world, fc.tool, fc.x, fc.y).ok).toBe(true);
+      expect(tile.grassHeight).toBe(20);
+    }
 
     for (let i = 0; i < 600; i++) {
       stepMaintenance(world, 4);
     }
 
     expect(openTile.grassHeight).toBeGreaterThan(58);
-    expect(flowerTile.grassHeight).toBeLessThanOrEqual(20);
-    expect(boulderTile.grassHeight).toBeLessThanOrEqual(20);
-    expect(outcropTile.grassHeight).toBeLessThanOrEqual(20);
+    for (const fc of fixtureCases) {
+      expect(world.tiles[fc.y][fc.x].grassHeight).toBeLessThanOrEqual(20);
+    }
   });
 
   it('hydrates flowers adjacent to water tiles and refreshes flowers, troughs & pasture turf during rainfall', () => {

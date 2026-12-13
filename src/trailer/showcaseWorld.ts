@@ -350,7 +350,7 @@ export function createShowcaseEstate(): ShowcaseBundle {
   // Make a few grass tiles overgrown & 2 wood fence edges worn so the Groundskeeper tractor & Maintenance Heatmap look lively!
   for (let y = 7; y <= 9; y++) {
     for (let x = 7; x <= 9; x++) {
-      if (world.tiles[y]?.[x]?.surface === 'grass') {
+      if (world.tiles[y]?.[x]?.surface === 'grass' && world.tiles[y][x].object === null) {
         world.tiles[y][x].grassHeight = 82;
       }
     }

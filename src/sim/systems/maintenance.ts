@@ -4,8 +4,7 @@ import {
   MAINTENANCE_SHED_CAPACITY,
   MAINTENANCE_SHED_MONTHLY_UPKEEP,
 } from '../config';
-import type { ActionResult, EdgeCoord, Rotation, TileObjectType, WorldState } from '../types';
-import { isPathBlockingObject } from './pathfinding';
+import type { ActionResult, EdgeCoord, Rotation, WorldState } from '../types';
 import { isMaintenanceShedFrontClear } from '../world/accessRules';
 import { pushNews, recomputeEstateRating } from '../world/buildActions';
 import { recomputePastures } from '../world/pastureBuilder';
@@ -97,8 +96,7 @@ export function canTileGrowGrass(tile: {
   object: { type: string } | null;
 }): boolean {
   if (tile.surface !== 'grass') return false;
-  const objType = tile.object?.type as TileObjectType | undefined;
-  return objType !== 'flowers' && !isPathBlockingObject(objType);
+  return tile.object === null || tile.object.type === 'none';
 }
 
 /**

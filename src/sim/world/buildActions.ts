@@ -546,16 +546,11 @@ export function applyTileTool(
           facing,
           partOf: { x, y },
         };
+        world.tiles[partner.y][partner.x].grassHeight = 20;
       }
     }
     if (def.object === 'flowers') tile.flowerWater = 100;
-    if (
-      def.object === 'flowers' ||
-      def.object === 'shrub_meadow' ||
-      def.object === 'shrub_flowering' ||
-      def.object === 'rock_boulder' ||
-      def.object === 'rock_outcrop'
-    ) {
+    if (def.object !== 'none') {
       tile.grassHeight = 20;
     }
     if (def.object === 'trailhead' && tile.surface !== 'wood_bridge') {
@@ -906,6 +901,7 @@ export function rotateTileObject(
         facing: nextFacing,
         partOf: { x: origin.x, y: origin.y },
       };
+      nTile.grassHeight = 20;
     } else if (
       isInBounds(oldPartner.x, oldPartner.y, world.size) &&
       world.tiles[oldPartner.y][oldPartner.x].object?.type === 'grandstand'

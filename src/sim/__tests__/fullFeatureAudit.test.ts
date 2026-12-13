@@ -122,7 +122,7 @@ describe('Full Feature Audit (Phases 1–5 + Nutrition + Groundskeeping)', () =>
 
     // 6. Groundskeeping: Grass growth + Fence wear + Quick Repair
     const pasture = world.pastures[0];
-    const pTile = pasture.tiles[0];
+    const pTile = pasture.tiles.find((pt) => world.tiles[pt.y][pt.x].object === null)!;
     world.tiles[pTile.y][pTile.x].grassHeight = 10;
     stepMaintenance(world, 40);
     expect(world.tiles[pTile.y][pTile.x].grassHeight).toBeGreaterThan(10);

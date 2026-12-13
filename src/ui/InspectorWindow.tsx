@@ -9,7 +9,7 @@ import {
 } from '../sim/config';
 import { getAllStallTiles, getPastureHorseCount, isStallOccupied } from '../sim/entities/horseSim';
 import { getStaffSkillProgress } from '../sim/entities/staffSim';
-import { groundskeeperHasTractor, isTileAdjacentToWater } from '../sim/systems/maintenance';
+import { canTileGrowGrass, groundskeeperHasTractor, isTileAdjacentToWater } from '../sim/systems/maintenance';
 import {
   cloneFeedPlan,
   getVetDietRecommendation,
@@ -1283,11 +1283,15 @@ export function InspectorWindow({
             </span>
             {tile.surface === 'grass' && !cliff && (
               <>
-                <span className="kv-label">Grass Height</span>
-                <span className="kv-value">
-                  {Math.round(tile.grassHeight ?? 20)}%
-                  {(tile.grassHeight ?? 20) > 65 ? ' (Needs Mowing)' : ''}
-                </span>
+                {canTileGrowGrass(tile) && (
+                  <>
+                    <span className="kv-label">Grass Height</span>
+                    <span className="kv-value">
+                      {Math.round(tile.grassHeight ?? 20)}%
+                      {(tile.grassHeight ?? 20) > 65 ? ' (Needs Mowing)' : ''}
+                    </span>
+                  </>
+                )}
                 <span className="kv-label">Turf Health</span>
                 <span className="kv-value">{Math.round(tile.grazingHealth ?? 100)}%</span>
                 <span className="kv-label">Manure</span>

@@ -1,10 +1,11 @@
-import type { EdgeType, PastureFacility, TileCoord, WorldState } from '../types';
+import type { EdgeType, PastureFacility, Rotation, TileCoord, WorldState } from '../types';
 import {
   getEdge,
   getEdgeDurability,
   getTileEdges,
   isEnclosureBarrier,
   isInBounds,
+  isTileCliff,
 } from './tileGrid';
 
 const DIRS: [number, number, number][] = [
@@ -13,6 +14,57 @@ const DIRS: [number, number, number][] = [
   [0, 1, 2],  // South
   [-1, 0, 3], // West
 ];
+
+/**
+ * Returns the world-space [dx, dy] offset of a run-in shelter's open front bay
+ * matching `drawTileObject` (`run_in_shed` / `run_in_shed_back`) and barn stalls:
+ * 0 = South (+y), 1 = West (-x), 2 = North (-y), 3 = East (+x).
+ */
+export function getRunInEntranceOffset(facing: Rotation): [number, number] {
+  if (facing === 0) return [0, 1];
+  if (facing === 1) return [-1, 0];
+  if (facing === 2) return [0, -1];
+  return [1, 0];
+}
+
+function runInEntranceEdgeIdx(facing: Rotation): number {
+  if (facing === 0) return 2; // South
+  if (facing === 1) return 3; // West
+  if (facing === 2) return 0; // North
+  return 1; // East
+}
+
+function isRunInEntranceEdgePassable(edgeVal: EdgeType): boolean {
+  return (
+    edgeVal === 'none' ||
+    edgeVal === 'pasture_gate' ||
+    edgeVal === 'arena_gate' ||
+    edgeVal === 'barn_door'
+  );
+}
+
+/**
+ * True if a run-in shelter at (x, y) with `facing` opens directly onto an unobstructed
+ * outdoor tile across a passable edge (used for placement preview arrows & shelter validation).
+ */
+export function isRunInFrontClear(
+  world: WorldState,
+  x: number,
+  y: number,
+  facing: Rotation
+): boolean {
+  const [dx, dy] = getRunInEntranceOffset(facing);
+  const ax = x + dx;
+  const ay = y + dy;
+  if (!isInBounds(ax, ay, world.size)) return false;
+  const edges = getTileEdges(x, y);
+  const frontEdge = getEdge(world, edges[runInEntranceEdgeIdx(facing)]);
+  if (!isRunInEntranceEdgePassable(frontEdge)) return false;
+  if (isTileCliff(world.heights, ax, ay)) return false;
+  const frontTile = world.tiles[ay][ax];
+  if (frontTile.surface === 'water' || frontTile.surface === 'barn_floor') return false;
+  return frontTile.object === null || frontTile.object.type === 'flowers';
+}
 
 const MIN_PASTURE_TILES = 4;
 
@@ -110,6 +162,8 @@ export function recomputePastures(world: WorldState): PastureFacility[] {
       let autoWatererCount = 0;
       let hayFeederCount = 0;
       let shelterCount = 0;
+      let blockedShelterCount = 0;
+      const blockedTiles: TileCoord[] = [];
       let grassTiles = 0;
       let grazingHealthSum = 0;
       let manureSum = 0;
@@ -132,7 +186,19 @@ export function recomputePastures(world: WorldState): PastureFacility[] {
             waterTroughCount++;
             autoWatererCount++;
           } else if (tile.object.type === 'hay_feeder') hayFeederCount++;
-          else if (tile.object.type === 'run_in_shed') shelterCount++;
+          else if (tile.object.type === 'run_in_shed') {
+            const sFacing = (tile.object.facing ?? 0) as Rotation;
+            const [sdx, sdy] = getRunInEntranceOffset(sFacing);
+            const fx = cell.x + sdx;
+            const fy = cell.y + sdy;
+            const frontInSamePasture = compSet.has(`${fx},${fy}`);
+            if (frontInSamePasture && isRunInFrontClear(world, cell.x, cell.y, sFacing)) {
+              shelterCount++;
+            } else {
+              blockedShelterCount++;
+              blockedTiles.push({ x: cell.x, y: cell.y });
+            }
+          }
         }
 
         const edges = getTileEdges(cell.x, cell.y);
@@ -252,6 +318,11 @@ export function recomputePastures(world: WorldState): PastureFacility[] {
       if (avgGrazingHealth < 55) {
         warnings.push('Heavily grazed turf — rest this pasture or harrow to regrow grass.');
       }
+      if (blockedShelterCount > 0) {
+        warnings.push(
+          `${blockedShelterCount} run-in shelter${blockedShelterCount > 1 ? 's' : ''} blocked — leave an open pasture tile in front of each shelter entrance (press T to rotate).`
+        );
+      }
       if (shelterCount === 0) {
         warnings.push(
           `Tip: Add a Run-In Shelter for shade and rain protection (1 per ${HORSES_PER_SHELTER} horses).`
@@ -281,6 +352,8 @@ export function recomputePastures(world: WorldState): PastureFacility[] {
         waterTroughCount,
         hayFeederCount,
         shelterCount,
+        blockedShelterCount,
+        blockedTiles,
         grassRatio,
         brokenFenceCount,
         avgFenceIntegrity,

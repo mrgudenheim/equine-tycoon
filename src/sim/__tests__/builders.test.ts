@@ -424,4 +424,59 @@ describe('terrain, barn & pasture tile-by-tile builders', () => {
     expect(applyTileTool(world, 'obj_flowers', 7, 8).ok).toBe(true);
     expect(findPath(world, { x: 6, y: 8 }, { x: 7, y: 8 })).not.toBeNull();
   });
+
+  it('requires an open directional entrance tile for Run-In Shelters in pastures and pathfinding', () => {
+    const world = createInitialWorld(20);
+    for (let y = 5; y <= 12; y++) {
+      for (let x = 5; x <= 12; x++) {
+        world.heights[y][x] = 0;
+        world.heights[y + 1][x] = 0;
+        world.heights[y][x + 1] = 0;
+        world.heights[y + 1][x + 1] = 0;
+        world.tiles[y][x].surface = 'grass';
+        world.tiles[y][x].object = null;
+      }
+    }
+    // Enclose a 4x4 pasture (x: 6..9, y: 6..9) with a gate on the south wall
+    for (let x = 6; x <= 9; x++) {
+      applyEdgeTool(world, 'fence_white', { orientation: 'h', x, y: 6 });
+      applyEdgeTool(world, x === 7 ? 'pasture_gate' : 'fence_white', { orientation: 'h', x, y: 10 });
+    }
+    for (let y = 6; y <= 9; y++) {
+      applyEdgeTool(world, 'fence_white', { orientation: 'v', x: 6, y });
+      applyEdgeTool(world, 'fence_white', { orientation: 'v', x: 10, y });
+    }
+
+    // Place Run-In Shelter at north-west corner (7, 6) facing North (2) -> directly into north fence!
+    expect(applyTileTool(world, 'obj_run_in_shed', 7, 6, 2).ok).toBe(true);
+    const pBlockedFence = world.pastures[0];
+    expect(pBlockedFence.shelterCount).toBe(0);
+    expect(pBlockedFence.blockedShelterCount).toBe(1);
+    expect(pBlockedFence.blockedTiles).toEqual([{ x: 7, y: 6 }]);
+    expect(pBlockedFence.warnings.some((w) => w.includes('run-in shelter'))).toBe(true);
+
+    // Pathfinding from inside pasture (7, 7) cannot enter shelter from behind (north-facing back wall)
+    expect(findPath(world, { x: 7, y: 7 }, { x: 7, y: 6 })).toBeNull();
+
+    // Rotate shelter to face South (0) -> opens onto clear pasture tile (7, 7)!
+    world.tiles[6][7].object!.facing = 0;
+    recomputePastures(world);
+    const pClear = world.pastures[0];
+    expect(pClear.shelterCount).toBe(1);
+    expect(pClear.blockedShelterCount).toBe(0);
+    expect(pClear.blockedTiles).toEqual([]);
+
+    // Pathfinding now enters cleanly from South (7, 7) -> (7, 6), and never cuts through from West (6, 6) -> East (8, 6)
+    const enterPath = findPath(world, { x: 7, y: 8 }, { x: 7, y: 6 });
+    expect(enterPath).not.toBeNull();
+    expect(enterPath![enterPath!.length - 2]).toEqual({ x: 7, y: 7 });
+    const aroundPath = findPath(world, { x: 6, y: 6 }, { x: 8, y: 6 });
+    expect(aroundPath).not.toBeNull();
+    expect(aroundPath!.some((c) => c.x === 7 && c.y === 6)).toBe(false);
+
+    // Blocking the front entrance tile (7, 7) with a hay feeder marks the shelter blocked again!
+    expect(applyTileTool(world, 'obj_hay_feeder', 7, 7).ok).toBe(true);
+    expect(world.pastures[0].shelterCount).toBe(0);
+    expect(world.pastures[0].blockedShelterCount).toBe(1);
+  });
 });

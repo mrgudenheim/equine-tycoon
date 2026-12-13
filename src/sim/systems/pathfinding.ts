@@ -1,5 +1,6 @@
 import type { EdgeType, TileCoord, TileObjectType, WorldState } from '../types';
 import { getStallAisleOffset, isBarnInteriorObstacle } from '../world/barnBuilder';
+import { getRunInEntranceOffset } from '../world/pastureBuilder';
 import { isInBounds, isTileCliff } from '../world/tileGrid';
 
 const PATH_BLOCKING_OBJECTS: ReadonlySet<TileObjectType> = new Set([
@@ -187,16 +188,24 @@ export function findPath(
     const nKey = ny * size + nx;
     if (closedStamp[nKey] === stamp) return;
 
-    // Enforce barn aisleway rules:
-    // - Stalls can only be entered/exited via their open Dutch front door (facing) and never walked through
+    // Enforce directional entrance & aisleway rules:
+    // - Stalls & run-in shelters can only be entered/exited via their open front (`facing`) and never walked through
     // - Barn fixtures (hay bins, tack racks, wash bays) cannot be walked through as corridors (only as final goal)
     const curObj = tiles[curY][curX].object;
     if (curObj?.type === 'stall') {
       const [adx, ady] = getStallAisleOffset(curObj.facing ?? 0);
       if (nx !== curX + adx || ny !== curY + ady) return;
+    } else if (curObj?.type === 'run_in_shed') {
+      const [adx, ady] = getRunInEntranceOffset(curObj.facing ?? 0);
+      if (nx !== curX + adx || ny !== curY + ady) return;
     }
     const nObj = nTile.object;
     if (isPathBlockingObject(nObj?.type)) return;
+    if (nObj?.type === 'run_in_shed') {
+      if (nKey !== goalKey) return;
+      const [adx, ady] = getRunInEntranceOffset(nObj.facing ?? 0);
+      if (curX !== nx + adx || curY !== ny + ady) return;
+    }
     if (nObj && isBarnInteriorObstacle(nObj.type)) {
       if (nKey !== goalKey) return;
       if (nObj.type === 'stall') {

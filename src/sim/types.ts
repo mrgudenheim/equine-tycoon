@@ -142,6 +142,10 @@ export interface PastureFacility {
   waterTroughCount: number;
   hayFeederCount: number;
   shelterCount: number;
+  /** Number of run-in shelters whose open front entrance is blocked by a fence, wall, cliff, water, or object. */
+  blockedShelterCount?: number;
+  /** Coordinates of blocked run-in shelters inside this pasture. */
+  blockedTiles?: TileCoord[];
   grassRatio: number;
   brokenFenceCount: number;
   avgFenceIntegrity: number; // 0-100

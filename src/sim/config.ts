@@ -426,7 +426,7 @@ export const TOOL_DEFS: Record<BuildTool, ToolDefinition> = {
     cost: 260,
     target: 'tile',
     description:
-      'Three-sided shelter protecting pastured horses from sun, rain & snow (+10 Safety & faster rest; 1 covers up to 3 horses).',
+      'Three-sided shelter protecting pastured horses from sun, rain & snow (+10 Safety & faster rest; 1 covers up to 3 horses). Leave an open pasture tile in front of the entrance (press T to rotate).',
     icon: '🏚️',
     object: 'run_in_shed',
   },

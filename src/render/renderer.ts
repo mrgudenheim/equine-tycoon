@@ -15,6 +15,7 @@ import { canTileGrowGrass, getGroundskeeperTractorSet } from '../sim/systems/mai
 import { getFeedStorageCapacity } from '../sim/systems/nutrition';
 import { getStallAisleOffset, isStallFrontClear } from '../sim/world/barnBuilder';
 import { getGrandstandPartnerTile } from '../sim/world/buildActions';
+import { getRunInEntranceOffset, isRunInFrontClear } from '../sim/world/pastureBuilder';
 import {
   getEdge,
   getEdgeDurability,
@@ -1536,13 +1537,20 @@ export function renderWorld(
           pathEdgeSide: previewEdgeSide,
         });
 
-        // Directional aisle-access arrow when placing a barn stall (green = clear aisle, amber = blocked -> press T!)
-        if (def.object === 'stall') {
+        // Directional entrance arrow when placing a barn stall or pasture run-in shelter
+        // (green = clear entrance tile, amber = blocked -> press T to rotate!)
+        if (def.object === 'stall' || def.object === 'run_in_shed') {
           const worldFacing = (opts.placementFacing ?? 0) as Rotation;
-          const [adx, ady] = getStallAisleOffset(worldFacing);
+          const [adx, ady] =
+            def.object === 'stall'
+              ? getStallAisleOffset(worldFacing)
+              : getRunInEntranceOffset(worldFacing);
           const ax = opts.hoverTile.x + adx;
           const ay = opts.hoverTile.y + ady;
-          const frontClear = isStallFrontClear(world, opts.hoverTile.x, opts.hoverTile.y, worldFacing);
+          const frontClear =
+            def.object === 'stall'
+              ? isStallFrontClear(world, opts.hoverTile.x, opts.hoverTile.y, worldFacing)
+              : isRunInFrontClear(world, opts.hoverTile.x, opts.hoverTile.y, worldFacing);
           const arrowCol = frontClear ? '#45f57a' : '#ffae33';
           // Project aisle direction from tile center toward the open aisle tile center
           const dirIso = vertexToIso(
@@ -1619,6 +1627,31 @@ export function renderWorld(
         ctx.fillText('!', bx, by + 3.2);
         ctx.restore();
       }
+    }
+  }
+
+  // Highlight blocked pasture run-in shelters with the same amber '!' badge
+  for (const p of world.pastures) {
+    const blocked = p.blockedTiles;
+    if (!blocked || blocked.length === 0) continue;
+    for (const bt of blocked) {
+      if (!isInBounds(bt.x, bt.y, size)) continue;
+      const q = getTilePolygon(bt.x, bt.y, heights, rot, size);
+      const bx = (q[0].sx + q[2].sx) * 0.5;
+      const by = (q[0].sy + q[2].sy) * 0.5 - 24;
+      ctx.save();
+      ctx.fillStyle = '#e08b1b';
+      ctx.strokeStyle = '#382208';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(bx, by, 6.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 9px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('!', bx, by + 3.2);
+      ctx.restore();
     }
   }
 

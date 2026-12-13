@@ -602,9 +602,10 @@ export function stepHorses(world: WorldState, stepFactor: number): void {
           const nextY = horse.y + (dy / dist) * move;
           const nextTx = Math.max(0, Math.min(world.size - 1, Math.floor(nextX)));
           const nextTy = Math.max(0, Math.min(world.size - 1, Math.floor(nextY)));
+          const nextObjType = world.tiles[nextTy]?.[nextTx]?.object?.type;
           const blockedAhead =
             (nextTx !== curTileX || nextTy !== curTileY) &&
-            isPathBlockingObject(world.tiles[nextTy]?.[nextTx]?.object?.type);
+            (isPathBlockingObject(nextObjType) || nextObjType === 'run_in_shed');
           if (blockedAhead) {
             // Steer cleanly around trees, shrubs, rocks, or grandstands inside the pasture
             const goalTx = Math.max(0, Math.min(world.size - 1, Math.floor(horse.targetX)));

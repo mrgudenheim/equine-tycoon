@@ -204,6 +204,12 @@ export function selectHorseLocomotionFrame(
   facingAway: boolean,
   jumpArc = 0
 ): string {
+  // Phase 3: Continuous 8-stage jumping arc mapping (front & back parity)
+  if (jumpArc > 0.04 && jumpArc < 0.99) {
+    const normArc = Math.max(0, Math.min(0.9999, (jumpArc - 0.04) / 0.94));
+    const jumpIdx = Math.min(7, Math.floor(normArc * 8));
+    return facingAway ? `horse_back_jump_${jumpIdx}` : `horse_jump_${jumpIdx}`;
+  }
   const walkIdx = selectCycleFrameIdx(animPhase, 8, 1.45);
   const trotIdx = selectCycleFrameIdx(animPhase, 8, 1.35);
   const canterIdx = selectCycleFrameIdx(animPhase, 8, 1.35);
@@ -215,7 +221,6 @@ export function selectHorseLocomotionFrame(
     if (gait === 'walk') return `horse_back_walk_${walkIdx}`;
     return 'horse_back_idle';
   }
-  if (jumpArc > 0.1) return 'horse_jump';
   if (gait === 'graze') return 'horse_graze';
   if (gait === 'gallop') return `horse_gallop_${gallopIdx}`;
   if (gait === 'canter') return `horse_canter_${canterIdx}`;
@@ -304,8 +309,24 @@ const HORSE_RIDER_FRAME_ANCHORS: Record<
   horse_back_gallop_5: { seatU: 0.57, seatV: 0.21, bitU: 0.93, bitV: 0.27 },
   horse_back_gallop_6: { seatU: 0.58, seatV: 0.19, bitU: 0.93, bitV: 0.27 },
   horse_back_gallop_7: { seatU: 0.56, seatV: 0.18, bitU: 0.92, bitV: 0.25 },
-  // Existing jump frame (expanded in Phase 3)
-  horse_jump: { seatU: 0.54, seatV: 0.30, bitU: 0.91, bitV: 0.28 },
+  // Front-3/4 8-stage jumping arc (Phase 3: approach -> takeoff -> liftoff -> ascent -> bascule -> descent -> touchdown -> recovery)
+  horse_jump_0: { seatU: 0.52, seatV: 0.25, bitU: 0.90, bitV: 0.36 },
+  horse_jump_1: { seatU: 0.50, seatV: 0.32, bitU: 0.89, bitV: 0.26 },
+  horse_jump_2: { seatU: 0.49, seatV: 0.32, bitU: 0.90, bitV: 0.24 },
+  horse_jump_3: { seatU: 0.50, seatV: 0.30, bitU: 0.91, bitV: 0.24 },
+  horse_jump_4: { seatU: 0.52, seatV: 0.23, bitU: 0.92, bitV: 0.38 },
+  horse_jump_5: { seatU: 0.49, seatV: 0.23, bitU: 0.91, bitV: 0.42 },
+  horse_jump_6: { seatU: 0.49, seatV: 0.24, bitU: 0.91, bitV: 0.36 },
+  horse_jump_7: { seatU: 0.51, seatV: 0.28, bitU: 0.91, bitV: 0.34 },
+  // Back-3/4 8-stage jumping arc (Phase 3: full 8-stage phase parity)
+  horse_back_jump_0: { seatU: 0.53, seatV: 0.32, bitU: 0.90, bitV: 0.28 },
+  horse_back_jump_1: { seatU: 0.52, seatV: 0.32, bitU: 0.90, bitV: 0.24 },
+  horse_back_jump_2: { seatU: 0.51, seatV: 0.31, bitU: 0.90, bitV: 0.22 },
+  horse_back_jump_3: { seatU: 0.52, seatV: 0.30, bitU: 0.91, bitV: 0.23 },
+  horse_back_jump_4: { seatU: 0.53, seatV: 0.24, bitU: 0.92, bitV: 0.34 },
+  horse_back_jump_5: { seatU: 0.50, seatV: 0.22, bitU: 0.91, bitV: 0.42 },
+  horse_back_jump_6: { seatU: 0.51, seatV: 0.23, bitU: 0.91, bitV: 0.35 },
+  horse_back_jump_7: { seatU: 0.52, seatV: 0.27, bitU: 0.91, bitV: 0.29 },
 };
 
 const HORSE_INK = STORYBOOK_INK_PRIMARY;
@@ -3835,10 +3856,12 @@ export function drawTestRiderSprite(
 
   if (illusHorse) {
     const jumpSin = rider.jumpArc > 0 ? Math.sin(rider.jumpArc * Math.PI) : 0;
-    const jumpLift = jumpSin * 15.5;
+    const isJumpSprite =
+      frameName.startsWith('horse_jump_') || frameName.startsWith('horse_back_jump_');
+    const jumpLift = jumpSin * (isJumpSprite ? 13.5 : 15.5);
     const jumpPitch =
       rider.jumpArc > 0
-        ? Math.cos(rider.jumpArc * Math.PI) * (frameName === 'horse_jump' ? -0.05 : -0.14)
+        ? Math.cos(rider.jumpArc * Math.PI) * (isJumpSprite ? -0.025 : -0.14)
         : 0;
     const strideBob =
       rider.jumpArc > 0.05
@@ -4105,14 +4128,19 @@ function drawStorybookRiderOverlay(
 
   const illusRider = getIllustratedMountedRiderSprite(discipline, jacketBase, facingAway);
   if (illusRider) {
-    const postLift = isJumping
-      ? -0.8
-      : isRacing
-        ? -0.6 + Math.sin(animPhase * 2) * 0.4
-        : isDressage
-          ? Math.sin(animPhase * 2) * 0.45
-          : Math.sin(animPhase * 2) * 0.25;
-    const extraJumpLean = isJumping ? 0.14 : 0;
+    const jumpEnvelope =
+      jumpArc > 0.04 && jumpArc < 0.99 ? Math.sin(((jumpArc - 0.04) / 0.95) * Math.PI) : 0;
+    const postLift =
+      jumpEnvelope > 0.01
+        ? -1.2 * jumpEnvelope
+        : isRacing
+          ? -0.6 + Math.sin(animPhase * 2) * 0.4
+          : isDressage
+            ? Math.sin(animPhase * 2) * 0.45
+            : Math.sin(animPhase * 2) * 0.25;
+    // Smoothly interpolated 2-point forward crest-release lean through takeoff, apex, and landing
+    const extraJumpLean =
+      jumpEnvelope > 0.01 ? jumpEnvelope * (jumpArc < 0.62 ? 0.24 : 0.16) : 0;
     const rw = illusRider.logicalW * 0.82;
     const rh = illusRider.logicalH * 0.82;
 
@@ -4129,8 +4157,8 @@ function drawStorybookRiderOverlay(
     ctx.restore();
 
     // Delicate warm-leather reins & subtle bridle connecting rider's forward hand to illustrated horse's bit
-    const handWorldX = seatX + (isRacing ? 5.2 : isJumping ? 4.4 : 3.8);
-    const handWorldY = seatY + postLift - (isRacing ? 2.4 : isTrail ? 3.2 : 3.4);
+    const handWorldX = seatX + (isRacing ? 5.2 : isJumping ? 4.4 + jumpEnvelope * 2.0 : 3.8);
+    const handWorldY = seatY + postLift - (isRacing ? 2.4 : isTrail ? 3.2 : 3.4 - jumpEnvelope * 0.8);
     ctx.save();
     ctx.lineCap = 'round';
     ctx.strokeStyle = 'rgba(74, 48, 30, 0.82)';

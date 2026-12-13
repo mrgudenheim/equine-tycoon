@@ -201,7 +201,7 @@ describe('Phase 1: Style A toolkit, 60 FPS animation interpolation & micro-parti
     expect(getStorybookCacheStats().spriteMisses).toBe(0);
   });
 
-  it('cycles smoothly through all 8 front & back frames for walk, trot, canter, and gallop matching entities_horses.json', () => {
+  it('cycles smoothly through all 8 front & back frames for walk, trot, canter, gallop, and jumping matching entities_horses.json', () => {
     const frames = horseManifest.frames as Record<string, unknown>;
 
     const sampleSet = (gait: 'walk' | 'trot' | 'canter' | 'gallop', facingAway: boolean) => {
@@ -222,5 +222,25 @@ describe('Phase 1: Style A toolkit, 60 FPS animation interpolation & micro-parti
         expect(frames[f]).toBeDefined();
       }
     }
+
+    // Phase 3: Continuous 8-stage jumping arc across [0.04..0.98] for front & back parity
+    const jumpFront = new Set<string>();
+    const jumpBack = new Set<string>();
+    for (let i = 0; i < 32; i++) {
+      const arc = 0.05 + (i / 31) * 0.92;
+      jumpFront.add(selectHorseLocomotionFrame('canter', 0, false, arc));
+      jumpBack.add(selectHorseLocomotionFrame('canter', 0, true, arc));
+    }
+    expect(jumpFront.size).toBe(8);
+    expect(jumpBack.size).toBe(8);
+    for (const f of [...jumpFront, ...jumpBack]) {
+      expect(frames[f]).toBeDefined();
+    }
+    expect(selectHorseLocomotionFrame('canter', 0, false, 0.06)).toBe('horse_jump_0');
+    expect(selectHorseLocomotionFrame('canter', 0, false, 0.55)).toBe('horse_jump_4');
+    expect(selectHorseLocomotionFrame('canter', 0, false, 0.96)).toBe('horse_jump_7');
+    expect(selectHorseLocomotionFrame('canter', 0, true, 0.06)).toBe('horse_back_jump_0');
+    expect(selectHorseLocomotionFrame('canter', 0, true, 0.55)).toBe('horse_back_jump_4');
+    expect(selectHorseLocomotionFrame('canter', 0, true, 0.96)).toBe('horse_back_jump_7');
   });
 });

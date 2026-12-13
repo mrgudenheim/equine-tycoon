@@ -1199,7 +1199,7 @@ export function createInitialWorld(
     }
   }
 
-  // Scatter biome-appropriate trees, rocks & wildflowers in organic seeded groves (never on cliffs!)
+  // Scatter biome-appropriate trees & rocks in organic seeded groves (never on cliffs; landscaped flower beds are player-placed!)
   for (let y = 1; y < size - 1; y++) {
     for (let x = 1; x < size - 1; x++) {
       const t = tiles[y][x];
@@ -1217,63 +1217,53 @@ export function createInitialWorld(
         else if (onHill && r < 0.4) t.object = { type: r < 0.35 ? 'rock_outcrop' : 'rock_boulder', facing: 0 };
         else if (!onHill && r < 0.12) t.object = { type: 'tree_pine', facing: 0 };
         else if (!onHill && r < 0.165) t.object = { type: 'rock_boulder', facing: 0 };
-        else if (r > 0.965) t.object = { type: 'flowers', facing: 0 };
       } else if (biome === 'desert') {
         if (onHill && r < 0.24) t.object = { type: r < 0.15 ? 'rock_outcrop' : 'rock_boulder', facing: 0 };
         else if (r < 0.08) t.object = { type: r < 0.06 ? 'tree_pine' : 'tree_oak', facing: 0 };
         else if (r < 0.145) t.object = { type: r < 0.125 ? 'rock_boulder' : 'rock_outcrop', facing: 0 };
-        else if (r > 0.975) t.object = { type: 'flowers', facing: 0 };
       } else if (biome === 'autumn') {
         if (onHill && r < 0.3) t.object = { type: 'tree_oak', facing: 0 };
         else if (onHill && r < 0.36) t.object = { type: 'rock_boulder', facing: 0 };
         else if (!onHill && r < 0.15) t.object = { type: r < 0.12 ? 'tree_oak' : 'tree_pine', facing: 0 };
         else if (!onHill && r < 0.18) t.object = { type: 'rock_boulder', facing: 0 };
-        else if (r > 0.96) t.object = { type: 'flowers', facing: 0 };
       } else if (biome === 'bluegrass') {
         if (onHill && r < 0.15) t.object = { type: 'tree_oak', facing: 0 };
         else if (onHill && r < 0.19) t.object = { type: 'rock_boulder', facing: 0 };
         else if (!onHill && r < 0.055) t.object = { type: 'tree_oak', facing: 0 };
-        else if (r > 0.955) t.object = { type: 'flowers', facing: 0 };
       } else if (biome === 'coastal') {
         if (onHill && r < 0.18) t.object = { type: 'tree_pine', facing: 0 };
         else if (onHill && r < 0.28) t.object = { type: r < 0.23 ? 'rock_outcrop' : 'rock_boulder', facing: 0 };
         else if (!onHill && r < 0.07) t.object = { type: r < 0.05 ? 'tree_pine' : 'tree_oak', facing: 0 };
         else if (!onHill && r < 0.115) t.object = { type: 'rock_boulder', facing: 0 };
-        else if (r > 0.965) t.object = { type: 'flowers', facing: 0 };
       } else if (biome === 'tuscany') {
-        // Silvery olive groves (tree_oak), tall Italian cypress accents (tree_pine), warm travertine rocks & lavender
+        // Silvery olive groves (tree_oak), tall Italian cypress accents (tree_pine) & warm travertine rocks
         if (onHill && r < 0.22) t.object = { type: r < 0.12 ? 'tree_pine' : 'tree_oak', facing: 0 };
         else if (onHill && r < 0.29) t.object = { type: r < 0.25 ? 'rock_outcrop' : 'rock_boulder', facing: 0 };
         else if (!onHill && r < 0.095) t.object = { type: r < 0.055 ? 'tree_oak' : 'tree_pine', facing: 0 };
         else if (!onHill && r < 0.12) t.object = { type: 'rock_boulder', facing: 0 };
-        else if (r > 0.935) t.object = { type: 'flowers', facing: 0 };
       } else if (biome === 'highlands') {
-        // Purple heather clumps (flowers), wind-swept Scots pines & dark basalt crags
+        // Wind-swept Scots pines & dark basalt crags
         if (onHill && r < 0.16) t.object = { type: 'tree_pine', facing: 0 };
         else if (onHill && r < 0.3) t.object = { type: r < 0.23 ? 'rock_outcrop' : 'rock_boulder', facing: 0 };
         else if (!onHill && r < 0.065) t.object = { type: r < 0.05 ? 'tree_pine' : 'tree_oak', facing: 0 };
         else if (!onHill && r < 0.12) t.object = { type: 'rock_boulder', facing: 0 };
-        else if (r > 0.895) t.object = { type: 'flowers', facing: 0 };
       } else if (biome === 'sakura') {
-        // Lush cherry blossom groves (tree_oak), jade cedars, mossy garden stones & spring flowers
+        // Lush cherry blossom groves (tree_oak), jade cedars & mossy garden stones
         if (onHill && r < 0.28) t.object = { type: r < 0.2 ? 'tree_oak' : 'tree_pine', facing: 0 };
         else if (onHill && r < 0.33) t.object = { type: 'rock_boulder', facing: 0 };
         else if (!onHill && r < 0.15) t.object = { type: r < 0.12 ? 'tree_oak' : 'tree_pine', facing: 0 };
         else if (!onHill && r < 0.175) t.object = { type: 'rock_boulder', facing: 0 };
-        else if (r > 0.945) t.object = { type: 'flowers', facing: 0 };
       } else if (biome === 'iceland') {
-        // Dramatic volcanic basalt outcrops & boulders, sparse subarctic spruce & arctic moss blooms
+        // Dramatic volcanic basalt outcrops & boulders, sparse subarctic spruce
         if (onHill && r < 0.24) t.object = { type: r < 0.15 ? 'rock_outcrop' : 'rock_boulder', facing: 0 };
         else if (onHill && r < 0.31) t.object = { type: 'tree_pine', facing: 0 };
         else if (!onHill && r < 0.11) t.object = { type: r < 0.06 ? 'rock_boulder' : 'rock_outcrop', facing: 0 };
         else if (!onHill && r < 0.155) t.object = { type: r < 0.14 ? 'tree_pine' : 'tree_oak', facing: 0 };
-        else if (r > 0.955) t.object = { type: 'flowers', facing: 0 };
       } else {
         if (onHill && r < 0.22) t.object = { type: 'tree_pine', facing: 0 };
         else if (onHill && r < 0.27) t.object = { type: 'rock_boulder', facing: 0 };
         else if (!onHill && r < 0.08) t.object = { type: r < 0.045 ? 'tree_oak' : 'tree_pine', facing: 0 };
         else if (!onHill && r < 0.098) t.object = { type: 'rock_boulder', facing: 0 };
-        else if (r > 0.965) t.object = { type: 'flowers', facing: 0 };
       }
     }
   }

@@ -1,24 +1,24 @@
 {
   "name": "foliage_nature",
   "version": 1,
-  "width": 976,
-  "height": 224,
+  "width": 1024,
+  "height": 320,
   "tiers": {
     "2x": {
       "file": "foliage_nature.webp",
       "maskFile": "foliage_nature_mask.webp",
-      "width": 976,
-      "height": 224,
+      "width": 1024,
+      "height": 320,
       "scale": 2,
-      "bytes": 125416
+      "bytes": 141068
     },
     "1x": {
       "file": "foliage_nature_1x.webp",
       "maskFile": "foliage_nature_mask_1x.webp",
-      "width": 488,
-      "height": 112,
+      "width": 512,
+      "height": 160,
       "scale": 1,
-      "bytes": 39812
+      "bytes": 44818
     }
   },
   "frames": {
@@ -77,8 +77,30 @@
       "anchorY": 0.82,
       "kind": "rock"
     },
-    "rock_boulder": {
+    "flowers_lavender": {
       "x": 649,
+      "y": 6,
+      "w": 116,
+      "h": 87,
+      "logicalW": 45.33,
+      "logicalH": 34,
+      "anchorX": 0.5,
+      "anchorY": 0.72,
+      "kind": "structure"
+    },
+    "flowers": {
+      "x": 771,
+      "y": 6,
+      "w": 116,
+      "h": 84,
+      "logicalW": 46,
+      "logicalH": 33.31,
+      "anchorX": 0.5,
+      "anchorY": 0.72,
+      "kind": "structure"
+    },
+    "rock_boulder": {
+      "x": 893,
       "y": 6,
       "w": 116,
       "h": 83,
@@ -88,26 +110,26 @@
       "anchorY": 0.8,
       "kind": "rock"
     },
+    "flowers_sunburst": {
+      "x": 6,
+      "y": 224,
+      "w": 116,
+      "h": 83,
+      "logicalW": 46,
+      "logicalH": 32.91,
+      "anchorX": 0.5,
+      "anchorY": 0.72,
+      "kind": "structure"
+    },
     "tall_grass_tuft": {
-      "x": 771,
-      "y": 6,
+      "x": 128,
+      "y": 224,
       "w": 88,
       "h": 75,
       "logicalW": 34,
       "logicalH": 28.98,
       "anchorX": 0.5,
       "anchorY": 0.84,
-      "kind": "foliage"
-    },
-    "flowers": {
-      "x": 865,
-      "y": 6,
-      "w": 96,
-      "h": 73,
-      "logicalW": 38,
-      "logicalH": 28.9,
-      "anchorX": 0.5,
-      "anchorY": 0.8,
       "kind": "foliage"
     }
   }

@@ -5434,10 +5434,38 @@ export function drawTileObject(
     }
   } else if (type === 'flowers') {
     const wilted = (meta?.flowerWater ?? 100) < 35;
-    if (wilted) ctx.globalAlpha = alpha * 0.65;
-    if (drawIllustratedProp('foliage_nature', 'flowers', 0.64, 8, 3.8, (seed & 1) !== 0, sway * 0.04, 2)) {
+    const varieties = ['flowers', 'flowers_lavender', 'flowers_sunburst'] as const;
+    const chosenFrame = varieties[Math.abs(seed) % varieties.length];
+    const fSprite =
+      getBiomeIllustratedSprite('foliage_nature', chosenFrame, biome, isSnowy) ??
+      getBiomeIllustratedSprite('foliage_nature', 'flowers', biome, isSnowy);
+    if (fSprite) {
+      const fScale = 0.72;
+      const dw = fSprite.logicalW * fScale;
+      const dh = fSprite.logicalH * fScale;
+      // Soft grounded contact shadow under the low fieldstone planter border
+      ctx.fillStyle = 'rgba(42, 46, 28, 0.22)';
+      ctx.beginPath();
+      ctx.ellipse(cx + 1.4, cy + 2.2, 13.5, 6.4, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      ctx.save();
+      ctx.translate(cx, cy + 2);
+      if ((seed & 1) !== 0) ctx.scale(-1, 1);
+      if (wilted) {
+        ctx.scale(1, 0.90);
+        if (typeof ctx.filter === 'string') {
+          ctx.filter = 'saturate(0.34) sepia(0.28) brightness(0.90)';
+        } else {
+          ctx.globalAlpha = alpha * 0.75;
+        }
+      }
+      ctx.drawImage(fSprite.canvas, -dw * fSprite.anchorX, -dh * fSprite.anchorY, dw, dh);
+      ctx.restore();
+      ctx.restore();
       return;
     }
+    if (wilted) ctx.globalAlpha = alpha * 0.65;
   } else if (type === 'run_in_shed') {
     const isBack = facing === 1 || facing === 2;
     const flip = facing === 0 || facing === 2;

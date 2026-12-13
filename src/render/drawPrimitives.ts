@@ -5387,7 +5387,8 @@ export function drawTileObject(
     shadowRy: number,
     flipX = false,
     windShear = 0,
-    yOffset = 0
+    yOffset = 0,
+    scaleYMult?: number
   ): boolean => {
     const sprite = getBiomeIllustratedSprite(atlas, frame, biome, isSnowy);
     if (!sprite) return false;
@@ -5398,7 +5399,7 @@ export function drawTileObject(
       ctx.fill();
     }
     const dw = sprite.logicalW * scaleMult;
-    const dh = sprite.logicalH * scaleMult;
+    const dh = sprite.logicalH * (scaleYMult ?? scaleMult);
     ctx.save();
     ctx.translate(cx, cy + yOffset);
     if (Math.abs(windShear) > 0.0005) {
@@ -5413,27 +5414,91 @@ export function drawTileObject(
     return true;
   };
 
+  // Deterministic per-tile pseudo-random [0, 1) hash for natural organic tree & rock variety
+  const propRand = (salt: number): number => {
+    let h = Math.imul((seed ^ salt) | 0, 0x27d4eb2d);
+    h = Math.imul(h ^ (h >>> 15), 0x85ebca6b);
+    h = h ^ (h >>> 13);
+    return (h >>> 0) / 4294967296;
+  };
+
   if (type === 'tree_oak') {
     const frame =
-      biome === 'desert' ? 'tree_saguaro' : biome === 'tuscany' && (seed & 1) === 1 ? 'tree_cypress' : 'tree_oak';
-    const scaleVar = 0.94 + ((seed % 5) * 0.032);
-    if (drawIllustratedProp('foliage_nature', frame, scaleVar, 18 * scaleVar, 8.8 * scaleVar, (seed & 2) !== 0, sway * 0.036, 2)) {
+      biome === 'desert' ? 'tree_saguaro' : biome === 'tuscany' && propRand(11) > 0.5 ? 'tree_cypress' : 'tree_oak';
+    const baseScale = 0.82 + propRand(101) * 0.34; // 0.82x .. 1.16x
+    const aspectY = 0.94 + propRand(211) * 0.12;   // subtle tall vs broad canopy variety
+    const flip = propRand(307) > 0.5;
+    if (
+      drawIllustratedProp(
+        'foliage_nature',
+        frame,
+        baseScale,
+        18 * baseScale,
+        8.8 * baseScale,
+        flip,
+        sway * 0.036,
+        2,
+        baseScale * aspectY
+      )
+    ) {
       return;
     }
   } else if (type === 'tree_pine') {
     const frame = biome === 'desert' ? 'tree_saguaro' : biome === 'tuscany' ? 'tree_cypress' : 'tree_pine';
-    const scaleVar = 0.92 + ((seed % 5) * 0.035);
-    if (drawIllustratedProp('foliage_nature', frame, scaleVar, 15 * scaleVar, 7.2 * scaleVar, (seed & 1) !== 0, sway * 0.028, 3)) {
+    const baseScale = 0.80 + propRand(103) * 0.38; // 0.80x .. 1.18x
+    const aspectY = 0.93 + propRand(223) * 0.15;   // subtle sapling vs tall conifer variety
+    const flip = propRand(311) > 0.5;
+    if (
+      drawIllustratedProp(
+        'foliage_nature',
+        frame,
+        baseScale,
+        15 * baseScale,
+        7.2 * baseScale,
+        flip,
+        sway * 0.028,
+        3,
+        baseScale * aspectY
+      )
+    ) {
       return;
     }
   } else if (type === 'rock_boulder') {
-    const scaleVar = 0.88 + ((seed % 4) * 0.06);
-    if (drawIllustratedProp('foliage_nature', 'rock_boulder', scaleVar, 14 * scaleVar, 6.8 * scaleVar, (seed & 1) !== 0, 0, 3)) {
+    const baseScale = 0.78 + propRand(107) * 0.40; // 0.78x .. 1.18x
+    const aspectY = 0.90 + propRand(227) * 0.20;   // subtle low vs rounded boulder variety
+    const flip = propRand(313) > 0.5;
+    if (
+      drawIllustratedProp(
+        'foliage_nature',
+        'rock_boulder',
+        baseScale,
+        14 * baseScale,
+        6.8 * baseScale,
+        flip,
+        0,
+        3,
+        baseScale * aspectY
+      )
+    ) {
       return;
     }
   } else if (type === 'rock_outcrop') {
-    const scaleVar = 0.86 + ((seed % 3) * 0.04);
-    if (drawIllustratedProp('foliage_nature', 'rock_outcrop', scaleVar, 16 * scaleVar, 7.8 * scaleVar, (seed & 1) !== 0, 0, 3)) {
+    const baseScale = 0.78 + propRand(109) * 0.34; // 0.78x .. 1.12x
+    const aspectY = 0.92 + propRand(229) * 0.16;
+    const flip = propRand(317) > 0.5;
+    if (
+      drawIllustratedProp(
+        'foliage_nature',
+        'rock_outcrop',
+        baseScale,
+        16 * baseScale,
+        7.8 * baseScale,
+        flip,
+        0,
+        3,
+        baseScale * aspectY
+      )
+    ) {
       return;
     }
   } else if (type === 'flowers') {

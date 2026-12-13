@@ -1124,7 +1124,7 @@ export function renderWorld(
         let drawCx: number;
         let drawCy: number;
         let skipTileObject = false;
-        let tileSeed = wx * 13 + wy * 7;
+        let tileSeed = ((wx * 1009 + wy * 257) ^ (wx * 37 + wy * 91)) & 0x7fff;
         let objFacing = tile.object.facing ?? 0;
 
         if (tile.object.type === 'grandstand') {
@@ -1160,7 +1160,7 @@ export function renderWorld(
             const pcy = (scratchQuad[0].sy + scratchQuad[2].sy) * 0.5;
             drawCx = (ocx + pcx) * 0.5;
             drawCy = (ocy + pcy) * 0.5;
-            tileSeed = origin.x * 13 + origin.y * 7;
+            tileSeed = ((origin.x * 1009 + origin.y * 257) ^ (origin.x * 37 + origin.y * 91)) & 0x7fff;
           } else {
             fillTilePolygon(wx, wy, heights, rot, size, scratchQuad);
             drawCx = (scratchQuad[0].sx + scratchQuad[2].sx) * 0.5;
@@ -1272,7 +1272,7 @@ export function renderWorld(
     if (hasStallFront && tile.object) {
       drawTileObject(ctx, stallCenterX, stallCenterY, 'stall', 1, {
         cleanliness: tile.object.cleanliness,
-        tileSeed: wx * 13 + wy * 7,
+        tileSeed: ((wx * 1009 + wy * 257) ^ (wx * 37 + wy * 91)) & 0x7fff,
         facing: (((tile.object.facing ?? 0) - rot + 4) & 3) as Rotation,
         stallLayer: 'front',
         stallDoorOpen: getStallDoorOpenAmount(animStore, wx, wy, size),
@@ -1286,7 +1286,7 @@ export function renderWorld(
       const cy = (scratchQuad[0].sy + scratchQuad[2].sy) * 0.5;
       drawTileObject(ctx, cx, cy, tile.object.type, 1, {
         biome,
-        tileSeed: wx * 13 + wy * 7,
+        tileSeed: ((wx * 1009 + wy * 257) ^ (wx * 37 + wy * 91)) & 0x7fff,
         facing: (((tile.object.facing ?? 0) - rot + 4) & 3) as Rotation,
         pathEdgeSide: frontPathObjSide,
       });
@@ -1531,7 +1531,7 @@ export function renderWorld(
         drawTileObject(ctx, cx, cy, def.object, 0.7, {
           hayStock,
           biome,
-          tileSeed: opts.hoverTile.x * 13 + opts.hoverTile.y * 7,
+          tileSeed: ((opts.hoverTile.x * 1009 + opts.hoverTile.y * 257) ^ (opts.hoverTile.x * 37 + opts.hoverTile.y * 91)) & 0x7fff,
           facing: (((opts.placementFacing ?? 0) - rot + 4) & 3) as Rotation,
           pathEdgeSide: previewEdgeSide,
         });

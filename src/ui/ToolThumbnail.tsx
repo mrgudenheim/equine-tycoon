@@ -18,6 +18,8 @@ import type { BiomeId, BuildTool, ToolCategory } from '../sim/types';
 const ATLAS_THUMB_MAP: Record<string, [IllustratedAtlasName, string]> = {
   obj_tree_oak: ['foliage_nature', 'tree_oak'],
   obj_tree_pine: ['foliage_nature', 'tree_pine'],
+  obj_shrub_meadow: ['foliage_nature', 'shrub_meadow'],
+  obj_shrub_flowering: ['foliage_nature', 'shrub_flowering'],
   obj_rock_boulder: ['foliage_nature', 'rock_boulder'],
   obj_rock_outcrop: ['foliage_nature', 'rock_outcrop'],
   obj_flowers: ['foliage_nature', 'flowers'],

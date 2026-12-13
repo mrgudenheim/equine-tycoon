@@ -51,6 +51,8 @@ const NATURAL_SCENERY_OBJECTS: Set<TileObjectType> = new Set([
   'flowers',
   'tree_oak',
   'tree_pine',
+  'shrub_meadow',
+  'shrub_flowering',
   'rock_boulder',
   'rock_outcrop',
 ]);
@@ -58,6 +60,8 @@ const NATURAL_SCENERY_OBJECTS: Set<TileObjectType> = new Set([
 const BLOCKING_NATURAL_OBJECTS: Set<TileObjectType> = new Set([
   'tree_oak',
   'tree_pine',
+  'shrub_meadow',
+  'shrub_flowering',
   'rock_boulder',
   'rock_outcrop',
 ]);
@@ -120,6 +124,8 @@ export function recomputeEstateRating(world: WorldState): number {
           obj.type === 'trash_bin' ||
           obj.type === 'tree_oak' ||
           obj.type === 'tree_pine' ||
+          obj.type === 'shrub_meadow' ||
+          obj.type === 'shrub_flowering' ||
           obj.type === 'rock_boulder' ||
           obj.type === 'rock_outcrop')
       ) {
@@ -547,6 +553,8 @@ export function applyTileTool(
     if (def.object === 'flowers') tile.flowerWater = 100;
     if (
       def.object === 'flowers' ||
+      def.object === 'shrub_meadow' ||
+      def.object === 'shrub_flowering' ||
       def.object === 'rock_boulder' ||
       def.object === 'rock_outcrop'
     ) {

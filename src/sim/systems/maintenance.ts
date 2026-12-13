@@ -76,7 +76,13 @@ export function canTileGrowGrass(tile: {
 }): boolean {
   if (tile.surface !== 'grass') return false;
   const objType = tile.object?.type;
-  return objType !== 'flowers' && objType !== 'rock_boulder' && objType !== 'rock_outcrop';
+  return (
+    objType !== 'flowers' &&
+    objType !== 'shrub_meadow' &&
+    objType !== 'shrub_flowering' &&
+    objType !== 'rock_boulder' &&
+    objType !== 'rock_outcrop'
+  );
 }
 
 /**

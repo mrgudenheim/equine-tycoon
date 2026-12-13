@@ -5463,6 +5463,44 @@ export function drawTileObject(
     ) {
       return;
     }
+  } else if (type === 'shrub_meadow') {
+    const baseScale = 0.78 + propRand(113) * 0.40; // 0.78x .. 1.18x
+    const aspectY = 0.92 + propRand(233) * 0.16;
+    const flip = propRand(331) > 0.5;
+    if (
+      drawIllustratedProp(
+        'foliage_nature',
+        'shrub_meadow',
+        baseScale,
+        14 * baseScale,
+        6.4 * baseScale,
+        flip,
+        sway * 0.018,
+        2,
+        baseScale * aspectY
+      )
+    ) {
+      return;
+    }
+  } else if (type === 'shrub_flowering') {
+    const baseScale = 0.80 + propRand(127) * 0.36; // 0.80x .. 1.16x
+    const aspectY = 0.92 + propRand(239) * 0.16;
+    const flip = propRand(337) > 0.5;
+    if (
+      drawIllustratedProp(
+        'foliage_nature',
+        'shrub_flowering',
+        baseScale,
+        15 * baseScale,
+        6.8 * baseScale,
+        flip,
+        sway * 0.018,
+        2,
+        baseScale * aspectY
+      )
+    ) {
+      return;
+    }
   } else if (type === 'rock_boulder') {
     const baseScale = 0.78 + propRand(107) * 0.40; // 0.78x .. 1.18x
     const aspectY = 0.90 + propRand(227) * 0.20;   // subtle low vs rounded boulder variety
@@ -8491,6 +8529,36 @@ export function drawTileObject(
       // Pass 2: Stepped interlocking 3D formations back-to-front
       for (const crag of crags) {
         drawIsoCrag(crag.x0, crag.y0, crag.x1, crag.y1, crag.z, crag.taper, crag.tx, crag.ty, crag.snow);
+      }
+      break;
+    }
+
+    case 'shrub_meadow':
+    case 'shrub_flowering': {
+      const isFlowering = type === 'shrub_flowering';
+      const sway = (meta?.windSway ?? 0) * 0.65;
+      drawStyleAEllipseShadow(ctx, cx, cy + 2.0, 14.5, 6.6, true, 3.0, 0.8);
+      drawStyleAFoliagePuff(ctx, cx - 7 + sway * 0.5, cy - 5, 9.5, 7.6, '#719b4c', 1.0);
+      drawStyleAFoliagePuff(ctx, cx + 7 + sway * 0.6, cy - 4, 9.8, 7.4, '#668f44', 1.0);
+      drawStyleAFoliagePuff(ctx, cx + sway * 0.8, cy - 9, 11.2, 8.8, '#7ca554', 1.05);
+      if (isFlowering) {
+        const blooms: [number, number, string][] = [
+          [-7, -7, '#ec8c9c'],
+          [-2, -12, '#f9e6b3'],
+          [5, -9, '#ec8c9c'],
+          [9, -4, '#f9e6b3'],
+          [0, -4, '#f29faf'],
+          [-4, -3, '#f9e6b3'],
+        ];
+        for (const [bx, by, col] of blooms) {
+          ctx.fillStyle = col;
+          ctx.strokeStyle = STORYBOOK_INK_PRIMARY;
+          ctx.lineWidth = 0.65;
+          ctx.beginPath();
+          ctx.arc(cx + bx + sway * 0.7, cy + by, 2.2, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.stroke();
+        }
       }
       break;
     }

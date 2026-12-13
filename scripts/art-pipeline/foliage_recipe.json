@@ -150,6 +150,40 @@
       "edgeSoftenRadius": 6,
       "whiteMatte": true,
       "whiteMatteStart": 176
+    },
+    {
+      "name": "shrub_meadow",
+      "file": "C:/Users/bgude/.gemini/antigravity/brain/25c79615-1c79-4648-a6e2-fafa54f79aac/equine_shrub_spritesheet_1797128343104.jpg",
+      "region": [0.04, 0.20, 0.48, 0.82],
+      "maxW2x": 96,
+      "maxH2x": 72,
+      "logicalW": 40,
+      "logicalH": 29,
+      "anchorX": 0.5,
+      "anchorY": 0.84,
+      "kind": "foliage",
+      "removeEnclosedWhite": true,
+      "whiteThreshold": 232,
+      "enclosedThreshold": 240,
+      "edgeSoftenRadius": 3,
+      "featherRange": 34
+    },
+    {
+      "name": "shrub_flowering",
+      "file": "C:/Users/bgude/.gemini/antigravity/brain/25c79615-1c79-4648-a6e2-fafa54f79aac/equine_shrub_spritesheet_1797128343104.jpg",
+      "region": [0.52, 0.20, 0.96, 0.82],
+      "maxW2x": 100,
+      "maxH2x": 76,
+      "logicalW": 42,
+      "logicalH": 31,
+      "anchorX": 0.5,
+      "anchorY": 0.84,
+      "kind": "foliage",
+      "removeEnclosedWhite": true,
+      "whiteThreshold": 234,
+      "enclosedThreshold": 245,
+      "edgeSoftenRadius": 3,
+      "featherRange": 34
     }
   ]
 }

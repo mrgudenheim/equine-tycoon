@@ -1215,55 +1215,75 @@ export function createInitialWorld(
       if (biome === 'alpine') {
         if (onHill && r < 0.28) t.object = { type: 'tree_pine', facing: 0 };
         else if (onHill && r < 0.4) t.object = { type: r < 0.35 ? 'rock_outcrop' : 'rock_boulder', facing: 0 };
+        else if (onHill && r < 0.445) t.object = { type: 'shrub_meadow', facing: 0 };
         else if (!onHill && r < 0.12) t.object = { type: 'tree_pine', facing: 0 };
         else if (!onHill && r < 0.165) t.object = { type: 'rock_boulder', facing: 0 };
+        else if (!onHill && r < 0.205) t.object = { type: r < 0.195 ? 'shrub_meadow' : 'shrub_flowering', facing: 0 };
       } else if (biome === 'desert') {
         if (onHill && r < 0.24) t.object = { type: r < 0.15 ? 'rock_outcrop' : 'rock_boulder', facing: 0 };
         else if (r < 0.08) t.object = { type: r < 0.06 ? 'tree_pine' : 'tree_oak', facing: 0 };
         else if (r < 0.145) t.object = { type: r < 0.125 ? 'rock_boulder' : 'rock_outcrop', facing: 0 };
+        else if (!onHill && r < 0.175) t.object = { type: 'shrub_meadow', facing: 0 };
       } else if (biome === 'autumn') {
         if (onHill && r < 0.3) t.object = { type: 'tree_oak', facing: 0 };
         else if (onHill && r < 0.36) t.object = { type: 'rock_boulder', facing: 0 };
+        else if (onHill && r < 0.415) t.object = { type: r < 0.40 ? 'shrub_meadow' : 'shrub_flowering', facing: 0 };
         else if (!onHill && r < 0.15) t.object = { type: r < 0.12 ? 'tree_oak' : 'tree_pine', facing: 0 };
         else if (!onHill && r < 0.18) t.object = { type: 'rock_boulder', facing: 0 };
+        else if (!onHill && r < 0.225) t.object = { type: r < 0.21 ? 'shrub_meadow' : 'shrub_flowering', facing: 0 };
       } else if (biome === 'bluegrass') {
         if (onHill && r < 0.15) t.object = { type: 'tree_oak', facing: 0 };
         else if (onHill && r < 0.19) t.object = { type: 'rock_boulder', facing: 0 };
+        else if (onHill && r < 0.235) t.object = { type: r < 0.22 ? 'shrub_meadow' : 'shrub_flowering', facing: 0 };
         else if (!onHill && r < 0.055) t.object = { type: 'tree_oak', facing: 0 };
+        else if (!onHill && r < 0.092) t.object = { type: r < 0.078 ? 'shrub_meadow' : 'shrub_flowering', facing: 0 };
       } else if (biome === 'coastal') {
         if (onHill && r < 0.18) t.object = { type: 'tree_pine', facing: 0 };
         else if (onHill && r < 0.28) t.object = { type: r < 0.23 ? 'rock_outcrop' : 'rock_boulder', facing: 0 };
+        else if (onHill && r < 0.33) t.object = { type: r < 0.315 ? 'shrub_meadow' : 'shrub_flowering', facing: 0 };
         else if (!onHill && r < 0.07) t.object = { type: r < 0.05 ? 'tree_pine' : 'tree_oak', facing: 0 };
         else if (!onHill && r < 0.115) t.object = { type: 'rock_boulder', facing: 0 };
+        else if (!onHill && r < 0.155) t.object = { type: r < 0.142 ? 'shrub_meadow' : 'shrub_flowering', facing: 0 };
       } else if (biome === 'tuscany') {
-        // Silvery olive groves (tree_oak), tall Italian cypress accents (tree_pine) & warm travertine rocks
+        // Silvery olive groves (tree_oak), tall Italian cypress accents (tree_pine), shrubs & warm travertine rocks
         if (onHill && r < 0.22) t.object = { type: r < 0.12 ? 'tree_pine' : 'tree_oak', facing: 0 };
         else if (onHill && r < 0.29) t.object = { type: r < 0.25 ? 'rock_outcrop' : 'rock_boulder', facing: 0 };
+        else if (onHill && r < 0.345) t.object = { type: r < 0.325 ? 'shrub_meadow' : 'shrub_flowering', facing: 0 };
         else if (!onHill && r < 0.095) t.object = { type: r < 0.055 ? 'tree_oak' : 'tree_pine', facing: 0 };
         else if (!onHill && r < 0.12) t.object = { type: 'rock_boulder', facing: 0 };
+        else if (!onHill && r < 0.165) t.object = { type: r < 0.148 ? 'shrub_meadow' : 'shrub_flowering', facing: 0 };
       } else if (biome === 'highlands') {
-        // Wind-swept Scots pines & dark basalt crags
+        // Wind-swept Scots pines, moorland shrubs & dark basalt crags
         if (onHill && r < 0.16) t.object = { type: 'tree_pine', facing: 0 };
         else if (onHill && r < 0.3) t.object = { type: r < 0.23 ? 'rock_outcrop' : 'rock_boulder', facing: 0 };
+        else if (onHill && r < 0.355) t.object = { type: r < 0.342 ? 'shrub_meadow' : 'shrub_flowering', facing: 0 };
         else if (!onHill && r < 0.065) t.object = { type: r < 0.05 ? 'tree_pine' : 'tree_oak', facing: 0 };
         else if (!onHill && r < 0.12) t.object = { type: 'rock_boulder', facing: 0 };
+        else if (!onHill && r < 0.16) t.object = { type: r < 0.15 ? 'shrub_meadow' : 'shrub_flowering', facing: 0 };
       } else if (biome === 'sakura') {
-        // Lush cherry blossom groves (tree_oak), jade cedars & mossy garden stones
+        // Lush cherry blossom groves (tree_oak), jade cedars, flowering hedgerow bushes & mossy garden stones
         if (onHill && r < 0.28) t.object = { type: r < 0.2 ? 'tree_oak' : 'tree_pine', facing: 0 };
         else if (onHill && r < 0.33) t.object = { type: 'rock_boulder', facing: 0 };
+        else if (onHill && r < 0.39) t.object = { type: r < 0.36 ? 'shrub_meadow' : 'shrub_flowering', facing: 0 };
         else if (!onHill && r < 0.15) t.object = { type: r < 0.12 ? 'tree_oak' : 'tree_pine', facing: 0 };
         else if (!onHill && r < 0.175) t.object = { type: 'rock_boulder', facing: 0 };
+        else if (!onHill && r < 0.225) t.object = { type: r < 0.20 ? 'shrub_meadow' : 'shrub_flowering', facing: 0 };
       } else if (biome === 'iceland') {
-        // Dramatic volcanic basalt outcrops & boulders, sparse subarctic spruce
+        // Dramatic volcanic basalt outcrops & boulders, sparse subarctic spruce & hardy heather shrubs
         if (onHill && r < 0.24) t.object = { type: r < 0.15 ? 'rock_outcrop' : 'rock_boulder', facing: 0 };
         else if (onHill && r < 0.31) t.object = { type: 'tree_pine', facing: 0 };
+        else if (onHill && r < 0.345) t.object = { type: 'shrub_meadow', facing: 0 };
         else if (!onHill && r < 0.11) t.object = { type: r < 0.06 ? 'rock_boulder' : 'rock_outcrop', facing: 0 };
         else if (!onHill && r < 0.155) t.object = { type: r < 0.14 ? 'tree_pine' : 'tree_oak', facing: 0 };
+        else if (!onHill && r < 0.185) t.object = { type: 'shrub_meadow', facing: 0 };
       } else {
+        // Classic meadow: balanced oaks, pines, boulders & natural hedgerow shrubs / flowering bushes
         if (onHill && r < 0.22) t.object = { type: 'tree_pine', facing: 0 };
         else if (onHill && r < 0.27) t.object = { type: 'rock_boulder', facing: 0 };
+        else if (onHill && r < 0.325) t.object = { type: r < 0.305 ? 'shrub_meadow' : 'shrub_flowering', facing: 0 };
         else if (!onHill && r < 0.08) t.object = { type: r < 0.045 ? 'tree_oak' : 'tree_pine', facing: 0 };
         else if (!onHill && r < 0.098) t.object = { type: 'rock_boulder', facing: 0 };
+        else if (!onHill && r < 0.142) t.object = { type: r < 0.124 ? 'shrub_meadow' : 'shrub_flowering', facing: 0 };
       }
     }
   }

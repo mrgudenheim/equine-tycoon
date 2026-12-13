@@ -10,7 +10,7 @@
       "width": 1024,
       "height": 320,
       "scale": 2,
-      "bytes": 141068
+      "bytes": 160850
     },
     "1x": {
       "file": "foliage_nature_1x.webp",
@@ -18,7 +18,7 @@
       "width": 512,
       "height": 160,
       "scale": 1,
-      "bytes": 44818
+      "bytes": 50844
     }
   },
   "frames": {
@@ -128,6 +128,28 @@
       "h": 75,
       "logicalW": 34,
       "logicalH": 28.98,
+      "anchorX": 0.5,
+      "anchorY": 0.84,
+      "kind": "foliage"
+    },
+    "shrub_flowering": {
+      "x": 222,
+      "y": 224,
+      "w": 100,
+      "h": 75,
+      "logicalW": 41.33,
+      "logicalH": 31,
+      "anchorX": 0.5,
+      "anchorY": 0.84,
+      "kind": "foliage"
+    },
+    "shrub_meadow": {
+      "x": 328,
+      "y": 224,
+      "w": 96,
+      "h": 67,
+      "logicalW": 40,
+      "logicalH": 27.92,
       "anchorX": 0.5,
       "anchorY": 0.84,
       "kind": "foliage"

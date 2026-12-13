@@ -40,6 +40,7 @@ import {
   drawEdgeStructure,
   drawGroundTile,
   drawIslandSkirt,
+  drawRaceTrackBackRail,
   drawRaceTrackFrontRail,
   drawTileObject,
   drawWebGLSurfaceDetails,
@@ -747,7 +748,9 @@ export function renderWorld(
           cliffTopSide,
           bridgeConnMask,
           wfNeighborMask,
-          surfConnMask
+          surfConnMask,
+          false,
+          true
         );
       }
 
@@ -1123,6 +1126,12 @@ export function renderWorld(
 
     // Tile interior object (front-curb pathside props & front stall partitions are drawn after entities on this tile!)
     const tile = tiles[wy][wx];
+    // Back race track running rails drawn inside Pass 2 in strict tile depth order
+    // (behind objects & galloping horses on this tile, yet properly in front of back-tile front rails!)
+    if (tile.surface === 'track_turf' || tile.surface === 'track_dirt') {
+      fillTilePolygon(wx, wy, heights, rot, size, scratchQuad);
+      drawRaceTrackBackRail(ctx, scratchQuad, tile.surface, computeSurfaceConnMask(wx, wy, tile.surface));
+    }
     let frontPathObjSide: (0 | 1 | 2 | 3) | undefined = undefined;
     let stallCenterX = 0;
     let stallCenterY = 0;

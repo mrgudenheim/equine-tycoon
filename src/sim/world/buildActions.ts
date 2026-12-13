@@ -229,6 +229,13 @@ export function canApplyTileTool(
           reason: 'Cannot build a Wood Bridge across a sheer waterfall',
         };
       }
+      if (!isTileFlat(world.heights, x, y)) {
+        return {
+          ok: false,
+          cost: def.cost,
+          reason: 'Wood Bridge requires flat water with level banks',
+        };
+      }
       if (world.cash < def.cost) return { ok: false, cost: def.cost, reason: 'Insufficient funds' };
       return { ok: true, cost: def.cost };
     }

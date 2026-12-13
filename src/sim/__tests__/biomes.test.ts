@@ -222,10 +222,34 @@ describe('10 Playable Biomes: Terrain, Gameplay Modifiers & Persistence', () => 
     expect(isTileWaterfall(alpine.heights, alpine.tiles[dryCliff!.y][dryCliff!.x])).toBe(true);
     expect(applyTileTool(alpine, 'surface_wood_bridge', dryCliff!.x, dryCliff!.y).ok).toBe(false);
 
-    // Paint custom stream on gentle slope -> preserves slope & allows wood bridge!
+    // Paint custom stream on gentle slope -> preserves slope & blocks wood bridge on sloped edges
     expect(applyTileTool(alpine, 'surface_water', gentleSlope!.x, gentleSlope!.y).ok).toBe(true);
     expect(isTileStream(alpine.heights, alpine.tiles[gentleSlope!.y][gentleSlope!.x])).toBe(true);
-    expect(applyTileTool(alpine, 'surface_wood_bridge', gentleSlope!.x, gentleSlope!.y).ok).toBe(true);
+    const slopedBridge = applyTileTool(alpine, 'surface_wood_bridge', gentleSlope!.x, gentleSlope!.y);
+    expect(slopedBridge.ok).toBe(false);
+    expect(slopedBridge.reason).toContain('flat water');
+
+    // Flat water tile allows wood bridge & blocks adjacent terrain sculpting so the bridge stays level
+    let flatDry: { x: number; y: number } | null = null;
+    for (let y = 3; y < alpine.size - 3 && !flatDry; y++) {
+      for (let x = 3; x < alpine.size - 3 && !flatDry; x++) {
+        const t = alpine.tiles[y][x];
+        if (t.surface === 'grass' && t.object === null) {
+          const h0 = alpine.heights[y][x];
+          if (
+            alpine.heights[y][x + 1] === h0 &&
+            alpine.heights[y + 1][x + 1] === h0 &&
+            alpine.heights[y + 1][x] === h0
+          ) {
+            flatDry = { x, y };
+          }
+        }
+      }
+    }
+    expect(flatDry).not.toBeNull();
+    expect(applyTileTool(alpine, 'surface_water', flatDry!.x, flatDry!.y).ok).toBe(true);
+    expect(applyTileTool(alpine, 'surface_wood_bridge', flatDry!.x, flatDry!.y).ok).toBe(true);
+    expect(applyTileTool(alpine, 'terrain_raise', flatDry!.x + 1, flatDry!.y).ok).toBe(false);
   });
 
   it('propagates stream flow across interior channels & bends while keeping flat endpoints and ponds calm', () => {

@@ -18,8 +18,18 @@ export function canSculptTile(
     return { ok: false, cost: 0, reason: 'Out of bounds' };
   }
   const tile = world.tiles[y][x];
-  if (tile.surface === 'barn_floor' || tile.object !== null) {
+  if (tile.surface === 'barn_floor' || tile.surface === 'wood_bridge' || tile.object !== null) {
     return { ok: false, cost: 0, reason: 'Clear structures before sculpting terrain' };
+  }
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      if (dx === 0 && dy === 0) continue;
+      const nx = x + dx;
+      const ny = y + dy;
+      if (isInBounds(nx, ny, world.size) && world.tiles[ny][nx].surface === 'wood_bridge') {
+        return { ok: false, cost: 0, reason: 'Remove adjacent bridge before sculpting terrain' };
+      }
+    }
   }
   const [nw, ne, se, sw] = getTileCornerHeights(world.heights, x, y);
   if (mode === 'raise' && nw >= MAX_ELEVATION && ne >= MAX_ELEVATION && se >= MAX_ELEVATION && sw >= MAX_ELEVATION) {

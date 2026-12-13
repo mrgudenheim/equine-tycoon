@@ -379,6 +379,78 @@
       "kind": "structure",
       "whiteThreshold": 246,
       "featherRange": 12
+    },
+    {
+      "name": "bridge_rail_seg",
+      "file": "C:/Users/bgude/.gemini/antigravity/brain/25c79615-1c79-4648-a6e2-fafa54f79aac/equestrian_bridge_rail_sprite_kit_v2_1797140348281.jpg",
+      "region": [0.04, 0.15, 0.60, 0.50],
+      "maxW2x": 180,
+      "maxH2x": 64,
+      "logicalW": 72,
+      "logicalH": 24,
+      "anchorX": 0.5,
+      "anchorY": 1.0,
+      "kind": "structure",
+      "removeEnclosedWhite": true,
+      "whiteThreshold": 240,
+      "enclosedThreshold": 244,
+      "featherRange": 16
+    },
+    {
+      "name": "bridge_post",
+      "file": "C:/Users/bgude/.gemini/antigravity/brain/25c79615-1c79-4648-a6e2-fafa54f79aac/equestrian_bridge_rail_sprite_kit_v2_1797140348281.jpg",
+      "region": [0.66, 0.09, 0.76, 0.53],
+      "maxW2x": 40,
+      "maxH2x": 112,
+      "logicalW": 14,
+      "logicalH": 40,
+      "anchorX": 0.5,
+      "anchorY": 0.94,
+      "kind": "structure",
+      "whiteThreshold": 242,
+      "featherRange": 16
+    },
+    {
+      "name": "track_rail_post",
+      "file": "C:/Users/bgude/.gemini/antigravity/brain/25c79615-1c79-4648-a6e2-fafa54f79aac/equestrian_bridge_rail_sprite_kit_v2_1797140348281.jpg",
+      "region": [0.82, 0.11, 0.91, 0.53],
+      "maxW2x": 36,
+      "maxH2x": 112,
+      "logicalW": 12,
+      "logicalH": 40,
+      "anchorX": 0.5,
+      "anchorY": 0.94,
+      "kind": "structure",
+      "whiteThreshold": 247,
+      "featherRange": 10
+    },
+    {
+      "name": "track_rail_seg",
+      "file": "C:/Users/bgude/.gemini/antigravity/brain/25c79615-1c79-4648-a6e2-fafa54f79aac/equestrian_bridge_rail_sprite_kit_v2_1797140348281.jpg",
+      "region": [0.04, 0.63, 0.50, 0.87],
+      "maxW2x": 176,
+      "maxH2x": 52,
+      "logicalW": 72,
+      "logicalH": 20,
+      "anchorX": 0.5,
+      "anchorY": 1.0,
+      "kind": "structure",
+      "whiteThreshold": 247,
+      "featherRange": 10
+    },
+    {
+      "name": "bridge_fascia_beam",
+      "file": "C:/Users/bgude/.gemini/antigravity/brain/25c79615-1c79-4648-a6e2-fafa54f79aac/equestrian_bridge_rail_sprite_kit_v2_1797140348281.jpg",
+      "region": [0.53, 0.68, 0.96, 0.84],
+      "maxW2x": 176,
+      "maxH2x": 34,
+      "logicalW": 72,
+      "logicalH": 14,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "kind": "structure",
+      "whiteThreshold": 240,
+      "featherRange": 16
     }
   ]
 }

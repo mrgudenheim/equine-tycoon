@@ -401,7 +401,8 @@ export function drawGroundTile(
   bridgeConnMask = 0,
   waterfallNeighborMask = 0,
   surfaceConnMask = 0,
-  skipBaseDiamond = false
+  skipBaseDiamond = false,
+  deferTrackRails = false
 ): void {
   const bDef = BIOME_DEFS[biome] ?? BIOME_DEFS.meadow;
 
@@ -1641,38 +1642,13 @@ export function drawGroundTile(
     const diag2 = (bridgeConnMask & 1024) !== 0; // (1,1) corner
     const diag3 = (bridgeConnMask & 2048) !== 0; // (0,1) corner
 
-    const m = 0.17;
+    const m = 0.2;
     const M = 1 - m;
-    // Graceful visible storybook arch crown on stream crossings
-    const isArchedSpan =
-      (s0 === 2 && s2 === 2 && s1 === 0 && s3 === 0) ||
-      (s1 === 2 && s3 === 2 && s0 === 0 && s2 === 0);
-    const deckZ = isArchedSpan ? 7.2 : 4.2;
+    // Uniform low-profile timber deck elevation (3.2px tile Y-drop over m=0.20 exceeds deckZ=2.6,
+    // guaranteeing back-side approach ramps never fold/invert over the deck!)
+    const deckZ = 2.6;
 
-    // 1. Subtle animated water ripples peeking out along open water margins
-    ctx.strokeStyle = 'rgba(240, 248, 246, 0.62)';
-    ctx.lineWidth = 0.95;
-    ctx.beginPath();
-    const waveShift = Math.sin(timeSec * 2.2 + wx * 0.9 + wy * 0.7) * 0.06;
-    if (s0 === 0) {
-      ctx.moveTo(bX(0.24 + waveShift, 0.08), bY(0.24 + waveShift, 0.08));
-      ctx.lineTo(bX(0.58 + waveShift, 0.08), bY(0.58 + waveShift, 0.08));
-    }
-    if (s2 === 0) {
-      ctx.moveTo(bX(0.38 - waveShift, 0.92), bY(0.38 - waveShift, 0.92));
-      ctx.lineTo(bX(0.74 - waveShift, 0.92), bY(0.74 - waveShift, 0.92));
-    }
-    if (s3 === 0) {
-      ctx.moveTo(bX(0.08, 0.24 + waveShift), bY(0.08, 0.24 + waveShift));
-      ctx.lineTo(bX(0.08, 0.58 + waveShift), bY(0.08, 0.58 + waveShift));
-    }
-    if (s1 === 0) {
-      ctx.moveTo(bX(0.92, 0.38 - waveShift), bY(0.92, 0.38 - waveShift));
-      ctx.lineTo(bX(0.92, 0.74 - waveShift), bY(0.92, 0.74 - waveShift));
-    }
-    ctx.stroke();
-
-    // 2. Soft drop shadow cast by the raised deck onto the water below
+    // 1. Soft drop shadow cast by the raised deck onto the water below
     const fillShadowQuad = (u0: number, v0: number, u1: number, v1: number) => {
       ctx.moveTo(bX(u0, v0), bY(u0, v0, -1.2));
       ctx.lineTo(bX(u1, v0), bY(u1, v0, -1.2));
@@ -1680,99 +1656,157 @@ export function drawGroundTile(
       ctx.lineTo(bX(u0, v1), bY(u0, v1, -1.2));
       ctx.closePath();
     };
-    ctx.fillStyle = 'rgba(28, 52, 62, 0.24)';
+    ctx.fillStyle = 'rgba(28, 52, 62, 0.22)';
     ctx.beginPath();
     fillShadowQuad(
       s3 === 1 ? 0 : m,
       s0 === 1 ? 0 : m,
-      s1 === 1 ? 1 : Math.min(1, M + 0.08),
-      s2 === 1 ? 1 : Math.min(1, M + 0.08)
+      s1 === 1 ? 1 : Math.min(1, M + 0.06),
+      s2 === 1 ? 1 : Math.min(1, M + 0.06)
     );
     ctx.fill();
 
-    // 3. Back wooden railings (sides 0 & 3, plus inner corner 0 if L-bend) — drawn BEFORE deck & entities
+    // 2. Back wooden railings (sides 0 & 3, plus inner corner 0 if L-bend) — drawn BEFORE deck & entities
     if (s0 === 0) drawBridgeSideRail(ctx, quad, 0, s3, s1, isSnowy, true);
     if (s3 === 0) drawBridgeSideRail(ctx, quad, 3, s0, s2, isSnowy, true);
     if (s3 === 1 && s0 === 1 && !diag0) {
       drawBridgeInnerCornerRail(ctx, quad, 0, isSnowy, true);
     }
 
-    // 4. Front water pilings & 3D fascia beams on open front water sides (side 1 = BR, side 2 = BL)
+    // 3. Front water pilings & 3D fascia girder beams on open front water sides (side 1 = BR, side 2 = BL)
     const drawFrontEdgeStructure = (side: 1 | 2, leftState: number, rightState: number) => {
       const t0 = leftState === 0 ? m : 0;
       const t1 = rightState === 0 ? M : 1;
       const zAtT = (t: number) => {
         if (leftState === 2 && t < m) return deckZ * Math.max(0, t / m);
         if (rightState === 2 && t > M) return deckZ * Math.max(0, (1 - t) / m);
-        if (isArchedSpan) {
-          const midArc = Math.sin(Math.max(0, Math.min(1, t)) * Math.PI);
-          return deckZ - 0.8 + midArc * 1.4;
-        }
         return deckZ;
       };
       const uv = (t: number): [number, number] => (side === 1 ? [M, t] : [t, M]);
+      const shadeKey = side === 1 ? 'right' : 'none';
+      const modPost = getModularArchSprite('bridge_post', shadeKey);
+      const modFascia = getModularArchSprite('bridge_fascia_beam', shadeKey);
 
       // Support pilings dipping into the water
       const pilingTs: number[] = [];
-      if (leftState === 0) pilingTs.push(m + 0.04);
-      else if (leftState === 1) pilingTs.push(0.18);
+      if (leftState === 0) pilingTs.push(m + 0.05);
+      else if (leftState === 1) pilingTs.push(0.2);
       else pilingTs.push(0.28);
-      if (rightState === 0) pilingTs.push(M - 0.04);
-      else if (rightState === 1) pilingTs.push(0.82);
+      if (rightState === 0) pilingTs.push(M - 0.05);
+      else if (rightState === 1) pilingTs.push(0.8);
       else pilingTs.push(0.72);
 
-      ctx.strokeStyle = STORYBOOK_MATERIALS.oakShadow;
-      ctx.lineWidth = 2.1;
-      ctx.beginPath();
-      for (const pt of pilingTs) {
-        const [pu, pv] = uv(pt);
-        ctx.moveTo(bX(pu, pv), bY(pu, pv, zAtT(pt) - 0.5));
-        ctx.lineTo(bX(pu, pv), bY(pu, pv, -1.6));
+      if (modPost) {
+        const capCropY = Math.round(modPost.height * 0.24);
+        const bodyH = Math.max(1, modPost.height - capCropY);
+        const drawW = 2.8;
+        for (const pt of pilingTs) {
+          const [pu, pv] = uv(pt);
+          const px = bX(pu, pv);
+          const topY = bY(pu, pv, zAtT(pt) - 0.3);
+          const botY = bY(pu, pv, -2.2);
+          const drawH = Math.max(3.5, botY - topY);
+          ctx.drawImage(
+            modPost,
+            0,
+            capCropY,
+            modPost.width,
+            bodyH,
+            px - drawW * 0.5,
+            topY,
+            drawW,
+            drawH
+          );
+        }
+      } else {
+        ctx.strokeStyle = STORYBOOK_MATERIALS.oakShadow;
+        ctx.lineWidth = 2.1;
+        ctx.beginPath();
+        for (const pt of pilingTs) {
+          const [pu, pv] = uv(pt);
+          ctx.moveTo(bX(pu, pv), bY(pu, pv, zAtT(pt) - 0.3));
+          ctx.lineTo(bX(pu, pv), bY(pu, pv, -1.8));
+        }
+        ctx.stroke();
       }
-      ctx.stroke();
 
-      ctx.strokeStyle = 'rgba(242, 249, 247, 0.7)';
-      ctx.lineWidth = 0.9;
+      // Delicate water-contact sheen around submerged piling bases
+      ctx.strokeStyle = 'rgba(235, 247, 246, 0.45)';
+      ctx.lineWidth = 0.75;
       ctx.beginPath();
       for (const pt of pilingTs) {
         const [pu, pv] = uv(pt);
         const px = bX(pu, pv);
-        const py = bY(pu, pv, -1.4);
-        ctx.moveTo(px - 2.3, py);
-        ctx.lineTo(px + 2.3, py);
+        const py = bY(pu, pv, -1.9);
+        ctx.moveTo(px - 2.2, py);
+        ctx.lineTo(px + 2.2, py);
       }
       ctx.stroke();
 
-      // 3D fascia beam along the exposed edge following any shoreline ramp or gentle arch
+      // 3D fascia girder beam along the exposed edge following any gentle shoreline ramp
       const knots: number[] = [t0];
       if (t0 < m) knots.push(m);
-      if (isArchedSpan) knots.push(0.5);
       if (t1 > M) knots.push(M);
       knots.push(t1);
 
-      ctx.fillStyle = shadeHex(STORYBOOK_MATERIALS.oakShadow, slopeShade - 2);
-      ctx.beginPath();
-      for (let i = 0; i < knots.length; i++) {
-        const [fu, fv] = uv(knots[i]);
-        const z = zAtT(knots[i]);
-        if (i === 0) ctx.moveTo(bX(fu, fv), bY(fu, fv, z));
-        else ctx.lineTo(bX(fu, fv), bY(fu, fv, z));
+      if (modFascia) {
+        const girderH = 2.8;
+        const span = Math.max(0.01, t1 - t0);
+        ctx.save();
+        ctx.beginPath();
+        for (let i = 0; i < knots.length; i++) {
+          const [fu, fv] = uv(knots[i]);
+          const z = zAtT(knots[i]);
+          if (i === 0) ctx.moveTo(bX(fu, fv), bY(fu, fv, z));
+          else ctx.lineTo(bX(fu, fv), bY(fu, fv, z));
+        }
+        for (let i = knots.length - 1; i >= 0; i--) {
+          const [fu, fv] = uv(knots[i]);
+          const z = Math.max(0, zAtT(knots[i]) - girderH);
+          ctx.lineTo(bX(fu, fv), bY(fu, fv, z));
+        }
+        ctx.closePath();
+        ctx.clip();
+
+        for (let i = 0; i < knots.length - 1; i++) {
+          const ka = knots[i];
+          const kb = knots[i + 1];
+          if (kb - ka < 0.005) continue;
+          const [ua, va] = uv(ka);
+          const [ub, vb] = uv(kb);
+          const pA: ScreenPoint = { sx: bX(ua, va), sy: bY(ua, va, zAtT(ka)) + girderH };
+          const pB: ScreenPoint = { sx: bX(ub, vb), sy: bY(ub, vb, zAtT(kb)) + girderH };
+          const u0 = (ka - t0) / span;
+          const u1 = (kb - t0) / span;
+          drawShearedArchSprite(ctx, modFascia, pA, pB, 0, girderH, u0, u1);
+        }
+        ctx.restore();
+      } else {
+        ctx.fillStyle = shadeHex(STORYBOOK_MATERIALS.oakShadow, slopeShade - 2);
+        ctx.beginPath();
+        for (let i = 0; i < knots.length; i++) {
+          const [fu, fv] = uv(knots[i]);
+          const z = zAtT(knots[i]);
+          if (i === 0) ctx.moveTo(bX(fu, fv), bY(fu, fv, z));
+          else ctx.lineTo(bX(fu, fv), bY(fu, fv, z));
+        }
+        for (let i = knots.length - 1; i >= 0; i--) {
+          const [fu, fv] = uv(knots[i]);
+          const z = Math.max(0, zAtT(knots[i]) - 2.6);
+          ctx.lineTo(bX(fu, fv), bY(fu, fv, z));
+        }
+        ctx.closePath();
+        ctx.fill();
+        ctx.strokeStyle = STORYBOOK_INK_PRIMARY;
+        ctx.lineWidth = 0.7;
+        ctx.stroke();
       }
-      for (let i = knots.length - 1; i >= 0; i--) {
-        const [fu, fv] = uv(knots[i]);
-        const z = Math.max(0, zAtT(knots[i]) - 2.8);
-        ctx.lineTo(bX(fu, fv), bY(fu, fv, z));
-      }
-      ctx.closePath();
-      ctx.fill();
-      ctx.strokeStyle = STORYBOOK_INK_PRIMARY;
-      ctx.lineWidth = 0.7;
-      ctx.stroke();
     };
     if (s1 === 0) drawFrontEdgeStructure(1, s0, s2);
     if (s2 === 0) drawFrontEdgeStructure(2, s3, s1);
 
-    // 5. Timber Plank Deck (Central Hub [m..M]x[m..M] + Connected Arms + Solid 2x2 Corner Pockets)
+    // 4. Timber Plank Deck (Painter-ordered: Back Arms -> Central Hub + 2x2 Corners -> Front Arms)
+    // Planks always orient strictly perpendicular to the crossing axis across all 4 camera rotations!
     const deckLight = shadeHex(STORYBOOK_MATERIALS.oakHi, slopeShade);
     const deckAlt = shadeHex(STORYBOOK_MATERIALS.oakBase, slopeShade);
     const fillDeckQuad = (
@@ -1784,25 +1818,21 @@ export function drawGroundTile(
       z10: number,
       z11: number,
       z01: number,
-      color: string
+      color: string,
+      planksAlongV = false
     ) => {
       const p0 = { sx: bX(u0, v0), sy: bY(u0, v0, z00) };
       const p1 = { sx: bX(u1, v0), sy: bY(u1, v0, z10) };
       const p2 = { sx: bX(u1, v1), sy: bY(u1, v1, z11) };
       const p3 = { sx: bX(u0, v1), sy: bY(u0, v1, z01) };
+      const du = Math.max(0.18, (u1 - u0) * 0.9);
+      const dv = Math.max(0.18, (v1 - v0) * 0.9);
+      const shadeOverlay = color === deckAlt ? 'rgba(66, 40, 18, 0.10)' : 'rgba(255, 244, 224, 0.04)';
       if (
         !isSnowy &&
-        fillArchitecturalQuad(
-          ctx,
-          p0,
-          p1,
-          p2,
-          p3,
-          'mat_timber_planks',
-          Math.max(0.25, (u1 - u0) * 0.85),
-          Math.max(0.25, (v1 - v0) * 0.85),
-          color === deckAlt ? 'rgba(66, 40, 18, 0.14)' : 'rgba(255, 244, 224, 0.05)'
-        )
+        (planksAlongV
+          ? fillArchitecturalQuad(ctx, p0, p3, p2, p1, 'mat_timber_planks', dv, du, shadeOverlay)
+          : fillArchitecturalQuad(ctx, p0, p1, p2, p3, 'mat_timber_planks', du, dv, shadeOverlay))
       ) {
         return;
       }
@@ -1816,116 +1846,148 @@ export function drawGroundTile(
       ctx.fill();
     };
 
-    // Determine primary plank orientation for the central hub
+    // Determine primary travel axis: if walking along U, orient planks along V (perpendicular);
+    // if walking along V, orient planks along U (perpendicular). Prioritize bank-to-bank axis so
+    // double-wide / multi-wide parallel bridges keep all deck and ramp planks aligned!
+    const landV = s0 === 2 && s2 === 2;
+    const landU = s1 === 2 && s3 === 2;
+    const spansV = s0 > 0 && s2 > 0;
+    const spansU = s1 > 0 && s3 > 0;
     const uScore = (s1 > 0 ? 1 : 0) + (s3 > 0 ? 1 : 0) + (s1 === 1 ? 1 : 0) + (s3 === 1 ? 1 : 0);
     const vScore = (s0 > 0 ? 1 : 0) + (s2 > 0 ? 1 : 0) + (s0 === 1 ? 1 : 0) + (s2 === 1 ? 1 : 0);
-    const hubAlongU = uScore >= vScore;
+    const hubAlongU =
+      landV && !landU
+        ? false
+        : landU && !landV
+          ? true
+          : spansV && !spansU
+            ? false
+            : spansU && !spansV
+              ? true
+              : uScore >= vScore;
 
-    // Draw 4 crisp planks across the flat central hub [m..M] x [m..M]
-    const hubPlanks = 4;
-    for (let k = 0; k < hubPlanks; k++) {
-      const a0 = m + ((M - m) * k) / hubPlanks;
-      const a1 = m + ((M - m) * (k + 1)) / hubPlanks;
-      const col = k % 2 === 0 ? deckLight : deckAlt;
-      if (hubAlongU) {
-        fillDeckQuad(a0, m, deckZ, a1, M, deckZ, deckZ, deckZ, col);
-      } else {
-        fillDeckQuad(m, a0, deckZ, M, a1, deckZ, deckZ, deckZ, col);
-      }
-    }
+    // Extend land ramp lateral bounds to 0 / 1 when adjacent to a parallel bridge tile so
+    // double-wide and multi-wide bridges form one continuous ramp with zero notch cutouts!
+    const rampUMin = s3 === 1 ? 0 : m;
+    const rampUMax = s1 === 1 ? 1 : M;
+    const rampVMin = s0 === 1 ? 0 : m;
+    const rampVMax = s2 === 1 ? 1 : M;
 
-    // Fill solid corner pockets ONLY when forming a 2x2 wide bridge/dock (diagonal tile is also bridge)
-    if (s3 === 1 && s0 === 1 && diag0) fillDeckQuad(0, 0, deckZ, m, m, deckZ, deckZ, deckZ, deckAlt);
-    if (s0 === 1 && s1 === 1 && diag1) fillDeckQuad(M, 0, deckZ, 1, m, deckZ, deckZ, deckZ, deckAlt);
-    if (s1 === 1 && s2 === 1 && diag2) fillDeckQuad(M, M, deckZ, 1, 1, deckZ, deckZ, deckZ, deckAlt);
-    if (s2 === 1 && s3 === 1 && diag3) fillDeckQuad(0, M, deckZ, m, 1, deckZ, deckZ, deckZ, deckAlt);
-
-    // Draw each connected arm (level at deckZ for Bridge=1, sloped ramp to 0 for Land=2!)
-    const drawArm = (side: 0 | 1 | 2 | 3, state: number) => {
-      if (state === 0) return;
-      const zOuter = state === 2 ? 0 : deckZ;
+    // Draw a land shoreline ramp (state === 2) or bridge-to-bridge connector arm (state === 1)
+    const drawLandRamp = (side: 0 | 1 | 2 | 3) => {
       if (side === 0) {
-        fillDeckQuad(m, 0, zOuter, M, m, zOuter, deckZ, deckZ, deckAlt);
+        fillDeckQuad(rampUMin, 0, 0, rampUMax, m, 0, deckZ, deckZ, deckAlt, false);
       } else if (side === 1) {
-        fillDeckQuad(M, m, deckZ, 1, M, zOuter, zOuter, deckZ, deckLight);
+        fillDeckQuad(M, rampVMin, deckZ, 1, rampVMax, 0, 0, deckZ, deckLight, true);
       } else if (side === 2) {
-        fillDeckQuad(m, M, deckZ, M, 1, deckZ, zOuter, zOuter, deckLight);
+        fillDeckQuad(rampUMin, M, deckZ, rampUMax, 1, deckZ, 0, 0, deckLight, false);
       } else {
-        fillDeckQuad(0, m, zOuter, m, M, deckZ, deckZ, zOuter, deckAlt);
+        fillDeckQuad(0, rampVMin, 0, m, rampVMax, deckZ, deckZ, 0, deckAlt, true);
       }
-      // Grounded dark-timber abutment threshold sill where a land ramp meets dry earth
-      if (state === 2) {
-        ctx.fillStyle = '#5c3c20';
-        ctx.beginPath();
-        const sill = 0.045;
-        if (side === 0) {
-          ctx.moveTo(bX(m - 0.02, -0.02), bY(m - 0.02, -0.02, 0));
-          ctx.lineTo(bX(M + 0.02, -0.02), bY(M + 0.02, -0.02, 0));
-          ctx.lineTo(bX(M + 0.02, sill), bY(M + 0.02, sill, deckZ * (sill / m)));
-          ctx.lineTo(bX(m - 0.02, sill), bY(m - 0.02, sill, deckZ * (sill / m)));
-        } else if (side === 1) {
-          ctx.moveTo(bX(1.02, m - 0.02), bY(1.02, m - 0.02, 0));
-          ctx.lineTo(bX(1.02, M + 0.02), bY(1.02, M + 0.02, 0));
-          ctx.lineTo(bX(1 - sill, M + 0.02), bY(1 - sill, M + 0.02, deckZ * (sill / m)));
-          ctx.lineTo(bX(1 - sill, m - 0.02), bY(1 - sill, m - 0.02, deckZ * (sill / m)));
-        } else if (side === 2) {
-          ctx.moveTo(bX(m - 0.02, 1.02), bY(m - 0.02, 1.02, 0));
-          ctx.lineTo(bX(M + 0.02, 1.02), bY(M + 0.02, 1.02, 0));
-          ctx.lineTo(bX(M + 0.02, 1 - sill), bY(M + 0.02, 1 - sill, deckZ * (sill / m)));
-          ctx.lineTo(bX(m - 0.02, 1 - sill), bY(m - 0.02, 1 - sill, deckZ * (sill / m)));
-        } else {
-          ctx.moveTo(bX(-0.02, m - 0.02), bY(-0.02, m - 0.02, 0));
-          ctx.lineTo(bX(-0.02, M + 0.02), bY(-0.02, M + 0.02, 0));
-          ctx.lineTo(bX(sill, M + 0.02), bY(sill, M + 0.02, deckZ * (sill / m)));
-          ctx.lineTo(bX(sill, m - 0.02), bY(sill, m - 0.02, deckZ * (sill / m)));
-        }
-        ctx.closePath();
+      // Subtle illustrated timber abutment threshold where a land ramp meets dry earth
+      const sill = 0.036;
+      const sillZ = deckZ * (sill / m);
+      let sp0: ScreenPoint, sp1: ScreenPoint, sp2: ScreenPoint, sp3: ScreenPoint;
+      const alongV = side === 1 || side === 3;
+      const uPadL = s3 === 1 ? 0 : 0.01;
+      const uPadR = s1 === 1 ? 0 : 0.01;
+      const vPadT = s0 === 1 ? 0 : 0.01;
+      const vPadB = s2 === 1 ? 0 : 0.01;
+      if (side === 0) {
+        sp0 = { sx: bX(rampUMin - uPadL, -0.01), sy: bY(rampUMin - uPadL, -0.01, 0) };
+        sp1 = { sx: bX(rampUMax + uPadR, -0.01), sy: bY(rampUMax + uPadR, -0.01, 0) };
+        sp2 = { sx: bX(rampUMax + uPadR, sill), sy: bY(rampUMax + uPadR, sill, sillZ) };
+        sp3 = { sx: bX(rampUMin - uPadL, sill), sy: bY(rampUMin - uPadL, sill, sillZ) };
+      } else if (side === 1) {
+        sp0 = { sx: bX(1.01, rampVMin - vPadT), sy: bY(1.01, rampVMin - vPadT, 0) };
+        sp1 = { sx: bX(1.01, rampVMax + vPadB), sy: bY(1.01, rampVMax + vPadB, 0) };
+        sp2 = { sx: bX(1 - sill, rampVMax + vPadB), sy: bY(1 - sill, rampVMax + vPadB, sillZ) };
+        sp3 = { sx: bX(1 - sill, rampVMin - vPadT), sy: bY(1 - sill, rampVMin - vPadT, sillZ) };
+      } else if (side === 2) {
+        sp0 = { sx: bX(rampUMin - uPadL, 1.01), sy: bY(rampUMin - uPadL, 1.01, 0) };
+        sp1 = { sx: bX(rampUMax + uPadR, 1.01), sy: bY(rampUMax + uPadR, 1.01, 0) };
+        sp2 = { sx: bX(rampUMax + uPadR, 1 - sill), sy: bY(rampUMax + uPadR, 1 - sill, sillZ) };
+        sp3 = { sx: bX(rampUMin - uPadL, 1 - sill), sy: bY(rampUMin - uPadL, 1 - sill, sillZ) };
+      } else {
+        sp0 = { sx: bX(-0.01, rampVMin - vPadT), sy: bY(-0.01, rampVMin - vPadT, 0) };
+        sp1 = { sx: bX(-0.01, rampVMax + vPadB), sy: bY(-0.01, rampVMax + vPadB, 0) };
+        sp2 = { sx: bX(sill, rampVMax + vPadB), sy: bY(sill, rampVMax + vPadB, sillZ) };
+        sp3 = { sx: bX(sill, rampVMin - vPadT), sy: bY(sill, rampVMin - vPadT, sillZ) };
+      }
+      const spanLen = Math.max(0.4, alongV ? rampVMax - rampVMin : rampUMax - rampUMin);
+      const drewTex = alongV
+        ? fillArchitecturalQuad(ctx, sp0, sp3, sp2, sp1, 'mat_timber_planks', 0.16, spanLen * 0.9, 'rgba(58, 36, 18, 0.28)')
+        : fillArchitecturalQuad(ctx, sp0, sp1, sp2, sp3, 'mat_timber_planks', spanLen * 0.9, 0.16, 'rgba(58, 36, 18, 0.28)');
+      ctx.beginPath();
+      ctx.moveTo(sp0.sx, sp0.sy);
+      ctx.lineTo(sp1.sx, sp1.sy);
+      ctx.lineTo(sp2.sx, sp2.sy);
+      ctx.lineTo(sp3.sx, sp3.sy);
+      ctx.closePath();
+      if (!drewTex) {
+        ctx.fillStyle = STORYBOOK_MATERIALS.oakShadow;
         ctx.fill();
-        ctx.strokeStyle = '#3b2410';
-        ctx.lineWidth = 0.95;
-        ctx.stroke();
       }
+      ctx.strokeStyle = STORYBOOK_INK_DETAIL;
+      ctx.lineWidth = 0.6;
+      ctx.stroke();
     };
-    drawArm(0, s0);
-    drawArm(3, s3);
-    drawArm(1, s1);
-    drawArm(2, s2);
 
-    // Crisp sepia plank seams across the central hub & arm joints
+    // Back land ramps first (painter's order)
+    if (s0 === 2) drawLandRamp(0);
+    if (s3 === 2) drawLandRamp(3);
+
+    // Unified flat timber deck: merge central hub + bridge-to-bridge arms into ONE seamless quad
+    // whenever there is no concave open-water corner (true for all 1-wide, 2-wide, N-wide bridges & 2x2 docks!)
+    const hasConcaveCorner =
+      (s3 === 1 && s0 === 1 && !diag0) ||
+      (s0 === 1 && s1 === 1 && !diag1) ||
+      (s1 === 1 && s2 === 1 && !diag2) ||
+      (s2 === 1 && s3 === 1 && !diag3);
+
+    if (!hasConcaveCorner) {
+      fillDeckQuad(rampUMin, rampVMin, deckZ, rampUMax, rampVMax, deckZ, deckZ, deckZ, deckLight, hubAlongU);
+    } else {
+      if (s0 === 1) fillDeckQuad(m, 0, deckZ, M, m, deckZ, deckZ, deckZ, deckLight, hubAlongU);
+      if (s3 === 1) fillDeckQuad(0, m, deckZ, m, M, deckZ, deckZ, deckZ, deckLight, hubAlongU);
+      fillDeckQuad(m, m, deckZ, M, M, deckZ, deckZ, deckZ, deckLight, hubAlongU);
+      if (s3 === 1 && s0 === 1 && diag0) fillDeckQuad(0, 0, deckZ, m, m, deckZ, deckZ, deckZ, deckLight, hubAlongU);
+      if (s0 === 1 && s1 === 1 && diag1) fillDeckQuad(M, 0, deckZ, 1, m, deckZ, deckZ, deckZ, deckLight, hubAlongU);
+      if (s1 === 1 && s2 === 1 && diag2) fillDeckQuad(M, M, deckZ, 1, 1, deckZ, deckZ, deckZ, deckLight, hubAlongU);
+      if (s2 === 1 && s3 === 1 && diag3) fillDeckQuad(0, M, deckZ, m, 1, deckZ, deckZ, deckZ, deckLight, hubAlongU);
+      if (s1 === 1) fillDeckQuad(M, m, deckZ, 1, M, deckZ, deckZ, deckZ, deckLight, hubAlongU);
+      if (s2 === 1) fillDeckQuad(m, M, deckZ, M, 1, deckZ, deckZ, deckZ, deckLight, hubAlongU);
+    }
+
+    // Front land ramps last
+    if (s1 === 2) drawLandRamp(1);
+    if (s2 === 2) drawLandRamp(2);
+
+    // Subtle joint lines only where a sloped land ramp meets the flat central deck
     ctx.strokeStyle = STORYBOOK_INK_DETAIL;
-    ctx.lineWidth = 0.72;
+    ctx.lineWidth = 0.65;
     ctx.beginPath();
-    for (let k = 1; k < hubPlanks; k++) {
-      const a = m + ((M - m) * k) / hubPlanks;
-      if (hubAlongU) {
-        ctx.moveTo(bX(a, m), bY(a, m, deckZ));
-        ctx.lineTo(bX(a, M), bY(a, M, deckZ));
-      } else {
-        ctx.moveTo(bX(m, a), bY(m, a, deckZ));
-        ctx.lineTo(bX(M, a), bY(M, a, deckZ));
-      }
+    if (s0 === 2) {
+      ctx.moveTo(bX(rampUMin, m), bY(rampUMin, m, deckZ));
+      ctx.lineTo(bX(rampUMax, m), bY(rampUMax, m, deckZ));
     }
-    if (s0 > 0) {
-      ctx.moveTo(bX(m, m), bY(m, m, deckZ));
-      ctx.lineTo(bX(M, m), bY(M, m, deckZ));
+    if (s1 === 2) {
+      ctx.moveTo(bX(M, rampVMin), bY(M, rampVMin, deckZ));
+      ctx.lineTo(bX(M, rampVMax), bY(M, rampVMax, deckZ));
     }
-    if (s1 > 0) {
-      ctx.moveTo(bX(M, m), bY(M, m, deckZ));
-      ctx.lineTo(bX(M, M), bY(M, M, deckZ));
+    if (s2 === 2) {
+      ctx.moveTo(bX(rampUMin, M), bY(rampUMin, M, deckZ));
+      ctx.lineTo(bX(rampUMax, M), bY(rampUMax, M, deckZ));
     }
-    if (s2 > 0) {
-      ctx.moveTo(bX(m, M), bY(m, M, deckZ));
-      ctx.lineTo(bX(M, M), bY(M, M, deckZ));
-    }
-    if (s3 > 0) {
-      ctx.moveTo(bX(m, m), bY(m, m, deckZ));
-      ctx.lineTo(bX(m, M), bY(m, M, deckZ));
+    if (s3 === 2) {
+      ctx.moveTo(bX(m, rampVMin), bY(m, rampVMin, deckZ));
+      ctx.lineTo(bX(m, rampVMax), bY(m, rampVMax, deckZ));
     }
     ctx.stroke();
 
     // Wooden edge curb trim along open water sides
     ctx.strokeStyle = STORYBOOK_MATERIALS.oakShadow;
-    ctx.lineWidth = 1.25;
+    ctx.lineWidth = 1.1;
     ctx.beginPath();
     const traceCurb = (side: 0 | 1 | 2 | 3, leftState: number, rightState: number) => {
       const t0 = leftState === 0 ? m : 0;
@@ -1960,7 +2022,7 @@ export function drawGroundTile(
       surfaceConnMask,
       isSnowy,
       wear?.footingQuality ?? 100,
-      'back'
+      deferTrackRails ? 'none' : 'back'
     );
   }
 }
@@ -1987,68 +2049,114 @@ function drawBridgeSideRail(
   const bY = (u: number, v: number, z: number) =>
     (1 - u) * (1 - v) * q0.sy + u * (1 - v) * q1.sy + u * v * q2.sy + (1 - u) * v * q3.sy - z;
 
-  const m = 0.17;
+  const m = 0.2;
   const M = 1 - m;
-  const isArchedSpan = leftState === 2 && rightState === 2;
-  const deckZ = isArchedSpan ? 7.2 : 4.2;
-  const t0 = leftState === 0 ? m : 0;
-  const t1 = rightState === 0 ? M : 1;
-  const zAt = (t: number) => {
-    if (leftState === 2 && t < m) return deckZ * Math.max(0, t / m);
-    if (rightState === 2 && t > M) return deckZ * Math.max(0, (1 - t) / m);
-    if (isArchedSpan) {
-      const midArc = Math.sin(Math.max(0, Math.min(1, t)) * Math.PI);
-      return deckZ - 0.8 + midArc * 1.4;
-    }
+  const deckZ = 2.6;
+  const t0 = leftState === 0 ? m : leftState === 2 ? 0.05 : 0;
+  const t1 = rightState === 0 ? M : rightState === 2 ? 0.95 : 1;
+  // Level railing elevation keeps X-braced timber joinery crisp and unskewed across every span
+  const zRail = deckZ;
+  const zPostBase = (pt: number) => {
+    if (leftState === 2 && pt < m) return deckZ * Math.max(0.15, pt / m);
+    if (rightState === 2 && pt > M) return deckZ * Math.max(0.15, (1 - pt) / m);
     return deckZ;
   };
   const uv = (t: number): [number, number] =>
     side === 0 ? [t, m] : side === 1 ? [M, t] : side === 2 ? [t, M] : [m, t];
 
   const knots: number[] = [t0];
-  if (t0 < m) knots.push(m);
-  if (isArchedSpan) knots.push(0.5);
-  if (t1 > M) knots.push(M);
+  if (t0 < 0.5 && t1 > 0.5) knots.push(0.5);
   knots.push(t1);
 
   const traceRail = (zOffset: number) => {
     for (let i = 0; i < knots.length; i++) {
       const [ru, rv] = uv(knots[i]);
-      const z = zAt(knots[i]) + zOffset;
+      const z = zRail + zOffset;
       if (i === 0) ctx.moveTo(bX(ru, rv), bY(ru, rv, z));
       else ctx.lineTo(bX(ru, rv), bY(ru, rv, z));
     }
   };
 
-  // Slender storybook vertical balusters between main newel posts
+  const postTs = [
+    leftState === 0 ? m : leftState === 2 ? 0.05 : 0.14,
+    0.5,
+    rightState === 0 ? M : rightState === 2 ? 0.95 : 0.86,
+  ];
+
+  const isRightFacing = side === 1 || side === 3;
+  const modRail = getModularArchSprite('bridge_rail_seg', isRightFacing || isBack ? 'right' : 'none');
+  const modPost = getModularArchSprite('bridge_post', isBack ? 'right' : 'none');
+
+  if (modRail && modPost) {
+    const railH = 10.4;
+    const capTopZ = zRail + railH + 1.4;
+    const span = Math.max(0.01, t1 - t0);
+    const items: Array<{ sy: number; draw: () => void }> = [];
+
+    for (let i = 0; i < knots.length - 1; i++) {
+      const ka = knots[i];
+      const kb = knots[i + 1];
+      if (kb - ka < 0.005) continue;
+      const [ua, va] = uv(ka);
+      const [ub, vb] = uv(kb);
+      const pA: ScreenPoint = { sx: bX(ua, va), sy: bY(ua, va, zRail) };
+      const pB: ScreenPoint = { sx: bX(ub, vb), sy: bY(ub, vb, zRail) };
+      const u0 = (ka - t0) / span;
+      const u1 = (kb - t0) / span;
+      const midSy = (bY(ua, va, 0) + bY(ub, vb, 0)) * 0.5;
+      items.push({
+        sy: midSy,
+        draw: () => drawShearedArchSprite(ctx, modRail, pA, pB, 0, railH, u0, u1),
+      });
+    }
+
+    for (const pt of postTs) {
+      const [pu, pv] = uv(pt);
+      const zb = zPostBase(pt);
+      const pPost: ScreenPoint = { sx: bX(pu, pv), sy: bY(pu, pv, zb) };
+      // Align all newel post caps to the exact same level top elevation even when planted on shore banks
+      const postH = Math.max(11.6, (capTopZ - zb) / 0.94);
+      items.push({
+        sy: bY(pu, pv, 0) + 0.08,
+        draw: () => drawUprightArchPost(ctx, modPost, pPost, postH, 0.94),
+      });
+    }
+
+    items.sort((a, b) => a.sy - b.sy);
+    for (const item of items) item.draw();
+
+    if (isSnowy) {
+      ctx.strokeStyle = 'rgba(244, 250, 255, 0.82)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      traceRail(railH + 0.2);
+      ctx.stroke();
+    }
+    return;
+  }
+
+  // Procedural fallback before atlas loads: slender vertical balusters + newel posts + handrails
   ctx.strokeStyle = STORYBOOK_INK_PRIMARY;
   ctx.lineWidth = 0.85;
   ctx.beginPath();
   for (const bt of [0.28, 0.4, 0.6, 0.72]) {
     if (bt < t0 || bt > t1) continue;
     const [bu, bv] = uv(bt);
-    const bz = zAt(bt);
     const bx = bX(bu, bv);
-    ctx.moveTo(bx, bY(bu, bv, bz + 0.4));
-    ctx.lineTo(bx, bY(bu, bv, bz + 7.2));
+    ctx.moveTo(bx, bY(bu, bv, zRail + 0.4));
+    ctx.lineTo(bx, bY(bu, bv, zRail + 7.2));
   }
   ctx.stroke();
 
-  // Main newel posts with fine sepia ink casing
-  const postTs = [
-    leftState === 0 ? m : leftState === 2 ? 0.03 : 0.14,
-    0.5,
-    rightState === 0 ? M : rightState === 2 ? 0.97 : 0.86,
-  ];
   ctx.strokeStyle = STORYBOOK_INK_PRIMARY;
   ctx.lineWidth = 2.4;
   ctx.beginPath();
   for (const pt of postTs) {
     const [pu, pv] = uv(pt);
-    const zBase = zAt(pt);
+    const zBase = zPostBase(pt);
     const px = bX(pu, pv);
     ctx.moveTo(px, bY(pu, pv, zBase - 0.3));
-    ctx.lineTo(px, bY(pu, pv, zBase + 8.0));
+    ctx.lineTo(px, bY(pu, pv, zRail + 8.0));
   }
   ctx.stroke();
   ctx.strokeStyle = isBack ? STORYBOOK_MATERIALS.oakShadow : STORYBOOK_MATERIALS.oakBase;
@@ -2056,10 +2164,10 @@ function drawBridgeSideRail(
   ctx.beginPath();
   for (const pt of postTs) {
     const [pu, pv] = uv(pt);
-    const zBase = zAt(pt);
+    const zBase = zPostBase(pt);
     const px = bX(pu, pv);
     ctx.moveTo(px, bY(pu, pv, zBase - 0.1));
-    ctx.lineTo(px, bY(pu, pv, zBase + 7.6));
+    ctx.lineTo(px, bY(pu, pv, zRail + 7.6));
   }
   ctx.stroke();
 
@@ -2108,9 +2216,9 @@ function drawBridgeInnerCornerRail(
   const bY = (u: number, v: number, z: number) =>
     (1 - u) * (1 - v) * q0.sy + u * (1 - v) * q1.sy + u * v * q2.sy + (1 - u) * v * q3.sy - z;
 
-  const m = 0.18;
+  const m = 0.2;
   const M = 1 - m;
-  const deckZ = 3.6;
+  const deckZ = 2.6;
   const pts: [[number, number], [number, number], [number, number]] =
     corner === 0
       ? [[0, m], [m, m], [m, 0]]
@@ -2120,7 +2228,51 @@ function drawBridgeInnerCornerRail(
           ? [[1, M], [M, M], [M, 1]]
           : [[m, 1], [m, M], [0, M]];
 
-  // Corner post
+  const modRailSun = getModularArchSprite('bridge_rail_seg', isBack ? 'right' : 'none');
+  const modRailShade = getModularArchSprite('bridge_rail_seg', 'right');
+  const modPost = getModularArchSprite('bridge_post', isBack ? 'right' : 'none');
+
+  if (modRailSun && modRailShade && modPost) {
+    const railH = 10.4;
+    const postH = 12.6;
+    const p0: ScreenPoint = { sx: bX(pts[0][0], pts[0][1]), sy: bY(pts[0][0], pts[0][1], deckZ) };
+    const p1: ScreenPoint = { sx: bX(pts[1][0], pts[1][1]), sy: bY(pts[1][0], pts[1][1], deckZ) };
+    const p2: ScreenPoint = { sx: bX(pts[2][0], pts[2][1]), sy: bY(pts[2][0], pts[2][1], deckZ) };
+    const arm0Right = (p1.sx - p0.sx) * (p1.sy - p0.sy) < 0;
+    const arm1Right = (p2.sx - p1.sx) * (p2.sy - p1.sy) < 0;
+
+    const items: Array<{ sy: number; draw: () => void }> = [
+      {
+        sy: (bY(pts[0][0], pts[0][1], 0) + bY(pts[1][0], pts[1][1], 0)) * 0.5,
+        draw: () =>
+          drawShearedArchSprite(ctx, arm0Right ? modRailShade : modRailSun, p0, p1, 0, railH, 0, 0.34),
+      },
+      {
+        sy: (bY(pts[1][0], pts[1][1], 0) + bY(pts[2][0], pts[2][1], 0)) * 0.5,
+        draw: () =>
+          drawShearedArchSprite(ctx, arm1Right ? modRailShade : modRailSun, p1, p2, 0, railH, 0, 0.34),
+      },
+      {
+        sy: bY(pts[1][0], pts[1][1], 0) + 0.08,
+        draw: () => drawUprightArchPost(ctx, modPost, p1, postH, 0.94),
+      },
+    ];
+    items.sort((a, b) => a.sy - b.sy);
+    for (const item of items) item.draw();
+
+    if (isSnowy) {
+      ctx.strokeStyle = 'rgba(244, 250, 255, 0.82)';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(p0.sx, p0.sy - railH - 0.2);
+      ctx.lineTo(p1.sx, p1.sy - railH - 0.2);
+      ctx.lineTo(p2.sx, p2.sy - railH - 0.2);
+      ctx.stroke();
+    }
+    return;
+  }
+
+  // Procedural fallback before atlas loads
   const [cu, cv] = pts[1];
   ctx.strokeStyle = isBack ? '#57361a' : '#653f20';
   ctx.lineWidth = 2.1;
@@ -2505,7 +2657,9 @@ export function drawWebGLSurfaceDetails(
       ctx.stroke();
     }
   } else if (surface === 'track_turf' || surface === 'track_dirt') {
-    drawRaceTrackSurfaceOverlay(ctx, quad, surface, surfaceConnMask, isSnowy, footingQuality, 'back');
+    // Pass 1 renders only the flat turf/dirt track markings; both back and front raised rails
+    // draw inside Pass 2 in strict tile depth order so corner rails never interleave backwards.
+    drawRaceTrackSurfaceOverlay(ctx, quad, surface, surfaceConnMask, isSnowy, footingQuality, 'none');
   }
 }
 
@@ -2559,9 +2713,18 @@ function drawRaceTrackRailsPass(
   const isTurf = surface === 'track_turf';
   const corner = detectRaceTrackCorner(surfaceConnMask);
 
-  // Chest-height championship running rail (~9.6px matching ~1.05m rail next to 37px horses & 12px arena rails)
+  // Chest-height championship running rail (~10.8px matching ~1.05m rail next to 37px horses & 12px arena rails)
   const railLift = 9.6;
   const midLift = 4.8;
+  const railZBot = 2.6;
+  const railZTop = 10.8;
+  const postH = 12.6;
+
+  const modSegSun = getModularArchSprite('track_rail_seg', 'none');
+  const modSegShade = getModularArchSprite('track_rail_seg', 'right');
+  const modPostSun = getModularArchSprite('track_rail_post', 'none');
+  const modPostShade = getModularArchSprite('track_rail_post', 'right');
+  const hasIllustrated = Boolean(modSegSun && modSegShade && modPostSun && modPostShade);
 
   const strokeCornerArc = (
     pu: number,
@@ -2593,13 +2756,122 @@ function drawRaceTrackRailsPass(
     steps = 12
   ) => {
     // Soft ground shadow directly beneath the curved rail
-    ctx.strokeStyle = isTurf ? 'rgba(18, 52, 22, 0.30)' : 'rgba(68, 40, 18, 0.28)';
+    ctx.strokeStyle = isTurf ? 'rgba(18, 52, 22, 0.28)' : 'rgba(68, 40, 18, 0.26)';
     ctx.lineWidth = 2.6;
     ctx.beginPath();
     strokeCornerArc(pu, pv, a0, a1, rad, -1.2, steps);
     ctx.stroke();
 
-    // Sturdy vertical white posts rising to full rail height
+    if (hasIllustrated) {
+      // Tight inner oval corner (rad < 0.2): draw 2 clean arms meeting inside a crisp corner post
+      // sorted strictly by screen Y so there is zero vertical slit or degenerate 1px chord.
+      if (rad < 0.2) {
+        const aMid = (a0 + a1) * 0.5;
+        const p0: ScreenPoint = {
+          sx: rX(pu + Math.cos(a0) * rad, pv + Math.sin(a0) * rad),
+          sy: rY(pu + Math.cos(a0) * rad, pv + Math.sin(a0) * rad),
+        };
+        const pM: ScreenPoint = {
+          sx: rX(pu + Math.cos(aMid) * rad, pv + Math.sin(aMid) * rad),
+          sy: rY(pu + Math.cos(aMid) * rad, pv + Math.sin(aMid) * rad),
+        };
+        const p1: ScreenPoint = {
+          sx: rX(pu + Math.cos(a1) * rad, pv + Math.sin(a1) * rad),
+          sy: rY(pu + Math.cos(a1) * rad, pv + Math.sin(a1) * rad),
+        };
+        const shade0 = (pM.sx - p0.sx) * (pM.sy - p0.sy) < 0;
+        const shade1 = (p1.sx - pM.sx) * (p1.sy - pM.sy) < 0;
+        const cornerItems: Array<{ sy: number; draw: () => void }> = [
+          {
+            sy: (p0.sy + pM.sy) * 0.5,
+            draw: () =>
+              drawShearedArchSprite(ctx, shade0 ? modSegShade! : modSegSun!, p0, pM, railZBot, railZTop, 0, 0.25),
+          },
+          {
+            sy: (pM.sy + p1.sy) * 0.5,
+            draw: () =>
+              drawShearedArchSprite(ctx, shade1 ? modSegShade! : modSegSun!, pM, p1, railZBot, railZTop, 0.75, 1),
+          },
+          {
+            sy: pM.sy + 0.05,
+            draw: () => drawUprightArchPost(ctx, modPostSun!, pM, postH, 0.94),
+          },
+        ];
+        cornerItems.sort((a, b) => a.sy - b.sy);
+        for (const item of cornerItems) item.draw();
+        return;
+      }
+
+      // 1. Illustrated upright domed white posts along the outer sweeping curve
+      const postPts: Array<{ pt: ScreenPoint; shade: boolean }> = [];
+      for (const f of postFracs) {
+        const a = a0 + (a1 - a0) * f;
+        const u = pu + Math.cos(a) * rad;
+        const v = pv + Math.sin(a) * rad;
+        const aPrev = a - 0.03;
+        const aNext = a + 0.03;
+        const dx = rX(pu + Math.cos(aNext) * rad, pv + Math.sin(aNext) * rad) -
+          rX(pu + Math.cos(aPrev) * rad, pv + Math.sin(aPrev) * rad);
+        const dy = rY(pu + Math.cos(aNext) * rad, pv + Math.sin(aNext) * rad) -
+          rY(pu + Math.cos(aPrev) * rad, pv + Math.sin(aPrev) * rad);
+        postPts.push({ pt: { sx: rX(u, v), sy: rY(u, v) }, shade: dx * dy < 0 });
+      }
+      postPts.sort((a, b) => a.pt.sy - b.pt.sy);
+      for (const p of postPts) {
+        drawUprightArchPost(ctx, p.shade ? modPostShade! : modPostSun!, p.pt, postH, 0.94);
+      }
+
+      // 2. Smooth piecewise-sheared illustrated running rail sweeping around the curve
+      const segs = Math.max(4, Math.round(steps * 0.65));
+      const dA = (a1 - a0) / segs;
+      const overlap = dA * 0.06;
+      const chords: Array<{
+        pA: ScreenPoint;
+        pB: ScreenPoint;
+        u0: number;
+        u1: number;
+        shade: boolean;
+        midSy: number;
+      }> = [];
+      for (let i = 0; i < segs; i++) {
+        const aa = a0 + dA * i - (i > 0 ? overlap : 0);
+        const ab = a0 + dA * (i + 1) + (i < segs - 1 ? overlap : 0);
+        const pA: ScreenPoint = {
+          sx: rX(pu + Math.cos(aa) * rad, pv + Math.sin(aa) * rad),
+          sy: rY(pu + Math.cos(aa) * rad, pv + Math.sin(aa) * rad),
+        };
+        const pB: ScreenPoint = {
+          sx: rX(pu + Math.cos(ab) * rad, pv + Math.sin(ab) * rad),
+          sy: rY(pu + Math.cos(ab) * rad, pv + Math.sin(ab) * rad),
+        };
+        const dx = pB.sx - pA.sx;
+        const dy = pB.sy - pA.sy;
+        chords.push({
+          pA,
+          pB,
+          u0: i / segs,
+          u1: (i + 1) / segs,
+          shade: dx * dy < 0,
+          midSy: (pA.sy + pB.sy) * 0.5,
+        });
+      }
+      chords.sort((a, b) => a.midSy - b.midSy);
+      for (const ch of chords) {
+        drawShearedArchSprite(
+          ctx,
+          ch.shade ? modSegShade! : modSegSun!,
+          ch.pA,
+          ch.pB,
+          railZBot,
+          railZTop,
+          ch.u0,
+          ch.u1
+        );
+      }
+      return;
+    }
+
+    // Procedural fallback before atlas loads
     ctx.strokeStyle = STORYBOOK_INK_PRIMARY;
     ctx.lineWidth = 2.4;
     ctx.lineCap = 'round';
@@ -2666,14 +2938,32 @@ function drawRaceTrackRailsPass(
             : [inset, 0.0, inset, 1.0];
 
     // Soft ground shadow
-    ctx.strokeStyle = isTurf ? 'rgba(18, 52, 22, 0.30)' : 'rgba(68, 40, 18, 0.28)';
+    ctx.strokeStyle = isTurf ? 'rgba(18, 52, 22, 0.28)' : 'rgba(68, 40, 18, 0.26)';
     ctx.lineWidth = 2.6;
     ctx.beginPath();
     ctx.moveTo(rX(uA, vA), rY(uA, vA) + 1.2);
     ctx.lineTo(rX(uB, vB), rY(uB, vB) + 1.2);
     ctx.stroke();
 
-    // Sturdy vertical white posts
+    if (hasIllustrated) {
+      const pA: ScreenPoint = { sx: rX(uA, vA), sy: rY(uA, vA) };
+      const pB: ScreenPoint = { sx: rX(uB, vB), sy: rY(uB, vB) };
+      const isRightFacing = (pB.sx - pA.sx) * (pB.sy - pA.sy) < 0;
+      const segSprite = isRightFacing ? modSegShade! : modSegSun!;
+      const postSprite = isRightFacing ? modPostShade! : modPostSun!;
+
+      // Illustrated domed posts along the straightaway
+      for (const f of [0.16, 0.5, 0.84]) {
+        const pu = uA + (uB - uA) * f;
+        const pv = vA + (vB - vA) * f;
+        drawUprightArchPost(ctx, postSprite, { sx: rX(pu, pv), sy: rY(pu, pv) }, postH, 0.94);
+      }
+      // Illustrated two-bar championship white running rail across the full tile edge
+      drawShearedArchSprite(ctx, segSprite, pA, pB, railZBot, railZTop);
+      return;
+    }
+
+    // Procedural fallback before atlas loads
     ctx.strokeStyle = STORYBOOK_INK_PRIMARY;
     ctx.lineWidth = 2.4;
     ctx.lineCap = 'round';
@@ -2782,6 +3072,19 @@ function drawRaceTrackRailsPass(
 }
 
 /**
+ * Draw the background/upper running rails of a race track tile at the start of Pass 2
+ * (in exact back-to-front tile depth order, behind objects & galloping horses on this tile!).
+ */
+export function drawRaceTrackBackRail(
+  ctx: CanvasRenderingContext2D,
+  quad: [ScreenPoint, ScreenPoint, ScreenPoint, ScreenPoint],
+  surface: 'track_turf' | 'track_dirt',
+  surfaceConnMask: number
+): void {
+  drawRaceTrackRailsPass(ctx, quad, surface, surfaceConnMask, 'back');
+}
+
+/**
  * Draw the foreground/lower running rails of a race track tile in Pass 2 so galloping horses
  * pass cleanly BEHIND the front rail and IN FRONT OF the back rail!
  */
@@ -2797,7 +3100,7 @@ export function drawRaceTrackFrontRail(
 /**
  * Draw championship Derby Turf mowed stripes (with seamless palindromic 5-stripe sweeping
  * concentric curves around every 90° turn!), harrowed dirt lanes, curved centerline furlong
- * guides, and back-side raised white running rails. Shared by both WebGL2 and Canvas2D.
+ * guides, and optional raised white running rails. Shared by both WebGL2 and Canvas2D.
  */
 function drawRaceTrackSurfaceOverlay(
   ctx: CanvasRenderingContext2D,
@@ -2806,7 +3109,7 @@ function drawRaceTrackSurfaceOverlay(
   surfaceConnMask: number,
   isSnowy: boolean,
   footingQuality: number,
-  railPass: 'back' | 'all' = 'back'
+  railPass: 'none' | 'back' | 'all' = 'back'
 ): void {
   const q0 = quad[0], q1 = quad[1], q2 = quad[2], q3 = quad[3];
   const rX = (u: number, v: number) =>
@@ -2999,8 +3302,10 @@ function drawRaceTrackSurfaceOverlay(
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // Back-side championship running rails (drawn behind galloping horses; front rails draw in Pass 2!)
-  drawRaceTrackRailsPass(ctx, quad, surface, surfaceConnMask, railPass);
+  // Optional raised running rails (skipped in Pass 1 when Pass 2 draws both back & front in depth order)
+  if (railPass !== 'none') {
+    drawRaceTrackRailsPass(ctx, quad, surface, surfaceConnMask, railPass);
+  }
 
   // Directional hoof divots / churned ruts when track needs maintenance
   if (footingQuality < 65) {

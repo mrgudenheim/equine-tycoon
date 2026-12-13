@@ -1,24 +1,24 @@
 {
   "name": "architecture_modular",
   "version": 1,
-  "width": 976,
-  "height": 528,
+  "width": 1008,
+  "height": 576,
   "tiers": {
     "2x": {
       "file": "architecture_modular.webp",
       "maskFile": "architecture_modular_mask.webp",
-      "width": 976,
-      "height": 528,
+      "width": 1008,
+      "height": 576,
       "scale": 2,
-      "bytes": 169202
+      "bytes": 192196
     },
     "1x": {
       "file": "architecture_modular_1x.webp",
       "maskFile": "architecture_modular_mask_1x.webp",
-      "width": 488,
-      "height": 264,
+      "width": 504,
+      "height": 288,
       "scale": 1,
-      "bytes": 61894
+      "bytes": 69438
     }
   },
   "frames": {
@@ -187,9 +187,31 @@
       "anchorY": 1,
       "kind": "structure"
     },
-    "post_wood": {
+    "bridge_post": {
       "x": 934,
       "y": 180,
+      "w": 31,
+      "h": 112,
+      "logicalW": 11.07,
+      "logicalH": 40,
+      "anchorX": 0.5,
+      "anchorY": 0.94,
+      "kind": "structure"
+    },
+    "track_rail_post": {
+      "x": 971,
+      "y": 180,
+      "w": 22,
+      "h": 112,
+      "logicalW": 7.86,
+      "logicalH": 40,
+      "anchorX": 0.5,
+      "anchorY": 0.94,
+      "kind": "structure"
+    },
+    "post_wood": {
+      "x": 6,
+      "y": 334,
       "w": 26,
       "h": 110,
       "logicalW": 9.45,
@@ -199,7 +221,7 @@
       "kind": "structure"
     },
     "stall_wall_front_left": {
-      "x": 6,
+      "x": 38,
       "y": 334,
       "w": 72,
       "h": 95,
@@ -210,7 +232,7 @@
       "kind": "structure"
     },
     "stall_wall_front_right": {
-      "x": 84,
+      "x": 116,
       "y": 334,
       "w": 72,
       "h": 94,
@@ -221,7 +243,7 @@
       "kind": "structure"
     },
     "stall_dutch_door": {
-      "x": 162,
+      "x": 194,
       "y": 334,
       "w": 120,
       "h": 94,
@@ -232,7 +254,7 @@
       "kind": "structure"
     },
     "stall_bedding": {
-      "x": 288,
+      "x": 320,
       "y": 334,
       "w": 160,
       "h": 92,
@@ -243,7 +265,7 @@
       "kind": "structure"
     },
     "fence_stone_seg": {
-      "x": 454,
+      "x": 486,
       "y": 334,
       "w": 164,
       "h": 81,
@@ -254,7 +276,7 @@
       "kind": "structure"
     },
     "fence_wood_seg": {
-      "x": 624,
+      "x": 656,
       "y": 334,
       "w": 157,
       "h": 80,
@@ -265,7 +287,7 @@
       "kind": "structure"
     },
     "fence_white_seg": {
-      "x": 787,
+      "x": 819,
       "y": 334,
       "w": 160,
       "h": 80,
@@ -277,7 +299,7 @@
     },
     "roof_gable_finial": {
       "x": 6,
-      "y": 435,
+      "y": 450,
       "w": 168,
       "h": 77,
       "logicalW": 74,
@@ -288,7 +310,7 @@
     },
     "arena_rail_seg": {
       "x": 180,
-      "y": 435,
+      "y": 450,
       "w": 163,
       "h": 76,
       "logicalW": 68.63,
@@ -297,9 +319,42 @@
       "anchorY": 1,
       "kind": "structure"
     },
-    "roof_ridge_cap": {
+    "bridge_rail_seg": {
       "x": 349,
-      "y": 435,
+      "y": 450,
+      "w": 180,
+      "h": 57,
+      "logicalW": 72,
+      "logicalH": 22.8,
+      "anchorX": 0.5,
+      "anchorY": 1,
+      "kind": "structure"
+    },
+    "track_rail_seg": {
+      "x": 535,
+      "y": 450,
+      "w": 176,
+      "h": 44,
+      "logicalW": 72,
+      "logicalH": 18,
+      "anchorX": 0.5,
+      "anchorY": 1,
+      "kind": "structure"
+    },
+    "bridge_fascia_beam": {
+      "x": 717,
+      "y": 450,
+      "w": 176,
+      "h": 26,
+      "logicalW": 72,
+      "logicalH": 10.64,
+      "anchorX": 0.5,
+      "anchorY": 0.5,
+      "kind": "structure"
+    },
+    "roof_ridge_cap": {
+      "x": 6,
+      "y": 533,
       "w": 168,
       "h": 22,
       "logicalW": 76,
@@ -309,8 +364,8 @@
       "kind": "structure"
     },
     "roof_bargeboard": {
-      "x": 523,
-      "y": 435,
+      "x": 180,
+      "y": 533,
       "w": 168,
       "h": 20,
       "logicalW": 76,

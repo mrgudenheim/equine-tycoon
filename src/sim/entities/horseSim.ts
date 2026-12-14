@@ -414,6 +414,90 @@ export function validateHorseAssignments(world: WorldState): void {
   }
 }
 
+function isTileFlatForSleep(world: WorldState, tx: number, ty: number): boolean {
+  const tile = world.tiles[ty]?.[tx];
+  if (!tile || tile.surface !== 'grass' || tile.object !== null) return false;
+  const h00 = world.heights[ty]?.[tx];
+  const h10 = world.heights[ty]?.[tx + 1];
+  const h01 = world.heights[ty + 1]?.[tx];
+  const h11 = world.heights[ty + 1]?.[tx + 1];
+  return h00 !== undefined && h00 === h10 && h00 === h01 && h00 === h11;
+}
+
+function isPastureHayStocked(world: WorldState): boolean {
+  const inv = world.feedInventory;
+  if (!inv) return true;
+  return (inv.grass_hay ?? 0) + (inv.alfalfa ?? 0) > 0;
+}
+
+/**
+ * Check if a tile at (tx, ty) is cardinally adjacent to a stocked, non-blocked `hay_feeder`
+ * inside `pasture`, returning the feeder tile & facing direction toward it.
+ */
+function findAdjacentStockedHayFeeder(
+  world: WorldState,
+  pasture: PastureFacility,
+  tx: number,
+  ty: number
+): { fx: number; fy: number; facing: Rotation } | null {
+  if (!isPastureHayStocked(world)) return null;
+  const dirs: [number, number][] = [
+    [1, 0],
+    [0, 1],
+    [-1, 0],
+    [0, -1],
+  ];
+  for (const [dx, dy] of dirs) {
+    const fx = tx + dx;
+    const fy = ty + dy;
+    const obj = world.tiles[fy]?.[fx]?.object;
+    if (!obj || obj.type !== 'hay_feeder') continue;
+    if (pasture.blockedTiles?.some((bt) => bt.x === fx && bt.y === fy)) continue;
+    if (!pasture.tiles.some((pt) => pt.x === fx && pt.y === fy)) continue;
+    return { fx, fy, facing: directionToFacing(dx, dy) };
+  }
+  return null;
+}
+
+/**
+ * Find the nearest open walkable standing tile inside `pasture` adjacent to a stocked `hay_feeder`.
+ */
+function findStockedHayFeederSpotInPasture(
+  world: WorldState,
+  pasture: PastureFacility,
+  fromX: number,
+  fromY: number
+): { x: number; y: number; facing: Rotation } | null {
+  if (!isPastureHayStocked(world)) return null;
+  const tileSet = new Set(pasture.tiles.map((c) => `${c.x},${c.y}`));
+  const dirs: [number, number][] = [
+    [1, 0],
+    [0, 1],
+    [-1, 0],
+    [0, -1],
+  ];
+  let best: { x: number; y: number; facing: Rotation; dist: number } | null = null;
+  for (const c of pasture.tiles) {
+    const obj = world.tiles[c.y]?.[c.x]?.object;
+    if (!obj || obj.type !== 'hay_feeder') continue;
+    if (pasture.blockedTiles?.some((bt) => bt.x === c.x && bt.y === c.y)) continue;
+    for (const [dx, dy] of dirs) {
+      const sx = c.x + dx;
+      const sy = c.y + dy;
+      if (!tileSet.has(`${sx},${sy}`)) continue;
+      const standObj = world.tiles[sy]?.[sx]?.object?.type;
+      if (isPathBlockingObject(standObj) || isPastureFixtureObstacle(standObj) || standObj === 'run_in_shed') {
+        continue;
+      }
+      const d = Math.hypot(sx + 0.5 - fromX, sy + 0.5 - fromY);
+      if (!best || d < best.dist) {
+        best = { x: sx, y: sy, facing: directionToFacing(c.x - sx, c.y - sy), dist: d };
+      }
+    }
+  }
+  return best ? { x: best.x, y: best.y, facing: best.facing } : null;
+}
+
 function directionToFacing(dx: number, dy: number): Rotation {
   if (Math.abs(dx) >= Math.abs(dy)) {
     return dx >= 0 ? 1 : 3;
@@ -631,28 +715,90 @@ export function stepHorses(world: WorldState, stepFactor: number): void {
               (horse.gait === 'canter' ? 0.56 : horse.gait === 'trot' ? 0.45 : 0.28) * stepFactor;
           }
         } else {
+          const isWetWeather = world.weather === 'rainy' || world.weather === 'snowy';
+          const isNightTime = world.clock.tickInDay >= TICKS_PER_DAY * 0.8;
+
+          // Wake sleeping horses immediately if rain/snow starts or night arrives
+          if (horse.gait === 'sleep' && (isWetWeather || isNightTime)) {
+            horse.gait = 'idle';
+            horse.idleTicks = 6;
+          }
+
+          // Stop hay-feeder eating if feeder emptied or horse is full
+          const adjFeeder = findAdjacentStockedHayFeeder(world, pasture, curTileX, curTileY);
+          if (horse.gait === 'eat_hay' && (!adjFeeder || horse.needs.hunger >= 95)) {
+            horse.gait = 'idle';
+            horse.idleTicks = 8;
+          }
+
+          // If horse just arrived adjacent to a stocked hay feeder while hungry, begin eating hay!
+          if (
+            adjFeeder &&
+            horse.gait !== 'eat_hay' &&
+            horse.gait !== 'sleep' &&
+            horse.needs.hunger < 88 &&
+            (horse.gait === 'walk' || horse.gait === 'trot' || horse.gait === 'canter')
+          ) {
+            horse.gait = 'eat_hay';
+            horse.facing = adjFeeder.facing;
+            horse.idleTicks = 24 + Math.floor(Math.random() * 20);
+          }
+
           horse.idleTicks -= stepFactor;
-          horse.animPhase += 0.08 * stepFactor;
+          horse.animPhase +=
+            (horse.gait === 'eat_hay' ? 0.14 : horse.gait === 'sleep' ? 0.07 : 0.09) * stepFactor;
+
           if (horse.idleTicks <= 0) {
-            const roll = Math.random();
-            if (roll < 0.45) {
-              horse.gait = 'graze';
-              horse.idleTicks = 18 + Math.floor(Math.random() * 24);
-            } else if (roll < 0.65) {
-              horse.gait = 'idle';
-              horse.idleTicks = 12 + Math.floor(Math.random() * 16);
-            } else {
-              const dest = findPastureSpawnTile(world, pasture);
-              horse.targetX = dest.x + 0.25 + Math.random() * 0.5;
-              horse.targetY = dest.y + 0.25 + Math.random() * 0.5;
-              if (horse.needs.energy > 75 && Math.random() < 0.22) {
-                horse.gait = 'canter';
-              } else if (horse.needs.energy > 65 && Math.random() < 0.28) {
-                horse.gait = 'trot';
+            const canSleepHere = !isWetWeather && !isNightTime && isTileFlatForSleep(world, curTileX, curTileY);
+            const isSunnyAfternoon =
+              world.weather === 'sunny' &&
+              world.clock.tickInDay >= TICKS_PER_DAY * 0.35 &&
+              world.clock.tickInDay < TICKS_PER_DAY * 0.78;
+            const haySpot =
+              horse.needs.hunger < 84
+                ? findStockedHayFeederSpotInPasture(world, pasture, horse.x, horse.y)
+                : null;
+
+            // Priority 1: Hungry pasture horses seek out a stocked hay feeder
+            if (haySpot && (horse.needs.hunger < 72 || Math.random() < 0.45)) {
+              if (haySpot.x === curTileX && haySpot.y === curTileY) {
+                horse.gait = 'eat_hay';
+                horse.facing = haySpot.facing;
+                horse.idleTicks = 24 + Math.floor(Math.random() * 20);
               } else {
+                horse.targetX = haySpot.x + 0.5;
+                horse.targetY = haySpot.y + 0.5;
                 horse.gait = 'walk';
+                horse.idleTicks = 10;
               }
-              horse.idleTicks = 10;
+            // Priority 2: Tired or relaxed sunny-afternoon horses nap on flat grass
+            } else if (
+              canSleepHere &&
+              (horse.needs.energy < 55 || (isSunnyAfternoon && Math.random() < 0.22))
+            ) {
+              horse.gait = 'sleep';
+              horse.idleTicks = 34 + Math.floor(Math.random() * 28);
+            } else {
+              const roll = Math.random();
+              if (roll < 0.42) {
+                horse.gait = 'graze';
+                horse.idleTicks = 18 + Math.floor(Math.random() * 24);
+              } else if (roll < 0.62) {
+                horse.gait = 'idle';
+                horse.idleTicks = 12 + Math.floor(Math.random() * 16);
+              } else {
+                const dest = findPastureSpawnTile(world, pasture);
+                horse.targetX = dest.x + 0.25 + Math.random() * 0.5;
+                horse.targetY = dest.y + 0.25 + Math.random() * 0.5;
+                if (horse.needs.energy > 75 && Math.random() < 0.22) {
+                  horse.gait = 'canter';
+                } else if (horse.needs.energy > 65 && Math.random() < 0.28) {
+                  horse.gait = 'trot';
+                } else {
+                  horse.gait = 'walk';
+                }
+                horse.idleTicks = 10;
+              }
             }
           }
         }
@@ -662,7 +808,15 @@ export function stepHorses(world: WorldState, stepFactor: number): void {
         const turfQuality = (curTileObj?.grazingHealth ?? 100) / 100;
         const grassBonus =
           pasture.grassRatio * turfQuality * 0.14 + 0.12 * feederCoverage;
-        if (horse.gait === 'graze' && horse.needs.hunger < 84) {
+        if (horse.gait === 'eat_hay') {
+          const feederRef = findAdjacentStockedHayFeeder(world, pasture, curTileX, curTileY);
+          if (feederRef) {
+            horse.facing = feederRef.facing;
+            if (horse.needs.hunger < 96) {
+              horse.needs.hunger = clamp100(horse.needs.hunger + 0.36 * stepFactor);
+            }
+          }
+        } else if (horse.gait === 'graze' && horse.needs.hunger < 84) {
           horse.needs.hunger = clamp100(horse.needs.hunger + grassBonus * stepFactor);
         }
         const hasUsableWater = pasture.tiles.some((c) => {
@@ -676,8 +830,15 @@ export function stepHorses(world: WorldState, stepFactor: number): void {
         if (hasUsableWater && horse.needs.thirst < 88) {
           horse.needs.thirst = clamp100(horse.needs.thirst + 0.14 * stepFactor);
         }
-        // Field-boarded / pasture-turned-out horses naturally recover energy while idling or grazing
-        if ((horse.gait === 'idle' || horse.gait === 'graze') && horse.needs.energy < 92) {
+        // Field-boarded / pasture-turned-out horses recover energy (boosted +0.26/tick while sleeping in field!)
+        if (horse.gait === 'sleep' && horse.needs.energy < 96) {
+          horse.needs.energy = clamp100(
+            horse.needs.energy + 0.26 * energyDietMult * stepFactor
+          );
+        } else if (
+          (horse.gait === 'idle' || horse.gait === 'graze' || horse.gait === 'eat_hay') &&
+          horse.needs.energy < 92
+        ) {
           const shelterRestBonus = 0.12 + 0.06 * shelterCoverage;
           horse.needs.energy = clamp100(
             horse.needs.energy + shelterRestBonus * energyDietMult * stepFactor

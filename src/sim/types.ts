@@ -349,7 +349,7 @@ export type HorseLifeStage = 'foal' | 'yearling' | 'adult' | 'senior';
 export type HorseCondition = 'healthy' | 'sore_hooves' | 'mild_colic' | 'minor_strain';
 export type ShoeType = 'barefoot' | 'steel' | 'aluminum_racing' | 'studded_jump';
 export type HealthTrait = 'robust' | 'average' | 'sensitive_hooves' | 'colic_prone';
-export type HorseGait = 'idle' | 'walk' | 'trot' | 'canter' | 'graze' | 'rest';
+export type HorseGait = 'idle' | 'walk' | 'trot' | 'canter' | 'graze' | 'eat_hay' | 'sleep' | 'rest';
 
 export interface HorseStatBlock {
   speed: number;

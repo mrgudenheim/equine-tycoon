@@ -11,7 +11,8 @@ export type MicroParticleKind =
   | 'exhaust'
   | 'rain_ring'
   | 'petal'
-  | 'steam';
+  | 'steam'
+  | 'zzz';
 
 interface MicroParticle {
   active: boolean;
@@ -158,6 +159,9 @@ export function stepWorldParticles(
       // Soft rising geothermal mist expanding upward
       p.vx *= Math.exp(-1.2 * stepDt);
       p.vy *= Math.exp(-1.2 * stepDt);
+    } else if (p.kind === 'zzz') {
+      // Gentle storybook floating sleep 'z' drifting softly upward
+      p.x += Math.sin(p.age * 3.1 + i) * 0.04 * stepDt;
     }
   }
 
@@ -244,6 +248,41 @@ export function stepWorldParticles(
   }
 
   if (shouldEmit) {
+    // Sleeping horse floating storybook 'z' puffs & hay-feeder eating wisps (Phase 4)
+    for (const h of world.horses) {
+      if (h.gait === 'sleep' && nextPoolRand(pool) < 0.075) {
+        emitMicroParticle(
+          pool,
+          'zzz',
+          h.x + (nextPoolRand(pool) - 0.5) * 0.14,
+          h.y + (nextPoolRand(pool) - 0.5) * 0.14,
+          12 + nextPoolRand(pool) * 3,
+          (nextPoolRand(pool) - 0.5) * 0.04,
+          (nextPoolRand(pool) - 0.5) * 0.04,
+          6.8 + nextPoolRand(pool) * 2.2,
+          1.45,
+          2.6 + nextPoolRand(pool) * 0.9,
+          '#f6eedb',
+          '#403226'
+        );
+      } else if (h.gait === 'eat_hay' && nextPoolRand(pool) < 0.09) {
+        emitMicroParticle(
+          pool,
+          'straw',
+          h.x + (nextPoolRand(pool) - 0.5) * 0.22,
+          h.y + (nextPoolRand(pool) - 0.5) * 0.22,
+          10 + nextPoolRand(pool) * 3,
+          (nextPoolRand(pool) - 0.5) * 0.25,
+          (nextPoolRand(pool) - 0.5) * 0.25,
+          2.5 + nextPoolRand(pool) * 2.0,
+          0.42,
+          1.6,
+          '#eccb6a',
+          '#a67d26'
+        );
+      }
+    }
+
     // Staff task micro-FX (tractor exhaust & clippings, stall mucking straw, grooming/tack shine!)
     for (const s of world.staff) {
       const task = s.currentTask;
@@ -408,7 +447,7 @@ export interface GpuParticleSample {
   radius: number;
   alpha: number;
   colorHex: number;
-  kind: 'circle' | 'ring' | 'petal';
+  kind: 'circle' | 'ring' | 'petal' | 'zzz';
 }
 
 const gpuParticleScratch: GpuParticleSample[] = [];
@@ -453,9 +492,16 @@ export function getActiveParticlesForGPU(
       sx: iso.sx,
       sy: iso.sy - p.z,
       radius,
-      alpha: p.kind === 'steam' ? alpha * 0.42 : alpha * 0.85,
-      colorHex: parseHexColorInt(p.color),
-      kind: p.kind === 'rain_ring' ? 'ring' : p.kind === 'petal' ? 'petal' : 'circle',
+      alpha: p.kind === 'steam' ? alpha * 0.42 : p.kind === 'zzz' ? alpha * 0.92 : alpha * 0.85,
+      colorHex: parseHexColorInt(p.kind === 'zzz' ? p.shadeColor : p.color),
+      kind:
+        p.kind === 'rain_ring'
+          ? 'ring'
+          : p.kind === 'petal'
+            ? 'petal'
+            : p.kind === 'zzz'
+              ? 'zzz'
+              : 'circle',
     });
   }
   return gpuParticleScratch;
@@ -547,6 +593,27 @@ export function renderWorldParticles(
       ctx.beginPath();
       ctx.arc(sx, sy, r, 0, Math.PI * 2);
       ctx.fill();
+    } else if (p.kind === 'zzz') {
+      // Gentle hand-inked storybook 'z' puff floating above sleeping horses
+      const r = p.size * (0.72 + t * 0.45);
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
+      ctx.strokeStyle = p.color;
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(sx - r, sy - r);
+      ctx.lineTo(sx + r, sy - r);
+      ctx.lineTo(sx - r, sy + r);
+      ctx.lineTo(sx + r, sy + r);
+      ctx.stroke();
+      ctx.strokeStyle = p.shadeColor;
+      ctx.lineWidth = 1.05;
+      ctx.beginPath();
+      ctx.moveTo(sx - r, sy - r);
+      ctx.lineTo(sx + r, sy - r);
+      ctx.lineTo(sx - r, sy + r);
+      ctx.lineTo(sx + r, sy + r);
+      ctx.stroke();
     }
   }
   ctx.restore();

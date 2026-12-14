@@ -201,13 +201,19 @@ describe('Phase 1: Style A toolkit, 60 FPS animation interpolation & micro-parti
     expect(getStorybookCacheStats().spriteMisses).toBe(0);
   });
 
-  it('cycles smoothly through all 8 front & back frames for walk, trot, canter, gallop, and jumping matching entities_horses.json', () => {
+  it('maps all 108 illustrated horse frames cleanly across walk, trot, canter, gallop, jump, graze, eat_hay, sleep & idle', () => {
     const frames = horseManifest.frames as Record<string, unknown>;
+    expect(Object.keys(frames).length).toBe(108);
+    expect(horseManifest.width).toBeLessThanOrEqual(2048);
+    expect(horseManifest.height).toBeLessThanOrEqual(1024);
 
-    const sampleSet = (gait: 'walk' | 'trot' | 'canter' | 'gallop', facingAway: boolean) => {
+    const sampleSet = (
+      gait: 'walk' | 'trot' | 'canter' | 'gallop' | 'graze' | 'eat_hay' | 'sleep',
+      facingAway: boolean
+    ) => {
       const seen = new Set<string>();
-      for (let i = 0; i < 64; i++) {
-        const phase = (i / 64) * Math.PI * 4;
+      for (let i = 0; i < 128; i++) {
+        const phase = (i / 128) * Math.PI * 10;
         seen.add(selectHorseLocomotionFrame(gait, phase, facingAway, 0));
       }
       return seen;
@@ -242,5 +248,53 @@ describe('Phase 1: Style A toolkit, 60 FPS animation interpolation & micro-parti
     expect(selectHorseLocomotionFrame('canter', 0, true, 0.06)).toBe('horse_back_jump_0');
     expect(selectHorseLocomotionFrame('canter', 0, true, 0.55)).toBe('horse_back_jump_4');
     expect(selectHorseLocomotionFrame('canter', 0, true, 0.96)).toBe('horse_back_jump_7');
+
+    // Phase 4: Grazing (6/4), Hay-Feeder Eating (4/4), and Field Sleeping (4/4)
+    const grazeFront = sampleSet('graze', false);
+    const grazeBack = sampleSet('graze', true);
+    const eatHayFront = sampleSet('eat_hay', false);
+    const eatHayBack = sampleSet('eat_hay', true);
+    const sleepFront = sampleSet('sleep', false);
+    const sleepBack = sampleSet('sleep', true);
+
+    expect(grazeFront.size).toBe(6);
+    expect(grazeBack.size).toBe(4);
+    expect(eatHayFront.size).toBe(4);
+    expect(eatHayBack.size).toBe(4);
+    expect(sleepFront.size).toBe(4);
+    expect(sleepBack.size).toBe(4);
+    for (const f of [
+      ...grazeFront,
+      ...grazeBack,
+      ...eatHayFront,
+      ...eatHayBack,
+      ...sleepFront,
+      ...sleepBack,
+      selectHorseLocomotionFrame('idle', 0, false, 0),
+      selectHorseLocomotionFrame('idle', 0, true, 0),
+    ]) {
+      expect(frames[f]).toBeDefined();
+    }
+
+    // Sleeping horses emit floating storybook 'zzz' puffs cleanly
+    const world = createInitialWorld(16);
+    const sleeper = createGeneratedHorse('h_sleeper', 'warmblood');
+    sleeper.x = 8.5;
+    sleeper.y = 8.5;
+    sleeper.gait = 'sleep';
+    world.horses = [sleeper];
+    world.staff = [];
+    world.guests = [];
+    world.clock.speed = 1;
+    const { store } = updateWorldRenderAnimations(world, 0.1);
+    let sawZzz = false;
+    for (let step = 0; step < 60; step++) {
+      const p = stepWorldParticles(world, store, 0.08, new Set());
+      if (p.items.some((it) => it.active && it.kind === 'zzz')) {
+        sawZzz = true;
+        break;
+      }
+    }
+    expect(sawZzz).toBe(true);
   });
 });

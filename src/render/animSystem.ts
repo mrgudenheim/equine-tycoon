@@ -345,7 +345,7 @@ export function updateWorldRenderAnimations(
       h.x,
       h.y,
       h.animPhase,
-      h.gait === 'graze',
+      h.gait === 'graze' || h.gait === 'eat_hay' || h.gait === 'sleep',
       false,
       0,
       dtSec,

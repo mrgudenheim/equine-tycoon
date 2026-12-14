@@ -38,6 +38,30 @@ export class ParticleLayer {
           color: p.colorHex,
           alpha: p.alpha,
         });
+      } else if (p.kind === 'zzz') {
+        const r = p.radius;
+        g.moveTo(p.sx - r, p.sy - r)
+          .lineTo(p.sx + r, p.sy - r)
+          .lineTo(p.sx - r, p.sy + r)
+          .lineTo(p.sx + r, p.sy + r)
+          .stroke({
+            color: 0xf6eedb,
+            alpha: p.alpha * 0.92,
+            width: 2.2,
+            cap: 'round',
+            join: 'round',
+          });
+        g.moveTo(p.sx - r, p.sy - r)
+          .lineTo(p.sx + r, p.sy - r)
+          .lineTo(p.sx - r, p.sy + r)
+          .lineTo(p.sx + r, p.sy + r)
+          .stroke({
+            color: p.colorHex,
+            alpha: p.alpha,
+            width: 1.05,
+            cap: 'round',
+            join: 'round',
+          });
       } else {
         g.circle(p.sx, p.sy, p.radius).fill({
           color: p.colorHex,

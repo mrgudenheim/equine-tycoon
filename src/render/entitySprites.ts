@@ -199,7 +199,7 @@ function selectCycleFrameIdx(animPhase: number, frameCount: number, cadenceMult 
  * plus idle, grazing, and jumping.
  */
 export function selectHorseLocomotionFrame(
-  gait: 'idle' | 'walk' | 'trot' | 'canter' | 'graze' | 'rest' | 'gallop',
+  gait: 'idle' | 'walk' | 'trot' | 'canter' | 'graze' | 'eat_hay' | 'sleep' | 'rest' | 'gallop',
   animPhase: number,
   facingAway: boolean,
   jumpArc = 0
@@ -214,14 +214,23 @@ export function selectHorseLocomotionFrame(
   const trotIdx = selectCycleFrameIdx(animPhase, 8, 1.35);
   const canterIdx = selectCycleFrameIdx(animPhase, 8, 1.35);
   const gallopIdx = selectCycleFrameIdx(animPhase, 8, 1.45);
+  const grazeFrontIdx = selectCycleFrameIdx(animPhase, 6, 0.45);
+  const grazeBackIdx = selectCycleFrameIdx(animPhase, 4, 0.45);
+  const eatHayIdx = selectCycleFrameIdx(animPhase, 4, 0.55);
+  const sleepIdx = selectCycleFrameIdx(animPhase, 4, 0.35);
   if (facingAway) {
     if (gait === 'gallop') return `horse_back_gallop_${gallopIdx}`;
     if (gait === 'canter') return `horse_back_canter_${canterIdx}`;
     if (gait === 'trot') return `horse_back_trot_${trotIdx}`;
     if (gait === 'walk') return `horse_back_walk_${walkIdx}`;
+    if (gait === 'graze') return `horse_back_graze_${grazeBackIdx}`;
+    if (gait === 'eat_hay') return `horse_back_eat_hay_${eatHayIdx}`;
+    if (gait === 'sleep') return `horse_back_sleep_${sleepIdx}`;
     return 'horse_back_idle';
   }
-  if (gait === 'graze') return 'horse_graze';
+  if (gait === 'graze') return `horse_graze_${grazeFrontIdx}`;
+  if (gait === 'eat_hay') return `horse_eat_hay_${eatHayIdx}`;
+  if (gait === 'sleep') return `horse_sleep_${sleepIdx}`;
   if (gait === 'gallop') return `horse_gallop_${gallopIdx}`;
   if (gait === 'canter') return `horse_canter_${canterIdx}`;
   if (gait === 'trot') return `horse_trot_${trotIdx}`;
@@ -403,7 +412,7 @@ interface SculptedHorseParams {
   socks: number;
   profile: BreedVisualProfile;
   isFoal: boolean;
-  gait: 'idle' | 'walk' | 'trot' | 'canter' | 'graze' | 'rest' | 'gallop';
+  gait: 'idle' | 'walk' | 'trot' | 'canter' | 'graze' | 'eat_hay' | 'sleep' | 'rest' | 'gallop';
   animPhase: number;
   facingAway: boolean;
   jumpArc: number; // 0..1 when leaping over jump/XC obstacle
@@ -782,8 +791,8 @@ function drawSculptedHorseAndRider(
   const hiMane = celTintHex(maneMid, maneLum < 55 ? 36 : 28);
   const shMane = celTintHex(maneMid, -22);
 
-  const grazing = gait === 'graze';
-  const resting = gait === 'rest';
+  const grazing = gait === 'graze' || gait === 'eat_hay';
+  const resting = gait === 'rest' || gait === 'sleep';
   const jumpTuck = jumpArc > 0 ? Math.sin(jumpArc * Math.PI) : 0;
   const jumpPitch = jumpArc > 0 ? Math.cos(jumpArc * Math.PI) * -0.26 : 0;
 
@@ -2271,13 +2280,14 @@ export function drawHorseSprite(
     ctx.ellipse(0, 0.8, illusHorse ? 13.0 : 14.5, illusHorse ? 5.6 : 6.4, shadowAngle, 0, Math.PI * 2);
     ctx.stroke();
   }
-  ctx.fillStyle = 'rgba(42, 46, 24, 0.21)';
+  const isSleeping = gait === 'sleep';
+  ctx.fillStyle = isSleeping ? 'rgba(42, 46, 24, 0.27)' : 'rgba(42, 46, 24, 0.21)';
   ctx.beginPath();
   ctx.ellipse(
-    1.4,
-    1.1,
-    (illusHorse ? 11.4 : 13.0) * profile.bodyLen,
-    illusHorse ? 4.4 : 5.0,
+    isSleeping ? 0.6 : 1.4,
+    isSleeping ? 1.8 : 1.1,
+    (illusHorse ? 11.4 : 13.0) * profile.bodyLen * (isSleeping ? 1.18 : 1),
+    (illusHorse ? 4.4 : 5.0) * (isSleeping ? 1.32 : 1),
     shadowAngle,
     0,
     Math.PI * 2
@@ -2285,15 +2295,17 @@ export function drawHorseSprite(
   ctx.fill();
 
   if (illusHorse) {
-    // Subtle organic bob — dialed back on 8-frame walk/trot/canter since painted frames & suspension anchorY carry authentic vertical motion
+    // Subtle organic bob — zero bob on sleeping/grazing/hay-eating so grounded hooves & curled bodies stay rock-steady
     const strideBob =
-      gait === 'canter'
-        ? Math.abs(Math.sin(animPhase * 2)) * 0.38
-        : gait === 'trot'
-          ? Math.abs(Math.sin(animPhase * 2)) * 0.45
-          : gait === 'walk'
-            ? Math.abs(Math.sin(animPhase * 2)) * 0.22
-            : Math.sin(animPhase) * 0.2;
+      gait === 'sleep' || gait === 'graze' || gait === 'eat_hay'
+        ? 0
+        : gait === 'canter'
+          ? Math.abs(Math.sin(animPhase * 2)) * 0.38
+          : gait === 'trot'
+            ? Math.abs(Math.sin(animPhase * 2)) * 0.45
+            : gait === 'walk'
+              ? Math.abs(Math.sin(animPhase * 2)) * 0.22
+              : Math.sin(animPhase) * 0.2;
     const hw = illusHorse.logicalW * 0.88;
     const hh = illusHorse.logicalH * 0.88;
     ctx.drawImage(

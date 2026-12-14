@@ -30,7 +30,7 @@ import {
   recomputeBarns,
   wearBarnTack,
 } from '../world/barnBuilder';
-import { applyEdgeTool, applyTileTool } from '../world/buildActions';
+import { applyEdgeTool, applyRectBuild, applyTileTool } from '../world/buildActions';
 import { createInitialWorld } from '../world/tileGrid';
 
 function buildBarnAndPasture(world: ReturnType<typeof createInitialWorld>) {
@@ -495,5 +495,75 @@ describe('Phase 2: Horse genetics, market, pathfinding & staff AI', () => {
     }
     expect(seenBreeds.size).toBe(13);
     expect(seenBreeds.has('mustang')).toBe(true);
+  });
+
+  it('supports Phase 4 pasture hay-feeder eating, field sleeping recovery, rain wake-up & gait save/load round-trip', () => {
+    const world = createInitialWorld(22, 'meadow', 77);
+    world.cash = 50000;
+    world.weather = 'sunny';
+    world.clock.tickInDay = 50; // sunny midday (TICKS_PER_DAY = 120)
+    for (let vy = 5; vy <= 14; vy++) {
+      for (let vx = 5; vx <= 14; vx++) world.heights[vy][vx] = 0;
+    }
+    for (let y = 5; y <= 13; y++) {
+      for (let x = 5; x <= 13; x++) {
+        world.tiles[y][x].surface = 'grass';
+        world.tiles[y][x].object = null;
+      }
+    }
+
+    // Build flat pasture with a stocked hay feeder inside
+    expect(applyRectBuild(world, 'pasture_rect', { x: 6, y: 6 }, { x: 11, y: 11 }, 'fence_wood', 0).ok).toBe(true);
+    expect(applyTileTool(world, 'obj_hay_feeder', 8, 8, 0).ok).toBe(true);
+    const pasture = world.pastures[0];
+    expect(pasture).toBeDefined();
+
+    // 1. Hungry horse placed adjacent to stocked hay feeder enters 'eat_hay', faces feeder, recovers hunger & consumes hay
+    const hungryHorse = createGeneratedHorse('h_hay_eater', 'mustang');
+    hungryHorse.assignedPastureId = pasture.id;
+    hungryHorse.x = 7.5;
+    hungryHorse.y = 8.5;
+    hungryHorse.targetX = 7.5;
+    hungryHorse.targetY = 8.5;
+    hungryHorse.needs.hunger = 55;
+    hungryHorse.needs.energy = 85;
+    hungryHorse.idleTicks = 0;
+    hungryHorse.gait = 'idle';
+
+    // 2. Tired horse on flat sunny pasture grass enters 'sleep', recovers energy faster, and wakes cleanly on rain
+    const tiredHorse = createGeneratedHorse('h_field_sleeper', 'warmblood');
+    tiredHorse.assignedPastureId = pasture.id;
+    tiredHorse.x = 10.5;
+    tiredHorse.y = 10.5;
+    tiredHorse.targetX = 10.5;
+    tiredHorse.targetY = 10.5;
+    tiredHorse.needs.hunger = 92;
+    tiredHorse.needs.energy = 42;
+    tiredHorse.idleTicks = 0;
+    tiredHorse.gait = 'idle';
+
+    world.horses = [hungryHorse, tiredHorse];
+    world.staff = [];
+
+    for (let t = 0; t < 15; t++) {
+      stepSimulation(world);
+    }
+
+    expect(hungryHorse.gait).toBe('eat_hay');
+    expect(hungryHorse.facing).toBe(1); // facing East (+x) toward feeder at (8, 8)
+    expect(hungryHorse.needs.hunger).toBeGreaterThan(58);
+
+    expect(tiredHorse.gait).toBe('sleep');
+    expect(tiredHorse.needs.energy).toBeGreaterThan(45);
+
+    // Save/load serializer round-trip preserves new HorseGait values ('eat_hay', 'sleep')
+    const restored = deserializeWorld(serializeWorld(world));
+    expect(restored.horses[0].gait).toBe('eat_hay');
+    expect(restored.horses[1].gait).toBe('sleep');
+
+    // Rain starts -> sleeping horse wakes up immediately
+    world.weather = 'rainy';
+    stepSimulation(world);
+    expect(tiredHorse.gait).toBe('idle');
   });
 });

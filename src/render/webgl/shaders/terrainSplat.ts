@@ -22,12 +22,14 @@ uniform mat3 uWorldTransformMatrix;
 uniform mat3 uTransformMatrix;
 
 varying vec2 vWorldPos;
+varying vec2 vIsoPos;
 varying float vSlopeShade;
 varying float vElev;
 varying vec2 vSlopeGrad;
 
 void main() {
   vWorldPos = aWorldPos;
+  vIsoPos = aPosition;
   vSlopeShade = aSlopeAndElev.x;
   vElev = aSlopeAndElev.y;
   vSlopeGrad = aSlopeGrad;
@@ -40,6 +42,7 @@ export const TERRAIN_SPLAT_FRAG = /* glsl */ `
 precision highp float;
 
 varying vec2 vWorldPos;
+varying vec2 vIsoPos;
 varying float vSlopeShade;
 varying float vElev;
 varying vec2 vSlopeGrad;
@@ -79,14 +82,21 @@ vec3 samplePaperNoise(vec2 uv) {
 // Flowing creek streamlines are drawn as crisp hand-inked Bézier strokes on top so bends never form rings/blobs.
 
 // Evaluate an illustrated surface color for a given SurfaceType ID (0..11) at world tile coord wp.
-vec3 evalSurfaceColor(float sid, vec2 wp, vec4 tileMeta, vec3 noiseMed) {
+vec3 evalSurfaceColor(float sid, vec2 wp, vec2 isoPos, vec4 tileMeta, vec3 noiseMed) {
   // Neutral meadow reference hex (#bdd178) so biome grass hex smoothly shifts any biome
   vec3 meadowRef = vec3(0.741, 0.820, 0.471);
   vec3 biomeShift = uBiomeGrass / max(meadowRef, vec3(0.15));
 
+  // Camera-upright 1:1 world-locked UV (grass blades always point straight UP at all 4 rotations & on slopes!)
+  vec2 uprightGrassUv = isoPos / 184.0;
+  // Camera-aligned ground-plane UV (flat stones/pebbles lie naturally 2:1 on the ground with consistent top-left light)
+  vec2 camDown = -uCamUpDir;
+  vec2 camRight = vec2(-uCamUpDir.y, uCamUpDir.x);
+  vec2 flatCamUv = vec2(dot(wp, camRight), dot(wp, camDown));
+
   if (sid < 0.5) {
-    // 0: Meadow Grass — illustrated watercolor grass + biome harmony + mowing/grazing variation
-    vec3 col = sampleSlot(0.0, 0.0, wp * 0.24).rgb;
+    // 0: Meadow Grass — illustrated watercolor grass (always upright across all 4 camera rotations)
+    vec3 col = sampleSlot(0.0, 0.0, uprightGrassUv).rgb;
     col = mix(col, col * biomeShift, 0.88);
     // Subtle lush multi-tile watercolor meadow wash
     col *= (0.94 + noiseMed.g * 0.12);
@@ -105,50 +115,50 @@ vec3 evalSurfaceColor(float sid, vec2 wp, vec4 tileMeta, vec3 noiseMed) {
     }
     return col;
   } else if (sid < 1.5) {
-    // 1: Interlocking Riverstone Cobblestone
-    vec3 col = sampleSlot(1.0, 0.0, wp * 0.48).rgb;
+    // 1: Interlocking Riverstone Cobblestone (flat on ground plane, consistent top-left light across rotations)
+    vec3 col = sampleSlot(1.0, 0.0, flatCamUv * 0.48).rgb;
     col *= (0.96 + noiseMed.g * 0.08);
     return col;
   } else if (sid < 2.5) {
     // 2: Winding Dirt Bridle Trail
-    vec3 col = sampleSlot(2.0, 0.0, wp * 0.30).rgb;
+    vec3 col = sampleSlot(2.0, 0.0, flatCamUv * 0.30).rgb;
     vec3 trailTint = mix(vec3(1.0), uBiomeDirt / vec3(0.83, 0.70, 0.53), 0.38);
     col *= trailTint;
     return col;
   } else if (sid < 3.5) {
     // 3: Arena Sand (sunlit pale cream + subtle hoof-dragged warmth)
-    vec3 col = sampleSlot(3.0, 0.0, wp * 0.34).rgb;
+    vec3 col = sampleSlot(3.0, 0.0, flatCamUv * 0.34).rgb;
     float footing = tileMeta.b;
     col = mix(col * vec3(0.92, 0.88, 0.82), col, smoothstep(0.25, 0.9, footing));
     return col;
   } else if (sid < 4.5) {
     // 4: Pro Fiber-Sand Footing (silky pale warm ivory)
-    vec3 col = sampleSlot(3.0, 0.0, wp * 0.38).rgb;
+    vec3 col = sampleSlot(3.0, 0.0, flatCamUv * 0.38).rgb;
     col = mix(col, vec3(0.96, 0.93, 0.86), 0.28);
     return col;
   } else if (sid < 5.5) {
-    // 5: Barn Oak Floor Planks
+    // 5: Barn Oak Floor Planks (world-locked so boards stay aligned with barn walls)
     return sampleSlot(0.0, 1.0, wp * 0.52).rgb;
   } else if (sid < 6.5) {
     // 6: Limestone Gravel Footpath
-    return sampleSlot(1.0, 1.0, wp * 0.42).rgb;
+    return sampleSlot(1.0, 1.0, flatCamUv * 0.42).rgb;
   } else if (sid < 7.5) {
     // 7: Packed Dirt Paddock
-    vec3 col = sampleSlot(2.0, 0.0, wp * 0.34).rgb;
+    vec3 col = sampleSlot(2.0, 0.0, flatCamUv * 0.34).rgb;
     vec3 dirtTint = mix(vec3(0.90, 0.82, 0.74), uBiomeDirt / vec3(0.83, 0.70, 0.53), 0.65);
     return col * dirtTint;
   } else if (sid < 8.5) {
-    // 8: Derby Track Turf (manicured emerald turf with gentle striped sheen)
-    vec3 col = sampleSlot(2.0, 1.0, wp * 0.32).rgb;
+    // 8: Derby Track Turf (manicured emerald turf, always upright across all 4 camera rotations)
+    vec3 col = sampleSlot(2.0, 1.0, isoPos / 156.0).rgb;
     col = mix(col, col * biomeShift, 0.45);
     return col;
   } else if (sid < 9.5) {
     // 9: Derby Track Dirt (warm groomed terracotta-clay track)
-    vec3 col = sampleSlot(2.0, 0.0, wp * 0.36).rgb;
+    vec3 col = sampleSlot(2.0, 0.0, flatCamUv * 0.36).rgb;
     return col * vec3(0.95, 0.84, 0.72);
   } else {
     // 10 & 11: Water / Bridge riverbed underneath water layer
-    vec3 bed = sampleSlot(3.0, 0.0, wp * 0.35).rgb;
+    vec3 bed = sampleSlot(3.0, 0.0, flatCamUv * 0.35).rgb;
     return mix(bed * vec3(0.84, 0.79, 0.68), uBiomeDirt * 0.9, 0.35);
   }
 }
@@ -198,7 +208,7 @@ void main() {
 
   // FAST PATH (~80%+ of pixels): all 4 neighbors match -> only ONE atlas lookup!
   if (m00 == m10 && m00 == m01 && m00 == m11) {
-    terrainCol = evalSurfaceColor(m00, vWorldPos, centerMeta, noiseMed);
+    terrainCol = evalSurfaceColor(m00, vWorldPos, vIsoPos, centerMeta, noiseMed);
   } else {
     // Organic watercolor brush-perturbed bilinear weights (eliminates diamond seams!)
     float maxCrisp = max(max(surfaceCrispness(m00), surfaceCrispness(m10)),
@@ -237,14 +247,14 @@ void main() {
     if (m11 != domA && m11 != domB && w11 > weightB) { domB = m11; weightB = w11; }
 
     if (domB < 0.0 || weightB < 0.01) {
-      terrainCol = evalSurfaceColor(domA, vWorldPos, centerMeta, noiseMed);
+      terrainCol = evalSurfaceColor(domA, vWorldPos, vIsoPos, centerMeta, noiseMed);
     } else {
       float totalW = max(0.001, weightA + weightB);
       float t = clamp(weightB / totalW, 0.0, 1.0);
       // Brush-height bias creates realistic scalloped cobblestones & grass tufts at borders
       float brushMask = smoothstep(0.18, 0.82, t + (noiseBrush.b - 0.5) * mix(0.32, 0.06, maxCrisp));
-      vec3 colA = evalSurfaceColor(domA, vWorldPos, centerMeta, noiseMed);
-      vec3 colB = evalSurfaceColor(domB, vWorldPos, centerMeta, noiseMed);
+      vec3 colA = evalSurfaceColor(domA, vWorldPos, vIsoPos, centerMeta, noiseMed);
+      vec3 colB = evalSurfaceColor(domB, vWorldPos, vIsoPos, centerMeta, noiseMed);
       terrainCol = mix(colA, colB, brushMask);
       // Subtle watercolor pigment pooling right along the dry surface transition
       edgeRim = 4.0 * brushMask * (1.0 - brushMask) * (1.0 - maxCrisp * 0.6);

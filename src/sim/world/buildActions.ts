@@ -664,7 +664,10 @@ export function planRectBuild(
     }
   }
 
-  // Pick centered candidate entrance edge on each of the 4 sides, ordered by camera front side first
+  // Pick entrance edge:
+  // 1. Prefer a perimeter edge directly bordering an existing path (closest to the side's center,
+  //    checking sides in camera-front-first order).
+  // 2. Otherwise fall back to the centered edge on the first open camera-front side.
   const midX = Math.floor((minX + maxX) / 2);
   const midY = Math.floor((minY + maxY) / 2);
   const sideCandidates: { edge: EdgeCoord; outside: TileCoord }[] = [
@@ -673,9 +676,67 @@ export function planRectBuild(
     { edge: { orientation: 'h', x: midX, y: minY }, outside: { x: midX, y: minY - 1 } },     // North (front in rot 2)
     { edge: { orientation: 'v', x: maxX + 1, y: midY }, outside: { x: maxX + 1, y: midY } }, // East (front in rot 3)
   ];
-  const orderedSides = [0, 1, 2, 3].map((i) => sideCandidates[(cameraRotation + i) % 4]);
+  const sideOrder = [0, 1, 2, 3].map((i) => (cameraRotation + i) % 4);
+  const orderedSides = sideOrder.map((s) => sideCandidates[s]);
+
+  const getEdgesForSide = (sideIdx: number): { edge: EdgeCoord; outside: TileCoord; distFromMid: number }[] => {
+    const out: { edge: EdgeCoord; outside: TileCoord; distFromMid: number }[] = [];
+    if (sideIdx === 0) {
+      // South
+      for (let x = minX; x <= maxX; x++) {
+        out.push({
+          edge: { orientation: 'h', x, y: maxY + 1 },
+          outside: { x, y: maxY + 1 },
+          distFromMid: Math.abs(x - midX),
+        });
+      }
+    } else if (sideIdx === 1) {
+      // West
+      for (let y = minY; y <= maxY; y++) {
+        out.push({
+          edge: { orientation: 'v', x: minX, y },
+          outside: { x: minX - 1, y },
+          distFromMid: Math.abs(y - midY),
+        });
+      }
+    } else if (sideIdx === 2) {
+      // North
+      for (let x = minX; x <= maxX; x++) {
+        out.push({
+          edge: { orientation: 'h', x, y: minY },
+          outside: { x, y: minY - 1 },
+          distFromMid: Math.abs(x - midX),
+        });
+      }
+    } else {
+      // East
+      for (let y = minY; y <= maxY; y++) {
+        out.push({
+          edge: { orientation: 'v', x: maxX + 1, y },
+          outside: { x: maxX + 1, y },
+          distFromMid: Math.abs(y - midY),
+        });
+      }
+    }
+    out.sort((a, b) => a.distFromMid - b.distFromMid);
+    return out;
+  };
 
   const pickEntranceEdge = (forBarn: boolean): EdgeCoord => {
+    // Pass 1: Attach gate/door directly to a bordering path if one exists
+    for (const sideIdx of sideOrder) {
+      for (const cand of getEdgesForSide(sideIdx)) {
+        if (!isInBounds(cand.outside.x, cand.outside.y, world.size)) continue;
+        if (isTileCliff(world.heights, cand.outside.x, cand.outside.y)) continue;
+        const outTile = world.tiles[cand.outside.y][cand.outside.x];
+        if (!PATH_SURFACES.has(outTile.surface)) continue;
+        const curEdge = getEdge(world, cand.edge);
+        if (!forBarn && isBarnEdge(curEdge)) continue;
+        return cand.edge;
+      }
+    }
+
+    // Pass 2: Fallback to centered edge on first open camera-front side
     for (const c of orderedSides) {
       if (!isInBounds(c.outside.x, c.outside.y, world.size)) continue;
       const outTile = world.tiles[c.outside.y][c.outside.x];

@@ -758,4 +758,52 @@ describe('terrain, barn & pasture tile-by-tile builders', () => {
       }
     }
   });
+
+  it('attaches Quick Barn door, Quick Pasture gate, and Quick Arena gate to a bordering path', () => {
+    const world = createInitialWorld(24, 'meadow', 920);
+    world.cash = 100000;
+    for (let y = 3; y <= 20; y++) {
+      for (let x = 3; x <= 20; x++) {
+        world.heights[y][x] = 0;
+        world.heights[y][x + 1] = 0;
+        world.heights[y + 1][x] = 0;
+        world.heights[y + 1][x + 1] = 0;
+        world.tiles[y][x].surface = 'grass';
+        world.tiles[y][x].object = null;
+      }
+    }
+
+    // 1. Quick Barn at (6..8, 6..8) with a single gravel path stub bordering its East side at (9, 6)
+    // Even with cameraRotation = 0 (default South), door must attach to East edge (v, 9, 6)!
+    expect(applyTileTool(world, 'path_gravel', 9, 6).ok).toBe(true);
+    const barnPlan = planRectBuild(world, 'barn_rect', { x: 6, y: 6 }, { x: 8, y: 8 }, 'fence_wood', 0);
+    expect(barnPlan.ok).toBe(true);
+    const barnDoor = barnPlan.edges.find((e) => e.type === 'barn_door');
+    expect(barnDoor?.edge).toEqual({ orientation: 'v', x: 9, y: 6 });
+
+    // 2. Quick Pasture at (12..14, 6..8) with a cobblestone path running along its North side (y = 5)
+    for (let x = 12; x <= 14; x++) {
+      expect(applyTileTool(world, 'path_cobble', x, 5).ok).toBe(true);
+    }
+    const pasturePlan = planRectBuild(world, 'pasture_rect', { x: 12, y: 6 }, { x: 14, y: 8 }, 'fence_wood', 0);
+    expect(pasturePlan.ok).toBe(true);
+    const pastureGate = pasturePlan.edges.find((e) => e.type === 'pasture_gate');
+    // Centered along the bordering North path -> (h, 13, 6)
+    expect(pastureGate?.edge).toEqual({ orientation: 'h', x: 13, y: 6 });
+
+    // 3. Quick Arena at (6..9, 13..16) with a bridle trail bordering its West side at (5, 16)
+    expect(applyTileTool(world, 'surface_bridle_trail', 5, 16).ok).toBe(true);
+    const arenaPlan = planRectBuild(
+      world,
+      'arena_rect',
+      { x: 6, y: 13 },
+      { x: 9, y: 16 },
+      'fence_wood',
+      0,
+      { footing: 'sand', preset: 'empty' }
+    );
+    expect(arenaPlan.ok).toBe(true);
+    const arenaGate = arenaPlan.edges.find((e) => e.type === 'arena_gate');
+    expect(arenaGate?.edge).toEqual({ orientation: 'v', x: 6, y: 16 });
+  });
 });

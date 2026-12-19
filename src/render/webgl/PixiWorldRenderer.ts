@@ -519,6 +519,7 @@ export class PixiWorldRenderer {
           aWorldPos: { buffer: meshBuf.worldCoords, format: 'float32x2' },
           aSlopeAndElev: { buffer: meshBuf.slopeAndElev, format: 'float32x2' },
           aSlopeGrad: { buffer: meshBuf.slopeGrad, format: 'float32x2' },
+          aCurvature: { buffer: meshBuf.curvature, format: 'float32' },
         },
         indexBuffer: meshBuf.indices,
       });
@@ -544,6 +545,7 @@ export class PixiWorldRenderer {
       g.getBuffer('aWorldPos').data = meshBuf.worldCoords;
       g.getBuffer('aSlopeAndElev').data = meshBuf.slopeAndElev;
       g.getBuffer('aSlopeGrad').data = meshBuf.slopeGrad;
+      g.getBuffer('aCurvature').data = meshBuf.curvature;
       g.indexBuffer.data = meshBuf.indices;
     }
   }

@@ -99,15 +99,21 @@ describe('WebGL2 Terrain Splatting & Depth Sort (Phase 1 + 2)', () => {
       expect(mesh.positions.every((v) => Number.isFinite(v))).toBe(true);
       expect(mesh.worldCoords.every((v) => v >= 0 && v <= 10)).toBe(true);
       expect(mesh.slopeGrad.length).toBe(11 * 11 * 2);
+      expect(mesh.curvature.length).toBe(11 * 11);
 
-      // Raised peak at (5,5) must produce smooth sunlit (+) and shaded (-) gradients
+      // Raised peak at (5,5) must produce smooth sunlit (+) and shaded (-) gradients + convex crest & concave base
       let hasSunlit = false;
       let hasShaded = false;
       let hasGrad = false;
+      let hasConvexCrest = false;
+      let hasConcaveBase = false;
       for (let i = 0; i < mesh.vertexCount; i++) {
         const s = mesh.slopeAndElev[i * 2];
+        const c = mesh.curvature[i];
         if (s > 0.35) hasSunlit = true;
         if (s < -0.35) hasShaded = true;
+        if (c > 0.4) hasConvexCrest = true;
+        if (c < -0.25) hasConcaveBase = true;
         if (Math.hypot(mesh.slopeGrad[i * 2], mesh.slopeGrad[i * 2 + 1]) > 0.4) {
           hasGrad = true;
         }
@@ -115,6 +121,8 @@ describe('WebGL2 Terrain Splatting & Depth Sort (Phase 1 + 2)', () => {
       expect(hasSunlit).toBe(true);
       expect(hasShaded).toBe(true);
       expect(hasGrad).toBe(true);
+      expect(hasConvexCrest).toBe(true);
+      expect(hasConcaveBase).toBe(true);
 
       const skirt = buildIslandSkirtBuffers(world.heights, rot, world.size, 24);
       expect(skirt.positions.length).toBe(10 * 2 * 4 * 2);

@@ -16,6 +16,7 @@ attribute vec2 aPosition;
 attribute vec2 aWorldPos;
 attribute vec2 aSlopeAndElev;
 attribute vec2 aSlopeGrad;
+attribute float aCurvature;
 
 uniform mat3 uProjectionMatrix;
 uniform mat3 uWorldTransformMatrix;
@@ -26,6 +27,7 @@ varying vec2 vIsoPos;
 varying float vSlopeShade;
 varying float vElev;
 varying vec2 vSlopeGrad;
+varying float vCurvature;
 
 void main() {
   vWorldPos = aWorldPos;
@@ -33,6 +35,7 @@ void main() {
   vSlopeShade = aSlopeAndElev.x;
   vElev = aSlopeAndElev.y;
   vSlopeGrad = aSlopeGrad;
+  vCurvature = aCurvature;
   mat3 mvp = uProjectionMatrix * uWorldTransformMatrix * uTransformMatrix;
   gl_Position = vec4((mvp * vec3(aPosition, 1.0)).xy, 0.0, 1.0);
 }
@@ -46,6 +49,7 @@ varying vec2 vIsoPos;
 varying float vSlopeShade;
 varying float vElev;
 varying vec2 vSlopeGrad;
+varying float vCurvature;
 
 uniform sampler2D uAtlas;
 uniform sampler2D uSurfaceMap;
@@ -281,18 +285,30 @@ void main() {
     terrainCol = mix(terrainCol, rockCol, smoothstep(0.35, 0.72, cliffMask));
   }
 
-  // 1. Smooth watercolor directional slope shading from upper-left warm estate sunlight
-  // Slightly modulated by soft watercolor cloud noise so light-to-shadow transitions curve organically
+  // 1. Richer smooth watercolor directional slope shading + no-blind-spot slope contrast
+  // Modulated by soft watercolor cloud noise so light-to-shadow transitions curve organically (never hard polygons)
   float slopeMag = length(vSlopeGrad);
   float softShade = clamp(
-    vSlopeShade + (noiseMed.g - 0.5) * 0.09 * smoothstep(0.08, 0.45, abs(vSlopeShade)),
+    vSlopeShade + (noiseMed.g - 0.5) * 0.10 * smoothstep(0.06, 0.45, abs(vSlopeShade)),
     -1.0,
     1.0
   );
   vec3 sunTint = softShade >= 0.0
-    ? mix(vec3(1.0), vec3(1.16, 1.13, 1.02), softShade)
-    : mix(vec3(1.0), vec3(0.68, 0.75, 0.72), -softShade);
+    ? mix(vec3(1.0), vec3(1.22, 1.18, 1.03), softShade)
+    : mix(vec3(1.0), vec3(0.58, 0.67, 0.67), -softShade);
   terrainCol *= sunTint;
+
+  // Gentle ambient dip on sun-perpendicular slopes (where directional shade crosses zero) so no slope ever looks flat
+  float perpSlope = smoothstep(0.14, 0.65, slopeMag) * (1.0 - smoothstep(0.10, 0.55, abs(softShade)));
+  terrainCol *= mix(vec3(1.0), vec3(0.88, 0.91, 0.86), perpSlope * (1.0 - smoothstep(0.47, 0.51, sdf)));
+
+  // 2. Smooth ridge-crest sunlit rim & valley-foot ambient crease shadow from Laplacian curvature
+  float dryLandMask = 1.0 - smoothstep(0.47, 0.51, sdf);
+  float softCurv = clamp(vCurvature + (noiseMed.g - 0.5) * 0.08 * smoothstep(0.08, 0.45, abs(vCurvature)), -1.0, 1.0);
+  vec3 curvTint = softCurv >= 0.0
+    ? mix(vec3(1.0), vec3(1.13, 1.11, 1.00), softCurv * 0.85 * dryLandMask)
+    : mix(vec3(1.0), vec3(0.75, 0.81, 0.80), -softCurv * 0.92 * dryLandMask);
+  terrainCol *= curvTint;
 
   // 2a. Delicate hand-drawn downhill grass-slope pen hachure wisps on sloped grassy hillsides
   if (slopeMag > 0.30 && centerId < 0.5 && cliffMask < 0.40 && sdf < 0.47) {
@@ -319,11 +335,14 @@ void main() {
     if (centerId > 4.5 && centerId < 5.5) snowFactor = 0.0; // dry indoor barn floor
     else if (centerId > 0.5 && centerId < 2.5) snowFactor *= 0.42; // dusted paths
     vec3 snowCol = vec3(0.93, 0.95, 0.96) * (0.95 + noiseMed.r * 0.08);
-    // Preserve smooth slope shading on snowdrifts too (sunlit cream vs cool blue-lavender shadow)
+    // Preserve smooth slope & curvature shading on snowdrifts too (sunlit cream crests vs cool lavender hollows)
     vec3 snowShade = softShade >= 0.0
-      ? mix(vec3(1.0), vec3(1.06, 1.05, 1.02), softShade)
-      : mix(vec3(1.0), vec3(0.76, 0.82, 0.91), -softShade);
-    terrainCol = mix(terrainCol, snowCol * snowShade, clamp(snowFactor, 0.0, 0.86));
+      ? mix(vec3(1.0), vec3(1.08, 1.07, 1.02), softShade)
+      : mix(vec3(1.0), vec3(0.70, 0.78, 0.89), -softShade);
+    vec3 snowCurv = softCurv >= 0.0
+      ? mix(vec3(1.0), vec3(1.06, 1.05, 1.01), softCurv * 0.8)
+      : mix(vec3(1.0), vec3(0.82, 0.87, 0.94), -softCurv * 0.85);
+    terrainCol = mix(terrainCol, snowCol * snowShade * snowCurv, clamp(snowFactor, 0.0, 0.86));
   }
 
   // 2b. Organic curved watercolor contour wisps driven by continuous elevation (zero polygon edges!)

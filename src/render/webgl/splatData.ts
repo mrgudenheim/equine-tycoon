@@ -43,6 +43,8 @@ export interface TerrainMeshBuffers {
   slopeAndElev: Float32Array;
   /** Smooth per-vertex world slope gradient (gx, gy) for curved contour wisps & downhill grass strokes */
   slopeGrad: Float32Array;
+  /** Smooth per-vertex Laplacian curvature (-1..+1): >0 convex ridge/crest, <0 concave valley/base */
+  curvature: Float32Array;
   indices: Uint32Array;
   vertexCount: number;
   indexCount: number;
@@ -480,6 +482,7 @@ export function buildTerrainMeshBuffers(
   const worldCoords = new Float32Array(vertexCount * 2);
   const slopeAndElev = new Float32Array(vertexCount * 2);
   const slopeGrad = new Float32Array(vertexCount * 2);
+  const curvature = new Float32Array(vertexCount);
 
   for (let vy = 0; vy <= size; vy++) {
     for (let vx = 0; vx <= size; vx++) {
@@ -516,14 +519,33 @@ export function buildTerrainMeshBuffers(
       }
 
       // Upper-left estate sunlight: back-left (+grx) brightest, front-left (-gry) warm lit,
-      // back-right (+gry) soft shaded, front-right (-grx) deeply shaded — smooth & distinct
-      const rawShade = grx * 0.72 - gry * 0.44;
-      const smoothShade = Math.tanh(rawShade * 1.15);
+      // back-right (+gry) soft shaded, front-right (-grx) deeply shaded — clear even on 1-step ramps
+      const rawShade = grx * 0.88 - gry * 0.54;
+      const smoothShade = Math.tanh(rawShade * 1.35);
+
+      // Smooth isotropic 8-neighbor Laplacian curvature: >0 on ridge crests/peaks, <0 at slope bases/valleys
+      const vxW = Math.max(0, vx - 1);
+      const vxE = Math.min(size, vx + 1);
+      const vyN = Math.max(0, vy - 1);
+      const vyS = Math.min(size, vy + 1);
+      const hAvg =
+        (heights[vy][vxW] +
+          heights[vy][vxE] +
+          heights[vyN][vx] +
+          heights[vyS][vx] +
+          0.5 *
+            (heights[vyN][vxW] +
+              heights[vyN][vxE] +
+              heights[vyS][vxW] +
+              heights[vyS][vxE])) /
+        6.0;
+      const smoothCurv = Math.tanh((h - hAvg) * 1.65);
 
       slopeAndElev[idx * 2] = smoothShade;
       slopeAndElev[idx * 2 + 1] = Math.min(1, h / 12);
       slopeGrad[idx * 2] = gx;
       slopeGrad[idx * 2 + 1] = gy;
+      curvature[idx] = smoothCurv;
     }
   }
 
@@ -562,6 +584,7 @@ export function buildTerrainMeshBuffers(
     worldCoords,
     slopeAndElev,
     slopeGrad,
+    curvature,
     indices,
     vertexCount,
     indexCount,

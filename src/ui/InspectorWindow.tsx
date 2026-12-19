@@ -2,6 +2,11 @@ import {
   BIOME_DEFS,
   BREED_DEFS,
   DEFAULT_GROUNDSKEEPER_DUTIES,
+  DEFAULT_STABLEHAND_DUTIES,
+  DEFAULT_TRAINER_DUTIES,
+  getObjectDisplayName,
+  getTrainerMaxLessonsPerDay,
+  getTrainerStatCeiling,
   GUEST_ARCHETYPE_DEFS,
   SHOE_DEFS,
   STAFF_ROLE_DEFS,
@@ -27,9 +32,11 @@ import type {
   RaceTrackCourse,
   SelectionTarget,
   ShoeType,
+  StablehandDuties,
   StaffMember,
   TileCoord,
   TrailCourse,
+  TrainerDuties,
   TreatType,
   WorldState,
 } from '../sim/types';
@@ -41,6 +48,7 @@ import {
   getRequiredPastureShelters,
 } from '../sim/world/pastureBuilder';
 import { isRotatableObject } from '../sim/world/buildActions';
+import { PERMANENT_PERK_DEFS } from '../sim/systems/worldEvents';
 import { isFlowingStreamTile } from '../sim/world/waterFlow';
 import { FeedPlanEditor } from './FeedPlanEditor';
 import { HorsePortrait } from './HorsePortrait';
@@ -69,10 +77,22 @@ interface InspectorWindowProps {
   onSetHorseShoe: (horseId: string, shoe: ShoeType) => void;
   onSetHorseFeedPlan: (horseId: string, plan: FeedPlan | null) => void;
   onGiveTreat: (horseId: string, treat: TreatType) => void;
+  onSwapHorseForRecovery?: (horseId: string) => void;
+  onGeldStallion?: (horseId: string) => void;
   onSellHorse: (horseId: string) => void;
   onSetGroundskeeperDuty: (
     staffId: string,
     duty: keyof GroundskeeperDuties,
+    enabled: boolean
+  ) => void;
+  onSetStablehandDuty?: (
+    staffId: string,
+    duty: keyof StablehandDuties,
+    enabled: boolean
+  ) => void;
+  onSetTrainerDuty?: (
+    staffId: string,
+    duty: keyof TrainerDuties,
     enabled: boolean
   ) => void;
   onStartZonePaint: (staffId: string) => void;
@@ -84,12 +104,58 @@ interface InspectorWindowProps {
   onClose: () => void;
 }
 
-function RatingBar({ label, value }: { label: string; value: number }) {
+const HORSE_NEED_TOOLTIPS = {
+  hunger:
+    'Fullness (0–100): Drains gradually over time. Keep full with healthy pasture grass, filled Hay Feeders, and Barn Stall feed plans (Grass Hay or Alfalfa). Low hunger lowers Happiness & Health.',
+  thirst:
+    'Hydration (0–100): Drains faster in warm weather and during work. Keep full with Water Troughs (refilled by Stablehands) or Heated Auto-Waterers (never freeze in Winter).',
+  hooves:
+    'Hoof Condition (0–100): Wears down during exercise, lessons, and rocky terrain. Hire a Farrier to trim and shoe horses; below 35% risks Sore Hooves.',
+  grooming:
+    'Coat & Hygiene (0–100): Drops in muddy pastures or dirty stalls. Improved by Stablehands grooming (faster with Wash Bays) and keeping stalls & pastures clean.',
+  energy:
+    'Stamina (0–100): Spent during schooling, lessons, trail rides, and shows. Restores faster while resting in clean stalls, on Alfalfa Hay, or with Light/Performance Grain.',
+  health:
+    'Overall Wellness (0–100): Drops from illness, injury, dirty stalls, or unmet needs. Hire a Veterinarian to treat conditions and assign clean stalls for stall rest.',
+  happiness:
+    'Contentment (0–100): Driven by all needs, shelter in rain/snow, clean surroundings, and treats. Keeps boarded horses satisfied and boosts training & show scores.',
+  bond:
+    'Trust & Partnership (0–100): Grows from hand-feeding treats, grooming, schooling, lessons, and trail rides. High Bond reduces spook/injury risk, speeds training, and boosts show composure & value.',
+} as const;
+
+function RatingBar({
+  label,
+  value,
+  tooltip,
+}: {
+  label: string;
+  value: number;
+  tooltip?: string;
+}) {
   const v = Math.round(value);
   return (
-    <div className="rating-row">
+    <div
+      className={`rating-row ${tooltip ? 'has-tooltip' : ''}`}
+      title={tooltip}
+      style={tooltip ? { cursor: 'help' } : undefined}
+    >
       <div className="rating-header">
-        <span>{label}</span>
+        <span>
+          {label}
+          {tooltip && (
+            <span
+              style={{
+                marginLeft: 4,
+                fontSize: 10,
+                opacity: 0.65,
+                fontWeight: 600,
+              }}
+              aria-hidden="true"
+            >
+              ⓘ
+            </span>
+          )}
+        </span>
         <span>{v}/100</span>
       </div>
       <div className="rating-track">
@@ -601,6 +667,8 @@ function HorseInspector({
   onSetShoe,
   onSetFeedPlan,
   onGiveTreat,
+  onSwapForRecovery,
+  onGeldStallion,
   onSell,
   onOpenHerd,
   onShowOverview,
@@ -613,6 +681,8 @@ function HorseInspector({
   onSetShoe: (shoe: ShoeType) => void;
   onSetFeedPlan: (plan: FeedPlan | null) => void;
   onGiveTreat: (treat: TreatType) => void;
+  onSwapForRecovery?: () => void;
+  onGeldStallion?: () => void;
   onSell: () => void;
   onOpenHerd: () => void;
   onShowOverview: () => void;
@@ -682,16 +752,41 @@ function HorseInspector({
 
       {vetTip && <div className="vet-tip-box">🩺 {vetTip}</div>}
 
-      {(horse.restDaysRemaining ?? 0) > 0 && (
+      {((horse.restDaysRemaining ?? 0) > 0 || horse.condition !== 'healthy') && (
         <div
           className="vet-tip-box"
           style={{ background: '#f8e6d4', borderColor: '#b8622a', color: '#6b2c0c' }}
         >
-          🛌 <strong>Stall Rest Recovery:</strong> {horse.restDaysRemaining}{' '}
-          {horse.restDaysRemaining === 1 ? 'day' : 'days'} remaining
-          {horse.condition !== 'healthy'
-            ? ' (needs Vet/Farrier treatment first)'
-            : ' (cleared to work once rested)'}
+          {(horse.restDaysRemaining ?? 0) > 0 && (
+            <div>
+              🛌 <strong>Stall Rest Recovery:</strong> {horse.restDaysRemaining}{' '}
+              {horse.restDaysRemaining === 1 ? 'day' : 'days'} remaining
+              {horse.condition !== 'healthy'
+                ? ' (needs Vet/Farrier treatment first)'
+                : ' (cleared to work once rested)'}
+            </div>
+          )}
+          {horse.tempRecoveryStall && !horse.assignedStall && (
+            <div style={{ marginTop: 4, color: '#21542c', fontWeight: 600 }}>
+              🏥 Temporarily borrowing an open recovery stall (100% speed).
+            </div>
+          )}
+          {!horse.assignedStall && !horse.tempRecoveryStall && (
+            <div style={{ marginTop: 4 }}>
+              <div style={{ color: '#9e2a1e', fontWeight: 700 }}>
+                ⚠ All stalls full — recovering in pasture at 25% speed!
+              </div>
+              {onSwapForRecovery && (
+                <button
+                  className="rct-btn active-accent"
+                  style={{ marginTop: 5, width: '100%', fontSize: 11 }}
+                  onClick={onSwapForRecovery}
+                >
+                  🔄 Swap Healthy Horse to Pasture
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -779,14 +874,14 @@ function HorseInspector({
         })}
       </div>
 
-      <RatingBar label="Hunger" value={horse.needs.hunger} />
-      <RatingBar label="Thirst" value={horse.needs.thirst} />
-      <RatingBar label="Hooves" value={horse.needs.hooves} />
-      <RatingBar label="Grooming" value={horse.needs.grooming} />
-      <RatingBar label="Energy" value={horse.needs.energy} />
-      <RatingBar label="Health" value={horse.needs.health} />
-      <RatingBar label="Happiness" value={horse.needs.happiness} />
-      <RatingBar label="Bond" value={horse.bond} />
+      <RatingBar label="Hunger" value={horse.needs.hunger} tooltip={HORSE_NEED_TOOLTIPS.hunger} />
+      <RatingBar label="Thirst" value={horse.needs.thirst} tooltip={HORSE_NEED_TOOLTIPS.thirst} />
+      <RatingBar label="Hooves" value={horse.needs.hooves} tooltip={HORSE_NEED_TOOLTIPS.hooves} />
+      <RatingBar label="Grooming" value={horse.needs.grooming} tooltip={HORSE_NEED_TOOLTIPS.grooming} />
+      <RatingBar label="Energy" value={horse.needs.energy} tooltip={HORSE_NEED_TOOLTIPS.energy} />
+      <RatingBar label="Health" value={horse.needs.health} tooltip={HORSE_NEED_TOOLTIPS.health} />
+      <RatingBar label="Happiness" value={horse.needs.happiness} tooltip={HORSE_NEED_TOOLTIPS.happiness} />
+      <RatingBar label="Bond" value={horse.bond} tooltip={HORSE_NEED_TOOLTIPS.bond} />
 
       <div className="inspector-section-title" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
         <span>🌾 Diet Plan</span>
@@ -892,9 +987,20 @@ function HorseInspector({
         <span>CNF {horse.stats.conformation}</span>
       </div>
 
+      {!horse.isBoarded && horse.sex === 'stallion' && horse.ageYears >= 2 && onGeldStallion && (
+        <button
+          className="rct-btn"
+          style={{ width: '100%', marginTop: 8 }}
+          onClick={onGeldStallion}
+          title="Veterinary gelding ($120): converts Stallion to Gelding (+6 Temperament) and allows safe mixed pasture turnout with Mares"
+        >
+          🩺 Geld Stallion ($120 · +6 Temperament)
+        </button>
+      )}
+
       {horse.isBoarded ? (
         <div className="vet-tip-box" style={{ marginTop: 10 }}>
-          🤝 Boarded horse owned by <strong>{horse.ownerName}</strong> (manage contract in 💰 Finance → Boarding).
+          🤝 Boarded horse owned by <strong>{horse.ownerName}</strong> (manage contract in 🐴 Horses → Boarders).
         </div>
       ) : (
         <button
@@ -959,6 +1065,8 @@ function StaffInspector({
   member,
   hasTractor,
   onSetDuty,
+  onSetStablehandDuty,
+  onSetTrainerDuty,
   onStartZonePaint,
   onClearZone,
   onFire,
@@ -967,6 +1075,8 @@ function StaffInspector({
   member: StaffMember;
   hasTractor: boolean;
   onSetDuty: (duty: keyof GroundskeeperDuties, enabled: boolean) => void;
+  onSetStablehandDuty?: (duty: keyof StablehandDuties, enabled: boolean) => void;
+  onSetTrainerDuty?: (duty: keyof TrainerDuties, enabled: boolean) => void;
   onStartZonePaint: () => void;
   onClearZone: () => void;
   onFire: () => void;
@@ -975,11 +1085,27 @@ function StaffInspector({
   const def = STAFF_ROLE_DEFS[member.role];
   const skillProg = getStaffSkillProgress(member);
   const duties = member.duties ?? DEFAULT_GROUNDSKEEPER_DUTIES;
+  const sDuties = member.stablehandDuties ?? DEFAULT_STABLEHAND_DUTIES;
+  const tDuties = member.trainerDuties ?? DEFAULT_TRAINER_DUTIES;
   const dutyLabels: { key: keyof GroundskeeperDuties; label: string }[] = [
     { key: 'mowGrass', label: 'Mow Overgrown Grass' },
     { key: 'repairFences', label: 'Repair Fences & Walls' },
     { key: 'harrowAndFooting', label: 'Harrow, Troughs & Footing' },
     { key: 'pathsAndFlowers', label: 'Water Flowers & Paths' },
+  ];
+  const stablehandLabels: { key: keyof StablehandDuties; label: string }[] = [
+    { key: 'muckStalls', label: 'Muck Stalls' },
+    { key: 'feedAndWater', label: 'Feed & Water' },
+    { key: 'groomHorses', label: 'Groom Horses' },
+    { key: 'leadTurnout', label: 'Lead Turnout' },
+    { key: 'cleanTack', label: 'Clean Tack' },
+    { key: 'refillFeeders', label: 'Refill Feeders' },
+  ];
+  const trainerLabels: { key: keyof TrainerDuties; label: string }[] = [
+    { key: 'singleLessons', label: 'Private Lessons' },
+    { key: 'groupLessons', label: 'Group Lessons (80% Cap)' },
+    { key: 'schoolHorses', label: 'School Horses' },
+    { key: 'competitionEscort', label: 'Show Escort' },
   ];
 
   return (
@@ -1027,6 +1153,19 @@ function StaffInspector({
             </span>
           </>
         )}
+        {member.role === 'trainer' && (
+          <>
+            <span className="kv-label">Lessons Today</span>
+            <span className="kv-value">
+              {member.lessonsToday ?? 0} / {getTrainerMaxLessonsPerDay(member.skill)}
+            </span>
+            <span className="kv-label">Training Ceiling</span>
+            <span className="kv-value">
+              {getTrainerStatCeiling(member.skill, false)} (Group:{' '}
+              {getTrainerStatCeiling(member.skill, true)})
+            </span>
+          </>
+        )}
         <span className="kv-label">Skill Progress</span>
         <span className="kv-value">
           {skillProg.isMax
@@ -1049,6 +1188,42 @@ function StaffInspector({
                   type="checkbox"
                   checked={duties[d.key]}
                   onChange={(e) => onSetDuty(d.key, e.target.checked)}
+                />
+                <span>{d.label}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {member.role === 'stablehand' && onSetStablehandDuty && (
+        <div style={{ marginBottom: 10 }}>
+          <div className="inspector-section-title">Assigned Duties</div>
+          <div className="duty-grid">
+            {stablehandLabels.map((d) => (
+              <label key={d.key} className="duty-checkbox">
+                <input
+                  type="checkbox"
+                  checked={sDuties[d.key]}
+                  onChange={(e) => onSetStablehandDuty(d.key, e.target.checked)}
+                />
+                <span>{d.label}</span>
+              </label>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {member.role === 'trainer' && onSetTrainerDuty && (
+        <div style={{ marginBottom: 10 }}>
+          <div className="inspector-section-title">Assigned Duties</div>
+          <div className="duty-grid">
+            {trainerLabels.map((d) => (
+              <label key={d.key} className="duty-checkbox">
+                <input
+                  type="checkbox"
+                  checked={tDuties[d.key]}
+                  onChange={(e) => onSetTrainerDuty(d.key, e.target.checked)}
                 />
                 <span>{d.label}</span>
               </label>
@@ -1105,8 +1280,12 @@ export function InspectorWindow({
   onSetHorseShoe,
   onSetHorseFeedPlan,
   onGiveTreat,
+  onSwapHorseForRecovery,
+  onGeldStallion,
   onSellHorse,
   onSetGroundskeeperDuty,
+  onSetStablehandDuty,
+  onSetTrainerDuty,
   onStartZonePaint,
   onClearStaffZone,
   onFireStaff,
@@ -1136,6 +1315,10 @@ export function InspectorWindow({
           onSetShoe={(shoe) => onSetHorseShoe(horse.id, shoe)}
           onSetFeedPlan={(plan) => onSetHorseFeedPlan(horse.id, plan)}
           onGiveTreat={(treat) => onGiveTreat(horse.id, treat)}
+          onSwapForRecovery={
+            onSwapHorseForRecovery ? () => onSwapHorseForRecovery(horse.id) : undefined
+          }
+          onGeldStallion={onGeldStallion ? () => onGeldStallion(horse.id) : undefined}
           onSell={() => onSellHorse(horse.id)}
           onOpenHerd={onOpenHerd}
           onShowOverview={onShowOverview}
@@ -1152,6 +1335,12 @@ export function InspectorWindow({
           member={member}
           hasTractor={groundskeeperHasTractor(world, member.id)}
           onSetDuty={(duty, en) => onSetGroundskeeperDuty(member.id, duty, en)}
+          onSetStablehandDuty={
+            onSetStablehandDuty ? (duty, en) => onSetStablehandDuty(member.id, duty, en) : undefined
+          }
+          onSetTrainerDuty={
+            onSetTrainerDuty ? (duty, en) => onSetTrainerDuty(member.id, duty, en) : undefined
+          }
           onStartZonePaint={() => onStartZonePaint(member.id)}
           onClearZone={() => onClearStaffZone(member.id)}
           onFire={() => onFireStaff(member.id)}
@@ -1279,7 +1468,7 @@ export function InspectorWindow({
             </span>
             <span className="kv-label">Object</span>
             <span className="kv-value">
-              {tile.object ? tile.object.type.replace(/_/g, ' ') : 'Empty'}
+              {tile.object ? getObjectDisplayName(tile.object.type) : 'Empty'}
             </span>
             {tile.surface === 'grass' && !cliff && (
               <>
@@ -1333,6 +1522,15 @@ export function InspectorWindow({
               </span>
             </>
           )}
+          {tile.object?.type === 'hay_feeder' && (
+            <>
+              <span className="kv-label">Hay Level</span>
+              <span className="kv-value">
+                {Math.round(tile.object.hayLevel ?? 100)}%
+                {(tile.object.hayLevel ?? 100) < 45 ? ' (Needs Refill)' : ''}
+              </span>
+            </>
+          )}
           {tile.object?.type === 'flowers' && (() => {
             const nearWater = isTileAdjacentToWater(world, tile.x, tile.y);
             const rainy = world.weather === 'rainy';
@@ -1361,7 +1559,7 @@ export function InspectorWindow({
               onClick={() => onRotateTileObject(tile.x, tile.y)}
               title="Rotate this object 90° clockwise (Shortcut: T)"
             >
-              ↻ Rotate {tile.object.type.replace(/_/g, ' ')} 90° {!isCompact ? '(T)' : ''}
+              ↻ Rotate {getObjectDisplayName(tile.object.type)} 90° {!isCompact ? '(T)' : ''}
             </button>
           )}
           {isWaterfall && (
@@ -1405,6 +1603,35 @@ export function InspectorWindow({
           </strong>{' '}
           <span style={{ color: '#5c4d35' }}>· {biomeDef.perks[0]}</span>
         </div>
+        {((world.activeBuffs?.length ?? 0) > 0 || (world.permanentPerks?.length ?? 0) > 0) && (
+          <div
+            className="vet-tip-box"
+            style={{
+              marginBottom: 8,
+              background: '#eef5ec',
+              borderColor: '#5d8f62',
+              color: '#1e4225',
+              fontSize: 11,
+            }}
+          >
+            {(world.permanentPerks ?? []).map((pid) => {
+              const pDef = PERMANENT_PERK_DEFS[pid];
+              return (
+                <div key={pid} title={pDef.description}>
+                  <strong>
+                    {pDef.icon} {pDef.label}
+                  </strong>{' '}
+                  <span style={{ opacity: 0.85 }}>(Permanent)</span>
+                </div>
+              );
+            })}
+            {(world.activeBuffs ?? []).map((b) => (
+              <div key={b.id} title={b.description}>
+                <strong>✨ {b.label}</strong> ({b.daysRemaining}d left)
+              </div>
+            ))}
+          </div>
+        )}
         <div style={{ fontWeight: 700, marginBottom: 6 }}>
           🏠 Barns ({world.barns.length})
         </div>
@@ -1628,7 +1855,7 @@ export function InspectorWindow({
             onClick={() => onRotateTileObject(contextObjTile.x, contextObjTile.y)}
             title="Rotate the clicked object 90° clockwise (Shortcut: T)"
           >
-            ↻ Rotate {contextRotatableObj.type.replace(/_/g, ' ')} 90° {!isCompact ? '(T)' : ''}
+            ↻ Rotate {getObjectDisplayName(contextRotatableObj.type)} 90° {!isCompact ? '(T)' : ''}
           </button>
         )}
         {content}

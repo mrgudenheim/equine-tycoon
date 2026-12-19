@@ -26,6 +26,7 @@ interface FinanceModalProps {
   onAcceptBoarding: (inquiryId: string) => void;
   onCancelBoarding: (contractId: string) => void;
   onRefreshInquiries: () => void;
+  onOpenBoarders?: () => void;
   onClose: () => void;
 }
 
@@ -39,9 +40,12 @@ export function FinanceModal({
   onAcceptBoarding,
   onCancelBoarding,
   onRefreshInquiries,
+  onOpenBoarders,
   onClose,
 }: FinanceModalProps) {
-  const [tab, setTab] = useState<'ledger' | 'pricing' | 'boarding'>(initialTab);
+  const [tab, setTab] = useState<'ledger' | 'pricing' | 'boarding'>(
+    initialTab === 'boarding' ? 'ledger' : initialTab
+  );
   const [selectedMonthIdx, setSelectedMonthIdx] = useState<number>(-1); // -1 = current month, 0..N = ledgerHistory index
   const history = world.ledgerHistory ?? [];
   const activeLedger =
@@ -57,7 +61,7 @@ export function FinanceModal({
     <div className="modal-backdrop" onClick={onClose}>
       <div className="rct-window modal-window" onClick={(e) => e.stopPropagation()}>
         <div className="rct-titlebar">
-          <span>💰 Estate Finances, Pricing, Guests &amp; Boarding</span>
+          <span>💰 Estate Finances, Bank &amp; Guest Pricing</span>
           <button className="rct-close-btn" onClick={onClose} aria-label="Close Finance Window">
             ✕
           </button>
@@ -77,12 +81,15 @@ export function FinanceModal({
             >
               🏷️ Pricing &amp; Thoughts ({world.guests?.length ?? 0} Guests)
             </button>
-            <button
-              className={`rct-btn ${tab === 'boarding' ? 'active-accent' : ''}`}
-              onClick={() => setTab('boarding')}
-            >
-              🤝 Boarding ({world.boardingContracts?.length ?? 0})
-            </button>
+            {onOpenBoarders && (
+              <button
+                className="rct-btn"
+                onClick={onOpenBoarders}
+                title="Manage Boarding Contracts & Inquiries in Horses → Boarders"
+              >
+                🤝 Boarders ({world.boardingContracts?.length ?? 0}) →
+              </button>
+            )}
           </div>
           <button
             className={`rct-btn ${world.estateOpen ? 'active-accent' : 'danger'}`}

@@ -1,5 +1,9 @@
-import { TICKS_PER_DAY } from '../config';
-import { createDefaultStudDirectory, stepBreedingAndAgingDaily } from '../entities/breeding';
+import { getTrainerMaxLessonsPerDay, TICKS_PER_DAY } from '../config';
+import {
+  createDefaultStudDirectory,
+  stepBreedingAndAgingDaily,
+  stepPastureHerdDynamicsDaily,
+} from '../entities/breeding';
 import { stepGuests } from '../entities/guestSim';
 import {
   MARKET_PASSIVE_INTERVAL_DAYS,
@@ -21,6 +25,7 @@ import {
 } from './economy';
 import { stepMaintenance } from './maintenance';
 import { stepTestRiders } from './testRiders';
+import { stepWorldEventsDaily } from './worldEvents';
 
 const DAYS_IN_MONTH = [31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
 
@@ -65,17 +70,39 @@ export function stepSimulation(world: WorldState, opts?: StepSimulationOptions):
       for (const h of world.horses) {
         h.treatsToday = 0;
         if ((h.restDaysRemaining ?? 0) > 0 && h.condition === 'healthy') {
-          h.restDaysRemaining = Math.max(0, (h.restDaysRemaining ?? 0) - 1);
+          const hasStallForRest = Boolean(h.assignedStall || h.tempRecoveryStall);
+          if (hasStallForRest) {
+            h.restDaysRemaining = Math.max(0, (h.restDaysRemaining ?? 0) - 1);
+            h.stallRestProgress = 0;
+          } else {
+            // Field-boarded / full-stalls triage: recovery proceeds at 25% speed without a stall
+            const prog = (h.stallRestProgress ?? 0) + 0.25;
+            if (prog >= 1) {
+              h.restDaysRemaining = Math.max(0, (h.restDaysRemaining ?? 0) - 1);
+              h.stallRestProgress = prog - 1;
+            } else {
+              h.stallRestProgress = prog;
+            }
+          }
           if (h.restDaysRemaining === 0) {
+            h.tempRecoveryStall = null;
+            h.stallRestProgress = 0;
             pushNews(
               world,
               `✅ ${h.name} completed stall rest and is cleared to return to work!`,
               'good'
             );
           }
+        } else if (h.condition === 'healthy' && (h.restDaysRemaining ?? 0) === 0) {
+          if (h.tempRecoveryStall) h.tempRecoveryStall = null;
+          if (h.stallRestProgress) h.stallRestProgress = 0;
         }
       }
       for (const s of world.staff) {
+        if (s.role === 'trainer') {
+          s.lessonsToday = 0;
+          s.maxLessonsPerDay = getTrainerMaxLessonsPerDay(s.skill);
+        }
         if ((s.restDaysRemaining ?? 0) > 0) {
           s.restDaysRemaining = Math.max(0, (s.restDaysRemaining ?? 0) - 1);
           if (s.restDaysRemaining === 0) {
@@ -86,6 +113,8 @@ export function stepSimulation(world: WorldState, opts?: StepSimulationOptions):
       rollDailyWeather(world);
       stepBoardingContractsDaily(world);
       stepBreedingAndAgingDaily(world);
+      stepPastureHerdDynamicsDaily(world);
+      stepWorldEventsDaily(world);
       evaluateScenarioProgress(world);
 
       // Passive horse market rotation (every 2 days) & boarding inquiry rotation (every 3 days)

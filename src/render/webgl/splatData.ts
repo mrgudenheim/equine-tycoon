@@ -419,6 +419,65 @@ export function buildTerrainSplatBuffers(world: WorldState): TerrainSplatBuffers
 }
 
 /**
+ * Fast O(size^2) surface-only metadata buffer update (used when grass/manure/footing changes
+ * without altering water tiles or terrain heights, avoiding 144x144 Chamfer SDF rebuilds).
+ */
+export function buildSurfaceDataOnly(world: WorldState): Uint8Array {
+  const { size, tiles } = world;
+  const surfaceData = new Uint8Array(size * size * 4);
+  for (let wy = 0; wy < size; wy++) {
+    const row = tiles[wy];
+    for (let wx = 0; wx < size; wx++) {
+      const tile = row[wx];
+      const id = SURFACE_TO_ID[tile.surface] ?? 0;
+      const idx4 = (wy * size + wx) * 4;
+      const grassH = canTileGrowGrass(tile)
+        ? Math.max(0, Math.min(100, tile.grassHeight ?? 24))
+        : 12;
+      const wearVal =
+        tile.surface === 'sand' ||
+        tile.surface === 'fiber_sand' ||
+        tile.surface === 'track_dirt' ||
+        tile.surface === 'track_turf'
+          ? Math.max(0, Math.min(100, tile.footingQuality ?? 100))
+          : Math.max(0, Math.min(100, tile.grazingHealth ?? 100));
+      const manure = Math.max(0, Math.min(100, tile.manure ?? 0));
+
+      surfaceData[idx4] = id;
+      surfaceData[idx4 + 1] = Math.round((grassH / 100) * 255);
+      surfaceData[idx4 + 2] = Math.round((wearVal / 100) * 255);
+      surfaceData[idx4 + 3] = Math.round((manure / 100) * 255);
+    }
+  }
+  return surfaceData;
+}
+
+/**
+ * Water & elevation topology key — only changes when water/bridge tiles or vertex heights change,
+ * letting routine grass/grazing/manure ticks skip the expensive 144x144 Chamfer water SDF pass.
+ */
+export function computeWaterTopologyKey(world: WorldState): string {
+  const { size, tiles, heights } = world;
+  let hw = 2166136261 >>> 0;
+  let hh = 2166136261 >>> 0;
+  for (let y = 0; y < size; y++) {
+    const row = tiles[y];
+    for (let x = 0; x < size; x++) {
+      const surf = row[x].surface;
+      const wFlag = surf === 'water' ? 1 : surf === 'wood_bridge' ? 2 : 0;
+      hw = Math.imul(hw ^ (wFlag + 3), 16777619) >>> 0;
+    }
+  }
+  for (let vy = 0; vy <= size; vy++) {
+    const hrow = heights[vy];
+    for (let vx = 0; vx <= size; vx++) {
+      hh = Math.imul(hh ^ (hrow[vx] + 17), 16777619) >>> 0;
+    }
+  }
+  return `${size}:${hw.toString(36)}:${hh.toString(36)}`;
+}
+
+/**
  * Compute a lightweight deterministic signature of terrain surfaces & heights so GPU buffers
  * only rebuild when tiles or elevation actually change (zero per-frame rebuild overhead).
  */

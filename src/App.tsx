@@ -22,8 +22,8 @@ import {
   TOUCH_PAINT_GRACE_MS,
   type TouchPoint,
 } from './render/touchGestures';
-import { TOOL_DEFS } from './sim/config';
-import { startBreeding } from './sim/entities/breeding';
+import { getObjectDisplayName, TOOL_DEFS } from './sim/config';
+import { geldStallion, startBreeding } from './sim/entities/breeding';
 import { DEFAULT_MAX_GUESTS, MOBILE_MAX_GUESTS } from './sim/entities/guestSim';
 import {
   assignHorsePasture,
@@ -32,6 +32,7 @@ import {
   manualRefreshMarket,
   sellHorse,
   setHorseDesiredShoe,
+  swapHealthyHorseForRecovery,
   vetExamineListing,
 } from './sim/entities/horseSim';
 import {
@@ -41,6 +42,8 @@ import {
   paintStaffZoneRect,
   paintStaffZoneTile,
   setGroundskeeperDuty,
+  setStablehandDuty,
+  setTrainerDuty,
 } from './sim/entities/staffSim';
 import {
   acceptBoardingInquiry,
@@ -55,11 +58,16 @@ import {
 } from './sim/systems/maintenance';
 import { createScenarioWorld } from './sim/persistence/scenarios';
 import {
+  deleteSaveSlot,
   deserializeWorld,
   hasSavedWorld,
-  loadWorldFromLocalStorage,
-  saveWorldToLocalStorage,
+  listSaveSlots,
+  loadMostRecentWorldWithSlot,
+  loadWorldFromSlot,
+  renameSaveSlot,
+  saveWorldToSlot,
   serializeWorld,
+  type SaveSlotId,
 } from './sim/persistence/serializer';
 import { hostCompetition } from './sim/systems/competitions';
 import {
@@ -68,6 +76,7 @@ import {
   type FeedItemKey,
 } from './sim/systems/nutrition';
 import { stepSimulation } from './sim/systems/simulation';
+import { resolveWorldEventChoice } from './sim/systems/worldEvents';
 import type {
   ActionResult,
   BiomeId,
@@ -79,16 +88,20 @@ import type {
   FeedPlan,
   FloatingEffect,
   GroundskeeperDuties,
+  QuickArenaFooting,
+  QuickArenaPreset,
   QuickPastureFence,
   RectBuildPlan,
   Rotation,
   ScenarioId,
   SelectionTarget,
   ShoeType,
+  StablehandDuties,
   StaffRole,
   TileCoord,
   ToolCategory,
   TrackPieceType,
+  TrainerDuties,
   TreatType,
   WorldState,
 } from './sim/types';
@@ -121,14 +134,17 @@ import { BuildToolbar } from './ui/BuildToolbar';
 import { EventsModal } from './ui/EventsModal';
 import { FeedRoomModal } from './ui/FeedRoomModal';
 import { FinanceModal } from './ui/FinanceModal';
-import { HorseMarketModal } from './ui/HorseMarketModal';
+import { HorseMarketModal, type HorseModalTab } from './ui/HorseMarketModal';
 import { InspectorWindow } from './ui/InspectorWindow';
 import { MobileBottomBar, type MobileDrawerKind } from './ui/MobileBottomBar';
+import { NewsDrawerModal } from './ui/NewsDrawerModal';
 import { NewsTicker } from './ui/NewsTicker';
+import { SaveSlotsModal } from './ui/SaveSlotsModal';
 import { ScenariosModal } from './ui/ScenariosModal';
 import { StaffModal } from './ui/StaffModal';
 import { TopBar } from './ui/TopBar';
 import { TrackBuilderPanel } from './ui/TrackBuilderPanel';
+import { WorldEventModal } from './ui/WorldEventModal';
 import { COMPACT_VIEWPORT_QUERY, useCompactViewport } from './ui/useCompactViewport';
 
 void _unusedInit;
@@ -147,15 +163,15 @@ function isShowcaseQuery(): boolean {
   return new URLSearchParams(window.location.search).get('showcase') === '1';
 }
 
-function createInitialAppWorld(): WorldState {
+function createInitialAppWorld(): { world: WorldState; loadedSlot: SaveSlotId | null } {
   if (isShowcaseQuery()) {
-    return createShowcaseEstate().world;
+    return { world: createShowcaseEstate().world, loadedSlot: null };
   }
-  const saved = loadWorldFromLocalStorage();
-  if (saved) {
-    return saved;
+  const recent = loadMostRecentWorldWithSlot();
+  if (recent) {
+    return { world: recent.world, loadedSlot: recent.slotId };
   }
-  return createFreshEstate();
+  return { world: createFreshEstate(), loadedSlot: null };
 }
 
 function createInitialCameraForViewport(mapSize: number): CameraState {
@@ -168,10 +184,11 @@ function createInitialCameraForViewport(mapSize: number): CameraState {
 
 export function App() {
   const { isCompact } = useCompactViewport();
-  const worldRef = useRef<WorldState>(null!);
-  if (!worldRef.current) {
-    worldRef.current = createInitialAppWorld();
+  const initialBootRef = useRef<{ world: WorldState; loadedSlot: SaveSlotId | null } | null>(null);
+  if (!initialBootRef.current) {
+    initialBootRef.current = createInitialAppWorld();
   }
+  const worldRef = useRef<WorldState>(initialBootRef.current.world);
   const camRef = useRef<CameraState>(null!);
   if (!camRef.current) {
     camRef.current = createInitialCameraForViewport(worldRef.current.size);
@@ -200,6 +217,8 @@ export function App() {
   const [zonePaintShape, setZonePaintShape] = useState<'box' | 'brush'>('box');
   const [touchPaintLock, setTouchPaintLock] = useState(false);
   const [quickPastureFence, setQuickPastureFence] = useState<QuickPastureFence>('fence_wood');
+  const [quickArenaFooting, setQuickArenaFooting] = useState<QuickArenaFooting>('sand');
+  const [quickArenaPreset, setQuickArenaPreset] = useState<QuickArenaPreset>('empty');
   const [terrainCliffMode, setTerrainCliffMode] = useState(false);
   const [placementFacing, setPlacementFacing] = useState<Rotation>(0);
   const [inspectedObjectTile, setInspectedObjectTile] = useState<TileCoord | null>(null);
@@ -214,10 +233,14 @@ export function App() {
     () => !(typeof window !== 'undefined' && window.matchMedia?.(COMPACT_VIEWPORT_QUERY).matches)
   );
   const [openModal, setOpenModal] = useState<
-    'none' | 'horses' | 'staff' | 'feed' | 'finance' | 'events' | 'scenarios'
+    'none' | 'horses' | 'staff' | 'feed' | 'finance' | 'events' | 'scenarios' | 'news' | 'saves'
   >('none');
   const [financeInitialTab, setFinanceInitialTab] = useState<'ledger' | 'pricing' | 'boarding'>('ledger');
-  const [horseModalInitialTab, setHorseModalInitialTab] = useState<'market' | 'herd' | 'breeding'>('market');
+  const [horseModalInitialTab, setHorseModalInitialTab] = useState<HorseModalTab>('herd');
+  const [activeSaveSlotId, setActiveSaveSlotId] = useState<SaveSlotId | null>(
+    () => initialBootRef.current?.loadedSlot ?? null
+  );
+  const [saveSlotsVersion, setSaveSlotsVersion] = useState(0);
   const [lastEventRecord, setLastEventRecord] = useState<CompetitionRecord | null>(null);
   const [audioMutedState, setAudioMutedState] = useState(() => isAudioMuted());
   const [trackBuilderOpen, setTrackBuilderOpen] = useState(false);
@@ -275,6 +298,10 @@ export function App() {
   touchPaintLockRef.current = touchPaintLock;
   const quickPastureFenceRef = useRef(quickPastureFence);
   quickPastureFenceRef.current = quickPastureFence;
+  const quickArenaFootingRef = useRef(quickArenaFooting);
+  quickArenaFootingRef.current = quickArenaFooting;
+  const quickArenaPresetRef = useRef(quickArenaPreset);
+  quickArenaPresetRef.current = quickArenaPreset;
   const terrainCliffModeRef = useRef(terrainCliffMode);
   terrainCliffModeRef.current = terrainCliffMode;
   const placementFacingRef = useRef<Rotation>(placementFacing);
@@ -300,6 +327,7 @@ export function App() {
     return (
       t === 'barn_rect' ||
       t === 'pasture_rect' ||
+      t === 'arena_rect' ||
       (t === 'zone_paint' && zoneShapeRef.current === 'box')
     );
   };
@@ -476,7 +504,10 @@ export function App() {
       return;
     }
 
-    if (def.target === 'rect' && (tool === 'barn_rect' || tool === 'pasture_rect')) {
+    if (
+      def.target === 'rect' &&
+      (tool === 'barn_rect' || tool === 'pasture_rect' || tool === 'arena_rect')
+    ) {
       hoverEdgeRef.current = null;
       const startCorner = rectDragStartRef.current ?? rectAnchorRef.current;
       if (tile && startCorner) {
@@ -486,7 +517,10 @@ export function App() {
           startCorner,
           tile,
           quickPastureFenceRef.current,
-          cam.rotation
+          cam.rotation,
+          tool === 'arena_rect'
+            ? { footing: quickArenaFootingRef.current, preset: quickArenaPresetRef.current }
+            : undefined
         );
         rectPreviewRef.current = plan;
         hoverCheckRef.current = { ok: plan.ok, cost: plan.cost, reason: plan.reason };
@@ -556,7 +590,7 @@ export function App() {
         if (tile && tileCheck) {
           const targetObj = world.tiles[tile.y][tile.x].object;
           const label = targetObj
-            ? `Remove ${targetObj.type.replace(/_/g, ' ')} (-$${tileCheck.cost})`
+            ? `Remove ${getObjectDisplayName(targetObj.type)} (-$${tileCheck.cost})`
             : `Clear floor/path (-$${tileCheck.cost})`;
           setCursorTooltip({
             x: tipX,
@@ -776,14 +810,19 @@ export function App() {
         return;
       }
 
-      if (tool !== 'barn_rect' && tool !== 'pasture_rect') return;
+      if (tool !== 'barn_rect' && tool !== 'pasture_rect' && tool !== 'arena_rect') return;
+      const arenaOpts =
+        tool === 'arena_rect'
+          ? { footing: quickArenaFootingRef.current, preset: quickArenaPresetRef.current }
+          : undefined;
       const plan = planRectBuild(
         world,
         tool,
         start,
         end,
         quickPastureFenceRef.current,
-        camRef.current.rotation
+        camRef.current.rotation,
+        arenaOpts
       );
       if (!plan.ok) {
         if (plan.reason) showToast(plan.reason);
@@ -796,12 +835,15 @@ export function App() {
         start,
         end,
         quickPastureFenceRef.current,
-        camRef.current.rotation
+        camRef.current.rotation,
+        arenaOpts
       );
       if (res.ok) {
         playSfx('place');
+        const label =
+          tool === 'barn_rect' ? 'Barn' : tool === 'pasture_rect' ? 'Pasture' : 'Arena';
         showToast(
-          `Built ${plan.width}×${plan.height} ${tool === 'barn_rect' ? 'Barn' : 'Pasture'} (-$${res.cost.toLocaleString()})`
+          `Built ${plan.width}×${plan.height} ${label} (-$${res.cost.toLocaleString()})`
         );
         bumpHud();
       } else if (res.reason) {
@@ -1453,35 +1495,8 @@ export function App() {
     if (first && !isCompact) setActiveTool(first.id);
   };
 
-  const handleSave = () => {
-    const ok = saveWorldToLocalStorage(worldRef.current);
-    setSavedAvailable(hasSavedWorld());
-    if (ok) {
-      pushNews(worldRef.current, 'Estate saved to browser storage.', 'info');
-      showToast('Estate saved!');
-      bumpHud();
-    } else {
-      showToast('Failed to save estate.');
-    }
-  };
-
-  // Automatically save the estate every 2 minutes during active play (skipped in ?showcase=1 mode)
-  useEffect(() => {
-    if (isShowcaseQuery()) return;
-    const id = window.setInterval(() => {
-      if (document.hidden) return;
-      const ok = saveWorldToLocalStorage(worldRef.current);
-      if (ok) {
-        setSavedAvailable(true);
-        showToast('Auto-saved estate');
-      }
-    }, AUTOSAVE_INTERVAL_MS);
-    return () => window.clearInterval(id);
-  }, [showToast]);
-
-  const handleLoad = () => {
-    const loaded = loadWorldFromLocalStorage();
-    if (loaded) {
+  const applyLoadedWorld = useCallback(
+    (loaded: WorldState, slotId: SaveSlotId, toastMsg: string) => {
       worldRef.current = loaded;
       camRef.current = createInitialCameraForViewport(loaded.size);
       undoStackRef.current = [];
@@ -1496,8 +1511,71 @@ export function App() {
       setLastEventRecord(null);
       setSelection(null);
       setShowOverview(!isCompact);
-      showToast('Saved estate loaded!');
+      setActiveSaveSlotId(slotId);
+      showToast(toastMsg);
       bumpHud();
+    },
+    [bumpHud, clearRectBuildState, isCompact, showToast]
+  );
+
+  const handleSaveToSlot = useCallback(
+    (slotId: SaveSlotId, customLabel?: string) => {
+      const ok = saveWorldToSlot(slotId, worldRef.current, customLabel);
+      setSavedAvailable(hasSavedWorld());
+      setSaveSlotsVersion((v) => v + 1);
+      if (ok) {
+        if (slotId !== 'autosave') setActiveSaveSlotId(slotId);
+        pushNews(
+          worldRef.current,
+          `Estate saved (${slotId === 'autosave' ? 'Autosave' : slotId.replace('_', ' ').toUpperCase()}).`,
+          'info'
+        );
+        showToast('Estate saved!');
+        bumpHud();
+      } else {
+        showToast('Failed to save estate.');
+      }
+    },
+    [bumpHud, showToast]
+  );
+
+  const handleSave = () => {
+    const targetSlot: SaveSlotId =
+      activeSaveSlotId && activeSaveSlotId !== 'autosave' ? activeSaveSlotId : 'slot_1';
+    handleSaveToSlot(targetSlot);
+  };
+
+  // Automatically save the estate every 2 minutes during active play (skipped in ?showcase=1 mode)
+  useEffect(() => {
+    if (isShowcaseQuery()) return;
+    const id = window.setInterval(() => {
+      if (document.hidden) return;
+      const ok = saveWorldToSlot('autosave', worldRef.current);
+      if (ok) {
+        setSavedAvailable(true);
+        setSaveSlotsVersion((v) => v + 1);
+        showToast('Auto-saved estate');
+      }
+    }, AUTOSAVE_INTERVAL_MS);
+    return () => window.clearInterval(id);
+  }, [showToast]);
+
+  const handleLoadFromSlot = useCallback(
+    (slotId: SaveSlotId) => {
+      const loaded = loadWorldFromSlot(slotId);
+      if (loaded) {
+        applyLoadedWorld(loaded, slotId, 'Saved estate loaded!');
+      } else {
+        showToast('No saved estate found in that slot.');
+      }
+    },
+    [applyLoadedWorld, showToast]
+  );
+
+  const handleLoad = () => {
+    const recent = loadMostRecentWorldWithSlot();
+    if (recent) {
+      applyLoadedWorld(recent.world, recent.slotId, 'Most recent saved estate loaded!');
     } else {
       showToast('No saved estate found.');
     }
@@ -1605,18 +1683,28 @@ export function App() {
             world.clock.speed = spd;
             bumpHud();
           }}
-            onOpenHorseMarket={() => {
-              setHorseModalInitialTab('market');
-              setOpenModal('horses');
-            }}
+          onOpenHorseMarket={() => {
+            setHorseModalInitialTab('herd');
+            setOpenModal('horses');
+          }}
           onOpenStaffModal={() => setOpenModal('staff')}
           onOpenFeedRoom={() => setOpenModal('feed')}
           onOpenFinanceModal={(tab = 'ledger') => {
+            if (tab === 'boarding') {
+              setHorseModalInitialTab('boarding');
+              setOpenModal('horses');
+              return;
+            }
             setFinanceInitialTab(tab);
             setOpenModal('finance');
           }}
           onOpenEventsModal={() => setOpenModal('events')}
+          onOpenNewsModal={() => setOpenModal('news')}
           onOpenScenariosModal={() => setOpenModal('scenarios')}
+          onOpenSaveSlots={() => {
+            setSaveSlotsVersion((v) => v + 1);
+            setOpenModal('saves');
+          }}
           onToggleAudio={() => {
             const next = !audioMutedState;
             setAudioMuted(next);
@@ -1676,6 +1764,8 @@ export function App() {
               biome={world.biome}
               placementFacing={placementFacing}
               quickPastureFence={quickPastureFence}
+              quickArenaFooting={quickArenaFooting}
+              quickArenaPreset={quickArenaPreset}
               terrainCliffMode={terrainCliffMode}
               isCompact={isCompact}
               onSelectCategory={handleSelectCategory}
@@ -1692,6 +1782,8 @@ export function App() {
               }}
               onRotatePlacement={handleRotatePlacement}
               onChangeQuickPastureFence={setQuickPastureFence}
+              onChangeQuickArenaFooting={setQuickArenaFooting}
+              onChangeQuickArenaPreset={setQuickArenaPreset}
               onChangeTerrainCliffMode={setTerrainCliffMode}
               onOpenTrackBuilder={() => {
                 setZonePaintStaffId(null);
@@ -1864,6 +1956,16 @@ export function App() {
                 showToast(res.reason);
               }
             }}
+            onSwapHorseForRecovery={(horseId) => {
+              const res = swapHealthyHorseForRecovery(world, horseId);
+              showToast(res.ok ? 'Swapped healthy horse to pasture for recovery!' : (res.reason ?? 'No swap available'));
+              bumpHud();
+            }}
+            onGeldStallion={(horseId) => {
+              const res = geldStallion(world, horseId);
+              showToast(res.ok ? 'Stallion gelded (+6 Temperament)!' : (res.reason ?? 'Cannot geld stallion'));
+              bumpHud();
+            }}
             onSellHorse={(horseId) => {
               const res = sellHorse(world, horseId);
               if (res.ok) {
@@ -1877,6 +1979,14 @@ export function App() {
             }}
             onSetGroundskeeperDuty={(staffId, duty: keyof GroundskeeperDuties, enabled) => {
               setGroundskeeperDuty(world, staffId, duty, enabled);
+              bumpHud();
+            }}
+            onSetStablehandDuty={(staffId, duty: keyof StablehandDuties, enabled) => {
+              setStablehandDuty(world, staffId, duty, enabled);
+              bumpHud();
+            }}
+            onSetTrainerDuty={(staffId, duty: keyof TrainerDuties, enabled) => {
+              setTrainerDuty(world, staffId, duty, enabled);
               bumpHud();
             }}
             onStartZonePaint={handleStartZonePaint}
@@ -1915,7 +2025,12 @@ export function App() {
 
         {(!isCompact ||
           (mobileDrawer === 'none' && !selection && !showOverview && !trackBuilderOpen)) && (
-          <NewsTicker latest={world.news[0]} isCompact={isCompact} />
+          <NewsTicker
+            latest={world.news[0]}
+            totalCount={world.news.length}
+            isCompact={isCompact}
+            onOpenNews={() => setOpenModal('news')}
+          />
         )}
 
         {isCompact && (
@@ -1926,6 +2041,8 @@ export function App() {
             canUndo={undoCount > 0}
             touchPaintLock={touchPaintLock}
             quickPastureFence={quickPastureFence}
+            quickArenaFooting={quickArenaFooting}
+            quickArenaPreset={quickArenaPreset}
             terrainCliffMode={terrainCliffMode}
             hasRectAnchor={rectAnchorTile !== null}
             cutawayRoofs={cutawayRoofs}
@@ -1974,6 +2091,14 @@ export function App() {
                     : 'fence_wood'
               )
             }
+            onCycleQuickArenaFooting={() =>
+              setQuickArenaFooting((cur) => (cur === 'sand' ? 'fiber_sand' : 'sand'))
+            }
+            onCycleQuickArenaPreset={() =>
+              setQuickArenaPreset((cur) =>
+                cur === 'empty' ? 'dressage' : cur === 'dressage' ? 'jumping' : 'empty'
+              )
+            }
             onToggleTerrainCliffMode={() => setTerrainCliffMode((v) => !v)}
             onCancelRectAnchor={clearRectBuildState}
             onRotateCamera={(d) => {
@@ -1997,18 +2122,32 @@ export function App() {
               setSelection(null);
               setShowOverview(true);
             }}
-              onOpenHorseMarket={() => {
-              setHorseModalInitialTab('market');
+            onOpenHorseMarket={() => {
+              setHorseModalInitialTab('herd');
+              setOpenModal('horses');
+            }}
+            onOpenBoarders={() => {
+              setHorseModalInitialTab('boarding');
               setOpenModal('horses');
             }}
             onOpenStaffModal={() => setOpenModal('staff')}
             onOpenFeedRoom={() => setOpenModal('feed')}
             onOpenFinanceModal={(tab = 'ledger') => {
+              if (tab === 'boarding') {
+                setHorseModalInitialTab('boarding');
+                setOpenModal('horses');
+                return;
+              }
               setFinanceInitialTab(tab);
               setOpenModal('finance');
             }}
             onOpenEventsModal={() => setOpenModal('events')}
+            onOpenNewsModal={() => setOpenModal('news')}
             onOpenScenariosModal={() => setOpenModal('scenarios')}
+            onOpenSaveSlots={() => {
+              setSaveSlotsVersion((v) => v + 1);
+              setOpenModal('saves');
+            }}
             onSave={handleSave}
             onLoad={handleLoad}
             onReset={handleReset}
@@ -2205,9 +2344,24 @@ export function App() {
               showToast(res.reason);
             }
           }}
-          onOpenBoarding={() => {
-            setFinanceInitialTab('boarding');
-            setOpenModal('finance');
+          onAcceptBoarding={(id) => {
+            const res = acceptBoardingInquiry(world, id);
+            showToast(res.ok ? 'Accepted new horse boarder!' : (res.reason ?? 'Cannot accept'));
+            bumpHud();
+          }}
+          onCancelBoarding={(id) => {
+            cancelBoardingContract(world, id, false);
+            showToast('Boarding contract ended');
+            bumpHud();
+          }}
+          onRefreshInquiries={() => {
+            const res = manualRefreshBoardingInquiries(world);
+            if (res.ok) {
+              showToast('Refreshed prospective boarder inquiries!');
+              bumpHud();
+            } else if (res.reason) {
+              showToast(res.reason);
+            }
           }}
           onClose={() => setOpenModal('none')}
         />
@@ -2235,6 +2389,14 @@ export function App() {
           }}
           onSetGroundskeeperDuty={(staffId, duty: keyof GroundskeeperDuties, enabled) => {
             setGroundskeeperDuty(world, staffId, duty, enabled);
+            bumpHud();
+          }}
+          onSetStablehandDuty={(staffId, duty: keyof StablehandDuties, enabled) => {
+            setStablehandDuty(world, staffId, duty, enabled);
+            bumpHud();
+          }}
+          onSetTrainerDuty={(staffId, duty: keyof TrainerDuties, enabled) => {
+            setTrainerDuty(world, staffId, duty, enabled);
             bumpHud();
           }}
           onStartZonePaint={handleStartZonePaint}
@@ -2316,6 +2478,10 @@ export function App() {
               showToast(res.reason);
             }
           }}
+          onOpenBoarders={() => {
+            setHorseModalInitialTab('boarding');
+            setOpenModal('horses');
+          }}
           onClose={() => setOpenModal('none')}
         />
       )}
@@ -2353,6 +2519,54 @@ export function App() {
           world={world}
           onStartScenario={handleStartScenario}
           onClose={() => setOpenModal('none')}
+        />
+      )}
+
+      {openModal === 'news' && (
+        <NewsDrawerModal news={world.news} onClose={() => setOpenModal('none')} />
+      )}
+
+      {openModal === 'saves' && (
+        <SaveSlotsModal
+          key={saveSlotsVersion}
+          slots={listSaveSlots()}
+          activeSlotId={activeSaveSlotId}
+          onSaveToSlot={(slotId, label) => {
+            handleSaveToSlot(slotId, label);
+          }}
+          onLoadFromSlot={(slotId) => {
+            handleLoadFromSlot(slotId);
+            setOpenModal('none');
+          }}
+          onDeleteSlot={(slotId) => {
+            deleteSaveSlot(slotId);
+            setSavedAvailable(hasSavedWorld());
+            setSaveSlotsVersion((v) => v + 1);
+            if (activeSaveSlotId === slotId) setActiveSaveSlotId(null);
+            showToast('Save slot deleted.');
+          }}
+          onRenameSlot={(slotId, newLabel) => {
+            renameSaveSlot(slotId, newLabel);
+            setSaveSlotsVersion((v) => v + 1);
+          }}
+          onClose={() => setOpenModal('none')}
+        />
+      )}
+
+      {world.pendingWorldEvent && !isShowcaseQuery() && (
+        <WorldEventModal
+          event={world.pendingWorldEvent}
+          cash={world.cash}
+          onSelectChoice={(choiceId) => {
+            const res = resolveWorldEventChoice(world, choiceId);
+            if (res.ok) {
+              if (choiceId !== 'decline') playSfx('fanfare');
+              showToast(res.outcomeText ?? 'Decision recorded!');
+              bumpHud();
+            } else if (res.reason) {
+              showToast(res.reason);
+            }
+          }}
         />
       )}
 

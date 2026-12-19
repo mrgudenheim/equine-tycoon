@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BREED_DEFS } from '../config';
+import { BREED_DEFS, getTrainerMaxLessonsPerDay, getTrainerStatCeiling } from '../config';
 import { breedGenetics, createGeneratedHorse, resolveCoatAppearance } from '../entities/genetics';
 import {
   assignHorsePasture,
@@ -17,6 +17,8 @@ import {
   hireStaff,
   paintStaffZoneRect,
   paintStaffZoneTile,
+  setStablehandDuty,
+  setTrainerDuty,
   STAFF_XP_PER_LEVEL,
 } from '../entities/staffSim';
 import { deserializeWorld, serializeWorld } from '../persistence/serializer';
@@ -565,5 +567,156 @@ describe('Phase 2: Horse genetics, market, pathfinding & staff AI', () => {
     world.weather = 'rainy';
     stepSimulation(world);
     expect(tiredHorse.gait).toBe('idle');
+  });
+
+  it('enforces Stablehand/Trainer checkboxes, Trainer daily lesson caps, 80% Group Lesson ceiling & skill stat ceilings', () => {
+    // 1. Verify exact Trainer skill ceilings & 80% Group Lesson ceilings
+    expect(getTrainerStatCeiling(1, false)).toBe(65);
+    expect(getTrainerStatCeiling(1, true)).toBe(52);
+    expect(getTrainerStatCeiling(2, false)).toBe(75);
+    expect(getTrainerStatCeiling(2, true)).toBe(60);
+    expect(getTrainerStatCeiling(3, false)).toBe(85);
+    expect(getTrainerStatCeiling(3, true)).toBe(68);
+    expect(getTrainerStatCeiling(4, false)).toBe(92);
+    expect(getTrainerStatCeiling(4, true)).toBe(73);
+    expect(getTrainerStatCeiling(5, false)).toBe(100);
+    expect(getTrainerStatCeiling(5, true)).toBe(80);
+
+    expect(getTrainerMaxLessonsPerDay(1)).toBe(3);
+    expect(getTrainerMaxLessonsPerDay(2)).toBe(4);
+    expect(getTrainerMaxLessonsPerDay(4)).toBe(5);
+
+    const world = createInitialWorld(28);
+    world.cash = 100000;
+    for (let y = 6; y <= 20; y++) {
+      for (let x = 6; x <= 20; x++) {
+        world.heights[y][x] = 0;
+        world.heights[y][x + 1] = 0;
+        world.heights[y + 1][x] = 0;
+        world.heights[y + 1][x + 1] = 0;
+        world.tiles[y][x].surface = 'grass';
+        world.tiles[y][x].object = null;
+      }
+    }
+    buildBarnAndPasture(world);
+    // Quick Dressage arena at (6..10, 6..10)
+    expect(
+      applyRectBuild(world, 'arena_rect', { x: 6, y: 6 }, { x: 10, y: 10 }, 'fence_wood', 0, {
+        footing: 'sand',
+        preset: 'dressage',
+      }).ok
+    ).toBe(true);
+    const arena = world.arenas[0];
+
+    // 2. Stablehand duty checkboxes: disabling muckStalls prevents mucking dirty stalls
+    expect(hireStaff(world, 'stablehand', 2).ok).toBe(true);
+    const sh = world.staff[0];
+    setStablehandDuty(world, sh.id, 'muckStalls', false);
+    world.tiles[10][12].object!.cleanliness = 15;
+    sh.x = 12.5;
+    sh.y = 11.5;
+    for (let t = 0; t < 30; t++) stepSimulation(world);
+    expect(world.tiles[10][12].object!.cleanliness).toBeLessThan(30);
+
+    // 3. ★1 Trainer cannot school a horse past 65 (skill ceiling) even if horse potential is 95
+    expect(hireStaff(world, 'trainer', 1).ok).toBe(true);
+    const trainer = world.staff[1];
+    trainer.x = arena.tiles[0].x + 0.5;
+    trainer.y = arena.tiles[0].y + 0.5;
+    const highHorse = createGeneratedHorse('h_cap_test', 'warmblood', () => 0.5);
+    highHorse.potentials = { speed: 95, stamina: 95, agility: 95, grace: 95, temperament: 80, conformation: 80 };
+    highHorse.stats = { speed: 64, stamina: 64, agility: 64, grace: 64, temperament: 80, conformation: 80 };
+    highHorse.effectiveTemperament = 80;
+    highHorse.assignedStall = { x: 12, y: 10 };
+    highHorse.x = arena.tiles[0].x + 0.5;
+    highHorse.y = arena.tiles[0].y + 0.5;
+    world.horses = [highHorse];
+
+    let sawMountedSchooling = false;
+    for (let t = 0; t < 100; t++) {
+      stepSimulation(world);
+      if (highHorse.mountedRider?.staffId === trainer.id) sawMountedSchooling = true;
+    }
+    expect(sawMountedSchooling).toBe(true);
+    expect(highHorse.stats.grace).toBe(65);
+    expect(highHorse.stats.agility).toBe(65);
+
+    // 4. Group lesson with ★1 Trainer (max 65 -> 80% = 52) NEVER pushes stats above 52!
+    const calm1 = createGeneratedHorse('h_grp1', 'quarter_horse', () => 0.4);
+    const calm2 = createGeneratedHorse('h_grp2', 'quarter_horse', () => 0.6);
+    for (const ch of [calm1, calm2]) {
+      ch.potentials = { speed: 90, stamina: 90, agility: 90, grace: 90, temperament: 80, conformation: 80 };
+      ch.stats = { speed: 51, stamina: 51, agility: 51, grace: 51, temperament: 80, conformation: 80 };
+      ch.effectiveTemperament = 80;
+      ch.needs.energy = 90;
+      ch.assignedPastureId = world.pastures[0].id;
+      ch.x = arena.tiles[0].x + 0.5;
+      ch.y = arena.tiles[0].y + 0.5;
+    }
+    world.horses = [calm1, calm2];
+    setTrainerDuty(world, trainer.id, 'schoolHorses', false);
+    trainer.currentTask = null;
+    trainer.lessonsToday = 0;
+
+    // Place 2 active lesson students at the arena
+    const ac = arena.tiles[Math.floor(arena.tiles.length / 2)];
+    world.guests = [
+      {
+        id: 'g_stu1',
+        name: 'Stu One',
+        archetype: 'lesson_student',
+        shirtHex: '#3366aa',
+        happiness: 70,
+        energy: 90,
+        cash: 200,
+        spent: 50,
+        state: 'activity',
+        activityLabel: 'Lesson',
+        targetTile: ac,
+        targetCourseId: arena.id,
+        x: ac.x + 0.5,
+        y: ac.y + 0.5,
+        facing: 0,
+        path: [],
+        animPhase: 0,
+        activityTicksRemaining: 60,
+        visitTicks: 0,
+        boughtTreat: false,
+        paidMainActivity: true,
+        thoughts: [],
+      },
+      {
+        id: 'g_stu2',
+        name: 'Stu Two',
+        archetype: 'lesson_student',
+        shirtHex: '#aa4433',
+        happiness: 70,
+        energy: 90,
+        cash: 200,
+        spent: 50,
+        state: 'activity',
+        activityLabel: 'Lesson',
+        targetTile: ac,
+        targetCourseId: arena.id,
+        x: ac.x + 0.5,
+        y: ac.y + 0.5,
+        facing: 0,
+        path: [],
+        animPhase: 0,
+        activityTicksRemaining: 60,
+        visitTicks: 0,
+        boughtTreat: false,
+        paidMainActivity: true,
+        thoughts: [],
+      },
+    ];
+
+    for (let t = 0; t < 80; t++) {
+      stepSimulation(world);
+    }
+    expect(trainer.lessonsToday).toBeGreaterThanOrEqual(1);
+    expect(calm1.stats.grace).toBeLessThanOrEqual(52);
+    expect(calm2.stats.grace).toBeLessThanOrEqual(52);
+    expect(calm1.stats.agility).toBeLessThanOrEqual(52);
   });
 });

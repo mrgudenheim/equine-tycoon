@@ -1,5 +1,14 @@
 import { describe, expect, it } from 'vitest';
-import { deserializeWorld, serializeWorld } from '../persistence/serializer';
+import { getObjectDisplayName } from '../config';
+import {
+  deleteSaveSlot,
+  deserializeWorld,
+  listSaveSlots,
+  loadWorldFromSlot,
+  renameSaveSlot,
+  saveWorldToSlot,
+  serializeWorld,
+} from '../persistence/serializer';
 import { countMaintenanceSheds, getTractorCapacity } from '../systems/maintenance';
 import { findPath } from '../systems/pathfinding';
 import { isGrandstandAccessible, isMaintenanceShedFrontClear } from '../world/accessRules';
@@ -633,5 +642,120 @@ describe('terrain, barn & pasture tile-by-tile builders', () => {
     expect(applyTileTool(world, 'bulldoze', 10, 7).ok).toBe(true);
     expect(isGrandstandAccessible(world, 11, 7, 0)).toBe(true);
     expect(world.arenas[0].linkedGrandstands).toBe(1);
+  });
+
+  it('builds Quick Arenas with sand/fiber-sand footing and Empty, Dressage, or Jumping presets', () => {
+    const world = createInitialWorld(28, 'meadow', 909);
+    world.cash = 100000;
+    for (let y = 4; y <= 22; y++) {
+      for (let x = 4; x <= 22; x++) {
+        world.heights[y][x] = 0;
+        world.heights[y][x + 1] = 0;
+        world.heights[y + 1][x] = 0;
+        world.heights[y + 1][x + 1] = 0;
+        world.tiles[y][x].surface = 'grass';
+        world.tiles[y][x].object = null;
+      }
+    }
+
+    // 1. Dressage quick arena (5x5, fiber_sand)
+    const dPlan = planRectBuild(world, 'arena_rect', { x: 5, y: 5 }, { x: 9, y: 9 }, 'fence_wood', 0, {
+      footing: 'fiber_sand',
+      preset: 'dressage',
+    });
+    expect(dPlan.ok).toBe(true);
+    expect(dPlan.objects && dPlan.objects.length).toBeGreaterThanOrEqual(4);
+    expect(
+      applyRectBuild(world, 'arena_rect', { x: 5, y: 5 }, { x: 9, y: 9 }, 'fence_wood', 0, {
+        footing: 'fiber_sand',
+        preset: 'dressage',
+      }).ok
+    ).toBe(true);
+    expect(world.arenas.some((a) => a.kind === 'dressage' && a.hasFiberSand)).toBe(true);
+
+    // 2. Jumping quick arena (5x5, sand)
+    expect(
+      applyRectBuild(world, 'arena_rect', { x: 12, y: 5 }, { x: 16, y: 9 }, 'fence_wood', 0, {
+        footing: 'sand',
+        preset: 'jumping',
+      }).ok
+    ).toBe(true);
+    expect(world.arenas.some((a) => a.kind === 'jumping' && a.jumpSequence.length >= 1)).toBe(true);
+  });
+
+  it('auto-places wood bridges when dragging bridle or visitor paths over flat water', () => {
+    const world = createInitialWorld(18, 'meadow', 910);
+    world.cash = 20000;
+    for (let y = 6; y <= 10; y++) {
+      for (let x = 6; x <= 10; x++) {
+        world.heights[y][x] = 0;
+        world.heights[y][x + 1] = 0;
+        world.heights[y + 1][x] = 0;
+        world.heights[y + 1][x + 1] = 0;
+        world.tiles[y][x].surface = 'grass';
+        world.tiles[y][x].object = null;
+      }
+    }
+    // Paint a water tile at (8, 8)
+    expect(applyTileTool(world, 'surface_water', 8, 8).ok).toBe(true);
+    expect(world.tiles[8][8].surface).toBe('water');
+
+    // Dragging bridle trail onto water converts it cleanly into a wood bridge (not dirt/trail!)
+    expect(applyTileTool(world, 'surface_bridle_trail', 8, 8).ok).toBe(true);
+    expect(world.tiles[8][8].surface).toBe('wood_bridge');
+
+    // Same for gravel path over water
+    expect(applyTileTool(world, 'surface_water', 9, 8).ok).toBe(true);
+    expect(applyTileTool(world, 'path_gravel', 9, 8).ok).toBe(true);
+    expect(world.tiles[8][9].surface).toBe('wood_bridge');
+  });
+
+  it('supports multiple named save slots and displays hay_bin as Hay Storage', () => {
+    expect(getObjectDisplayName('hay_bin')).toBe('Hay Storage');
+
+    // Mock localStorage in Node test env if absent
+    const store = new Map<string, string>();
+    const prevLS = (globalThis as { localStorage?: Storage }).localStorage;
+    if (!prevLS) {
+      (globalThis as { localStorage?: unknown }).localStorage = {
+        getItem: (k: string) => store.get(k) ?? null,
+        setItem: (k: string, v: string) => {
+          store.set(k, v);
+        },
+        removeItem: (k: string) => {
+          store.delete(k);
+        },
+      };
+    }
+
+    try {
+      const w1 = createInitialWorld(16, 'meadow', 111);
+      w1.cash = 12345;
+      const w2 = createInitialWorld(16, 'desert', 222);
+      w2.cash = 54321;
+
+      expect(saveWorldToSlot('slot_1', w1, 'Meadow Farm')).toBe(true);
+      expect(saveWorldToSlot('slot_2', w2, 'Red Rock Ranch')).toBe(true);
+      expect(saveWorldToSlot('autosave', w1)).toBe(true);
+
+      const slots = listSaveSlots();
+      expect(slots.some((s) => s.id === 'slot_1' && s.name === 'Meadow Farm')).toBe(true);
+      expect(slots.some((s) => s.id === 'slot_2' && s.name === 'Red Rock Ranch')).toBe(true);
+      expect(slots.some((s) => s.id === 'autosave')).toBe(true);
+
+      renameSaveSlot('slot_1', 'Golden Meadow');
+      expect(listSaveSlots().find((s) => s.id === 'slot_1')?.name).toBe('Golden Meadow');
+
+      const loaded2 = loadWorldFromSlot('slot_2');
+      expect(loaded2?.cash).toBe(54321);
+      expect(loaded2?.biome).toBe('desert');
+
+      deleteSaveSlot('slot_2');
+      expect(loadWorldFromSlot('slot_2')).toBeNull();
+    } finally {
+      if (!prevLS) {
+        delete (globalThis as { localStorage?: unknown }).localStorage;
+      }
+    }
   });
 });

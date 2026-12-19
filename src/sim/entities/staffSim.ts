@@ -1,6 +1,10 @@
 import {
   DEFAULT_GROUNDSKEEPER_DUTIES,
+  DEFAULT_STABLEHAND_DUTIES,
+  DEFAULT_TRAINER_DUTIES,
   FORAGE_DEFS,
+  getTrainerMaxLessonsPerDay,
+  getTrainerStatCeiling,
   GRAIN_DEFS,
   SHOE_DEFS,
   STAFF_ROLE_DEFS,
@@ -9,19 +13,23 @@ import {
 } from '../config';
 import type {
   ActionResult,
+  ArenaFacility,
   EdgeCoord,
   GroundskeeperDuties,
   Horse,
   Rotation,
+  StablehandDuties,
   StaffMember,
   StaffRole,
   StaffTask,
   TileCoord,
+  TrainerDuties,
   WorldState,
 } from '../types';
-import { recordExpense } from '../systems/economy';
+import { recordExpense, recordIncome } from '../systems/economy';
+import { hasActiveBuff, hasPermanentPerk } from '../systems/worldEvents';
 import { canTileGrowGrass, groundskeeperHasTractor } from '../systems/maintenance';
-import { consumeFeedForHorse, resolveHorseFeedPlan } from '../systems/nutrition';
+import { consumeFeedForHorse, getFeedUnitPrice, resolveHorseFeedPlan } from '../systems/nutrition';
 import { findPath, isPathBlockingObject } from '../systems/pathfinding';
 import { recomputeArenas } from '../world/arenaBuilder';
 import { pushNews, recomputeEstateRating } from '../world/buildActions';
@@ -94,6 +102,10 @@ export function hireStaff(
     animPhase: 0,
     activityLog: [`Hired as ${def.label} (Skill ${clampedSkill})`],
     duties: role === 'groundskeeper' ? { ...DEFAULT_GROUNDSKEEPER_DUTIES } : undefined,
+    stablehandDuties: role === 'stablehand' ? { ...DEFAULT_STABLEHAND_DUTIES } : undefined,
+    trainerDuties: role === 'trainer' ? { ...DEFAULT_TRAINER_DUTIES } : undefined,
+    lessonsToday: role === 'trainer' ? 0 : undefined,
+    maxLessonsPerDay: role === 'trainer' ? getTrainerMaxLessonsPerDay(clampedSkill) : undefined,
   };
 
   world.staff.push(member);
@@ -110,10 +122,15 @@ export function fireStaff(world: WorldState, staffId: string): ActionResult {
   const idx = world.staff.findIndex((s) => s.id === staffId);
   if (idx === -1) return { ok: false, cost: 0, reason: 'Staff member not found' };
   const [removed] = world.staff.splice(idx, 1);
-  // Release any horse currently being led by this staff member
+  // Release any horse currently being led or ridden by this staff member
   for (const h of world.horses) {
     if (h.leadByStaffId === staffId) {
       h.leadByStaffId = null;
+    }
+    if (h.mountedRider?.staffId === staffId) {
+      h.mountedRider = null;
+      h.rideRoute = undefined;
+      h.jumpArc = 0;
     }
   }
   recomputeEstateRating(world);
@@ -199,6 +216,64 @@ export function setGroundskeeperDuty(
   member.duties[duty] = enabled;
 }
 
+export function setStablehandDuty(
+  world: WorldState,
+  staffId: string,
+  duty: keyof StablehandDuties,
+  enabled: boolean
+): void {
+  const member = world.staff.find((s) => s.id === staffId);
+  if (!member || member.role !== 'stablehand') return;
+  if (!member.stablehandDuties) member.stablehandDuties = { ...DEFAULT_STABLEHAND_DUTIES };
+  member.stablehandDuties[duty] = enabled;
+}
+
+export function setTrainerDuty(
+  world: WorldState,
+  staffId: string,
+  duty: keyof TrainerDuties,
+  enabled: boolean
+): void {
+  const member = world.staff.find((s) => s.id === staffId);
+  if (!member || member.role !== 'trainer') return;
+  if (!member.trainerDuties) member.trainerDuties = { ...DEFAULT_TRAINER_DUTIES };
+  member.trainerDuties[duty] = enabled;
+}
+
+export function buildArenaRideWaypoints(
+  arena: ArenaFacility
+): { x: number; y: number; isJump?: boolean }[] {
+  if (arena.kind === 'jumping' && arena.jumpSequence.length > 0) {
+    const pts: { x: number; y: number; isJump?: boolean }[] = [];
+    for (const j of arena.jumpSequence) {
+      pts.push({ x: j.x + 0.5, y: j.y + 0.5, isJump: true });
+    }
+    if (pts.length === 1 && arena.tiles.length >= 2) {
+      const alt = arena.tiles.find((t) => t.x !== arena.jumpSequence[0].x || t.y !== arena.jumpSequence[0].y);
+      if (alt) pts.push({ x: alt.x + 0.5, y: alt.y + 0.5 });
+    }
+    return pts;
+  }
+  // Dressage figure-of-4 perimeter loop inside the arena tiles
+  let minX = Infinity;
+  let maxX = -Infinity;
+  let minY = Infinity;
+  let maxY = -Infinity;
+  for (const t of arena.tiles) {
+    if (t.x < minX) minX = t.x;
+    if (t.x > maxX) maxX = t.x;
+    if (t.y < minY) minY = t.y;
+    if (t.y > maxY) maxY = t.y;
+  }
+  const pad = maxX - minX >= 2 && maxY - minY >= 2 ? 0.55 : 0.2;
+  return [
+    { x: minX + pad, y: minY + pad },
+    { x: maxX + 1 - pad, y: minY + pad },
+    { x: maxX + 1 - pad, y: maxY + 1 - pad },
+    { x: minX + pad, y: maxY + 1 - pad },
+  ];
+}
+
 export const STAFF_XP_PER_LEVEL: Record<number, number> = {
   1: 15,
   2: 25,
@@ -234,6 +309,9 @@ export function awardStaffSkillXp(world: WorldState, member: StaffMember, xp = 1
     member.skillXp -= needed;
     member.skill = Math.min(5, member.skill + 1);
     member.monthlyWage = Math.round(member.monthlyWage * 1.1);
+    if (member.role === 'trainer') {
+      member.maxLessonsPerDay = getTrainerMaxLessonsPerDay(member.skill);
+    }
     const def = STAFF_ROLE_DEFS[member.role];
     logStaffActivity(
       member,
@@ -382,119 +460,169 @@ function pickNextTask(world: WorldState, member: StaffMember): StaffTask | null 
   }
 
   if (member.role === 'stablehand') {
+    const sDuties = member.stablehandDuties ?? DEFAULT_STABLEHAND_DUTIES;
     // 0. Lead horses between stalls & pastures for turnout / bedtime
-    const escort = findEscortTask();
-    if (escort) return escort;
+    if (sDuties.leadTurnout) {
+      const escort = findEscortTask();
+      if (escort) return escort;
+    }
 
     // 1. Dirty stalls
-    let dirtiest: { tile: TileCoord; clean: number } | null = null;
-    for (let y = 0; y < world.size; y++) {
-      for (let x = 0; x < world.size; x++) {
-        const obj = world.tiles[y][x].object;
-        if (obj?.type !== 'stall') continue;
-        const clean = obj.cleanliness ?? 100;
-        const coord = { x, y };
-        if (clean < 75 && isTileInZone(member, coord)) {
-          if (isTargetClaimed(world, member.id, 'muck_stall', coord)) continue;
-          if (!dirtiest || clean < dirtiest.clean) {
-            dirtiest = { tile: coord, clean };
+    if (sDuties.muckStalls) {
+      let dirtiest: { tile: TileCoord; clean: number } | null = null;
+      for (let y = 0; y < world.size; y++) {
+        for (let x = 0; x < world.size; x++) {
+          const obj = world.tiles[y][x].object;
+          if (obj?.type !== 'stall') continue;
+          const clean = obj.cleanliness ?? 100;
+          const coord = { x, y };
+          if (clean < 75 && isTileInZone(member, coord)) {
+            if (isTargetClaimed(world, member.id, 'muck_stall', coord)) continue;
+            if (!dirtiest || clean < dirtiest.clean) {
+              dirtiest = { tile: coord, clean };
+            }
           }
         }
       }
-    }
-    if (dirtiest) {
-      return {
-        kind: 'muck_stall',
-        targetTile: dirtiest.tile,
-        label: `Mucking stall (${dirtiest.tile.x}, ${dirtiest.tile.y})`,
-        workRemaining: baseWork,
-        workTotal: baseWork,
-      };
+      if (dirtiest) {
+        return {
+          kind: 'muck_stall',
+          targetTile: dirtiest.tile,
+          label: `Mucking stall (${dirtiest.tile.x}, ${dirtiest.tile.y})`,
+          workRemaining: baseWork,
+          workTotal: baseWork,
+        };
+      }
     }
 
     // 2. Hungry, thirsty, or ungroomed horses
-    let bestHorseTask: { score: number; task: StaffTask } | null = null;
-    for (const h of world.horses) {
-      const ht = horseTile(h);
-      if (!isTileInZone(member, ht)) continue;
+    if (sDuties.feedAndWater || sDuties.groomHorses) {
+      let bestHorseTask: { score: number; task: StaffTask } | null = null;
+      for (const h of world.horses) {
+        if (h.mountedRider) continue;
+        const ht = horseTile(h);
+        if (!isTileInZone(member, ht)) continue;
 
-      if (h.needs.hunger < 68 && !isTargetClaimed(world, member.id, 'feed_horse', ht, h.id)) {
-        const score = 100 - h.needs.hunger + 15;
-        const barn = h.assignedStall ? findBarnAtTile(world, h.assignedStall.x, h.assignedStall.y) : null;
-        const feedWork = barn?.hasHayBin ? Math.max(5, Math.round(baseWork * 0.7)) : baseWork;
-        if (!bestHorseTask || score > bestHorseTask.score) {
-          bestHorseTask = {
-            score,
-            task: {
-              kind: 'feed_horse',
-              targetTile: ht,
-              targetHorseId: h.id,
-              label: `Feeding ${h.name}`,
-              workRemaining: feedWork,
-              workTotal: feedWork,
-            },
-          };
+        if (
+          sDuties.feedAndWater &&
+          h.needs.hunger < 68 &&
+          !isTargetClaimed(world, member.id, 'feed_horse', ht, h.id)
+        ) {
+          const score = 100 - h.needs.hunger + 15;
+          const barn = h.assignedStall ? findBarnAtTile(world, h.assignedStall.x, h.assignedStall.y) : null;
+          const feedWork = barn?.hasHayBin ? Math.max(5, Math.round(baseWork * 0.7)) : baseWork;
+          if (!bestHorseTask || score > bestHorseTask.score) {
+            bestHorseTask = {
+              score,
+              task: {
+                kind: 'feed_horse',
+                targetTile: ht,
+                targetHorseId: h.id,
+                label: `Feeding ${h.name}`,
+                workRemaining: feedWork,
+                workTotal: feedWork,
+              },
+            };
+          }
         }
-      }
-      if (h.needs.thirst < 68 && !isTargetClaimed(world, member.id, 'water_horse', ht, h.id)) {
-        const score = 100 - h.needs.thirst + 18;
-        if (!bestHorseTask || score > bestHorseTask.score) {
-          bestHorseTask = {
-            score,
-            task: {
-              kind: 'water_horse',
-              targetTile: ht,
-              targetHorseId: h.id,
-              label: `Watering ${h.name}`,
-              workRemaining: baseWork,
-              workTotal: baseWork,
-            },
-          };
+        if (
+          sDuties.feedAndWater &&
+          h.needs.thirst < 68 &&
+          !isTargetClaimed(world, member.id, 'water_horse', ht, h.id)
+        ) {
+          const score = 100 - h.needs.thirst + 18;
+          if (!bestHorseTask || score > bestHorseTask.score) {
+            bestHorseTask = {
+              score,
+              task: {
+                kind: 'water_horse',
+                targetTile: ht,
+                targetHorseId: h.id,
+                label: `Watering ${h.name}`,
+                workRemaining: baseWork,
+                workTotal: baseWork,
+              },
+            };
+          }
         }
-      }
-      if (h.needs.grooming < 64 && !isTargetClaimed(world, member.id, 'groom_horse', ht, h.id)) {
-        const score = 100 - h.needs.grooming;
-        if (!bestHorseTask || score > bestHorseTask.score) {
-          bestHorseTask = {
-            score,
-            task: {
-              kind: 'groom_horse',
-              targetTile: ht,
-              targetHorseId: h.id,
-              label: `Grooming ${h.name}`,
-              workRemaining: baseWork,
-              workTotal: baseWork,
-            },
-          };
-        }
-      }
-    }
-    if (bestHorseTask) return bestHorseTask.task;
-
-    // 3. Clean & oil worn/dirty barn Tack & Saddle Racks (< 68%)
-    let dirtiestTack: { tile: TileCoord; cond: number } | null = null;
-    for (let y = 0; y < world.size; y++) {
-      for (let x = 0; x < world.size; x++) {
-        const obj = world.tiles[y][x].object;
-        if (obj?.type !== 'tack_rack') continue;
-        const cond = obj.tackCondition ?? 100;
-        const coord = { x, y };
-        if (cond < 68 && isTileInZone(member, coord)) {
-          if (isTargetClaimed(world, member.id, 'clean_tack', coord)) continue;
-          if (!dirtiestTack || cond < dirtiestTack.cond) {
-            dirtiestTack = { tile: coord, cond };
+        if (
+          sDuties.groomHorses &&
+          h.needs.grooming < 64 &&
+          !isTargetClaimed(world, member.id, 'groom_horse', ht, h.id)
+        ) {
+          const score = 100 - h.needs.grooming;
+          if (!bestHorseTask || score > bestHorseTask.score) {
+            bestHorseTask = {
+              score,
+              task: {
+                kind: 'groom_horse',
+                targetTile: ht,
+                targetHorseId: h.id,
+                label: `Grooming ${h.name}`,
+                workRemaining: baseWork,
+                workTotal: baseWork,
+              },
+            };
           }
         }
       }
+      if (bestHorseTask) return bestHorseTask.task;
     }
-    if (dirtiestTack) {
-      return {
-        kind: 'clean_tack',
-        targetTile: dirtiestTack.tile,
-        label: `Cleaning & oiling tack (${dirtiestTack.tile.x}, ${dirtiestTack.tile.y})`,
-        workRemaining: baseWork,
-        workTotal: baseWork,
-      };
+
+    // 3. Refill depleted Pasture Hay Feeders (< 45%)
+    if (sDuties.refillFeeders) {
+      let lowestFeeder: { tile: TileCoord; level: number } | null = null;
+      for (let y = 0; y < world.size; y++) {
+        for (let x = 0; x < world.size; x++) {
+          const obj = world.tiles[y][x].object;
+          if (obj?.type !== 'hay_feeder') continue;
+          const level = obj.hayLevel ?? 100;
+          const coord = { x, y };
+          if (level < 45 && isTileInZone(member, coord)) {
+            if (isTargetClaimed(world, member.id, 'refill_feeder', coord)) continue;
+            if (!lowestFeeder || level < lowestFeeder.level) {
+              lowestFeeder = { tile: coord, level };
+            }
+          }
+        }
+      }
+      if (lowestFeeder) {
+        return {
+          kind: 'refill_feeder',
+          targetTile: lowestFeeder.tile,
+          label: `Refilling hay feeder (${lowestFeeder.tile.x}, ${lowestFeeder.tile.y})`,
+          workRemaining: baseWork,
+          workTotal: baseWork,
+        };
+      }
+    }
+
+    // 4. Clean & oil worn/dirty barn Tack & Saddle Racks (< 68%)
+    if (sDuties.cleanTack) {
+      let dirtiestTack: { tile: TileCoord; cond: number } | null = null;
+      for (let y = 0; y < world.size; y++) {
+        for (let x = 0; x < world.size; x++) {
+          const obj = world.tiles[y][x].object;
+          if (obj?.type !== 'tack_rack') continue;
+          const cond = obj.tackCondition ?? 100;
+          const coord = { x, y };
+          if (cond < 68 && isTileInZone(member, coord)) {
+            if (isTargetClaimed(world, member.id, 'clean_tack', coord)) continue;
+            if (!dirtiestTack || cond < dirtiestTack.cond) {
+              dirtiestTack = { tile: coord, cond };
+            }
+          }
+        }
+      }
+      if (dirtiestTack) {
+        return {
+          kind: 'clean_tack',
+          targetTile: dirtiestTack.tile,
+          label: `Cleaning & oiling tack (${dirtiestTack.tile.x}, ${dirtiestTack.tile.y})`,
+          workRemaining: baseWork,
+          workTotal: baseWork,
+        };
+      }
     }
   } else if (member.role === 'vet') {
     // 1. Sick or strained horses
@@ -745,46 +873,93 @@ function pickNextTask(world: WorldState, member: StaffMember): StaffTask | null 
       }
     }
   } else if (member.role === 'trainer') {
-    // 0. Priority: lead entered horses to hosted competitions!
-    const compEscort = findEscortTask(true);
-    if (compEscort) return compEscort;
+    const tDuties = member.trainerDuties ?? DEFAULT_TRAINER_DUTIES;
+    const maxLessons = getTrainerMaxLessonsPerDay(member.skill);
+    member.maxLessonsPerDay = maxLessons;
+    const lessonsUsed = member.lessonsToday ?? 0;
 
-    // 1. Coach any lesson student currently at an arena
-    for (const g of world.guests ?? []) {
-      if (g.archetype !== 'lesson_student' || g.state !== 'activity') continue;
-      const gt = {
-        x: Math.max(0, Math.min(world.size - 1, Math.floor(g.x))),
-        y: Math.max(0, Math.min(world.size - 1, Math.floor(g.y))),
-      };
-      if (!isTileInZone(member, gt)) continue;
-      if (isTargetClaimed(world, member.id, 'teach_lesson', gt)) continue;
-      // Well-kept barn tack speeds up lesson prep by 20%
-      const lessonWork = hasCleanEstateTack(world)
-        ? Math.max(4, Math.round(baseWork * 0.8))
-        : baseWork;
-      return {
-        kind: 'teach_lesson',
-        targetTile: gt,
-        targetGuestId: g.id,
-        label: `Coaching lesson for ${g.name}`,
-        workRemaining: lessonWork,
-        workTotal: lessonWork,
-      };
+    // 0. Priority: lead entered horses to hosted competitions!
+    if (tDuties.competitionEscort) {
+      const compEscort = findEscortTask(true);
+      if (compEscort) return compEscort;
     }
 
-    // 2. School a healthy horse whose trained stats can still grow toward genetic potential
+    // 1. Coach lesson students at an arena (respects daily lesson cap & Private vs Group toggles)
+    if ((tDuties.singleLessons || tDuties.groupLessons) && lessonsUsed < maxLessons) {
+      const activeStudents = (world.guests ?? []).filter(
+        (g) => g.archetype === 'lesson_student' && g.state === 'activity'
+      );
+      for (const g of activeStudents) {
+        const gt = {
+          x: Math.max(0, Math.min(world.size - 1, Math.floor(g.x))),
+          y: Math.max(0, Math.min(world.size - 1, Math.floor(g.y))),
+        };
+        if (!isTileInZone(member, gt)) continue;
+        if (isTargetClaimed(world, member.id, 'teach_lesson', gt)) continue;
+
+        const sameArenaStudents = activeStudents.filter(
+          (other) => other.targetCourseId && other.targetCourseId === g.targetCourseId
+        );
+        const lessonHorsesPool = world.horses.filter(
+          (h) =>
+            h.condition === 'healthy' &&
+            (h.restDaysRemaining ?? 0) === 0 &&
+            h.lifeStage === 'adult' &&
+            !h.leadByStaffId &&
+            !h.mountedRider &&
+            h.needs.energy > 35
+        );
+        const calmGroupHorses = lessonHorsesPool.filter((h) => h.effectiveTemperament >= 45);
+        const canRunGroup =
+          tDuties.groupLessons && sameArenaStudents.length >= 2 && calmGroupHorses.length >= 2;
+
+        if (!canRunGroup && !tDuties.singleLessons) continue;
+
+        const chosenStudents = canRunGroup
+          ? sameArenaStudents.slice(0, Math.min(4, calmGroupHorses.length))
+          : [g];
+        const chosenHorses = canRunGroup
+          ? calmGroupHorses.slice(0, chosenStudents.length)
+          : lessonHorsesPool.slice(0, 1);
+
+        // Well-kept barn tack speeds up lesson prep by 20%
+        const lessonWork = hasCleanEstateTack(world)
+          ? Math.max(4, Math.round(baseWork * 0.8))
+          : baseWork;
+        return {
+          kind: 'teach_lesson',
+          targetTile: gt,
+          targetGuestId: g.id,
+          targetHorseId: chosenHorses[0]?.id,
+          isGroupLesson: canRunGroup,
+          participantGuestIds: chosenStudents.map((s) => s.id),
+          participantHorseIds: chosenHorses.map((h) => h.id),
+          escortVenueName:
+            world.arenas?.find((a) => a.id === g.targetCourseId)?.name ?? world.arenas?.[0]?.name,
+          label: canRunGroup
+            ? `Teaching group lesson (${chosenStudents.length} riders)`
+            : `Private lesson for ${g.name}`,
+          workRemaining: lessonWork,
+          workTotal: lessonWork,
+        };
+      }
+    }
+
+    // 2. School a healthy horse whose trained stats can still grow below Trainer's skill ceiling
     const arenas = world.arenas ?? [];
-    if (arenas.length > 0) {
+    if (tDuties.schoolHorses && arenas.length > 0) {
+      const skillCeiling = getTrainerStatCeiling(member.skill, false);
       const trainable = world.horses.find(
         (h) =>
           h.condition === 'healthy' &&
           (h.restDaysRemaining ?? 0) === 0 &&
           !h.leadByStaffId &&
+          !h.mountedRider &&
           h.needs.energy > 42 &&
-          (h.stats.grace < h.potentials.grace ||
-            h.stats.agility < h.potentials.agility ||
-            h.stats.speed < h.potentials.speed ||
-            h.stats.stamina < h.potentials.stamina) &&
+          (h.stats.grace < Math.min(h.potentials.grace, skillCeiling) ||
+            h.stats.agility < Math.min(h.potentials.agility, skillCeiling) ||
+            h.stats.speed < Math.min(h.potentials.speed, skillCeiling) ||
+            h.stats.stamina < Math.min(h.potentials.stamina, skillCeiling)) &&
           !isTargetClaimed(world, member.id, 'school_horse', horseTile(h), h.id)
       );
       if (trainable) {
@@ -923,7 +1098,35 @@ function completeTask(world: WorldState, member: StaffMember, task: StaffTask): 
       if (horse) {
         horse.needs.grooming = 100;
         horse.needs.happiness = Math.min(100, horse.needs.happiness + 8);
-        logStaffActivity(member, `Groomed ${horse.name}`);
+        horse.bond = Math.min(100, (horse.bond ?? 0) + 2);
+        logStaffActivity(member, `Groomed ${horse.name} (+2 Bond)`);
+        member.tasksCompleted++;
+      }
+      break;
+    }
+    case 'refill_feeder': {
+      const obj = world.tiles[task.targetTile.y]?.[task.targetTile.x]?.object;
+      if (obj && obj.type === 'hay_feeder') {
+        const inv = world.feedInventory;
+        const needUnits = 2;
+        if (inv.grass_hay >= needUnits) {
+          inv.grass_hay -= needUnits;
+          obj.hayLevel = 100;
+        } else if (inv.alfalfa >= needUnits) {
+          inv.alfalfa -= needUnits;
+          obj.hayLevel = 100;
+        } else if (inv.autoRestock) {
+          const cost = getFeedUnitPrice('grass_hay', world.clock.month) * needUnits;
+          world.cash = Math.max(0, world.cash - cost);
+          recordExpense(world, 'feedAndTreats', cost);
+          obj.hayLevel = 100;
+        } else if (inv.grass_hay + inv.alfalfa > 0) {
+          const partial = inv.grass_hay + inv.alfalfa;
+          inv.grass_hay = 0;
+          inv.alfalfa = 0;
+          obj.hayLevel = Math.min(100, (obj.hayLevel ?? 0) + partial * 50);
+        }
+        logStaffActivity(member, `Refilled hay feeder (${task.targetTile.x}, ${task.targetTile.y})`);
         member.tasksCompleted++;
       }
       break;
@@ -935,7 +1138,8 @@ function completeTask(world: WorldState, member: StaffMember, task: StaffTask): 
         recordExpense(world, 'vetAndFarrier', medCost);
         const wasStrain = horse.condition === 'minor_strain';
         const hasJoint = resolveHorseFeedPlan(world, horse).supplements.includes('joint');
-        const restDays = wasStrain ? (hasJoint ? 1 : 2) : 1;
+        const hasTherapeuticShoe = horse.shoeType === 'therapeutic_bar';
+        const restDays = wasStrain ? (hasJoint || hasTherapeuticShoe ? 1 : 2) : 1;
         horse.condition = 'healthy';
         horse.restDaysRemaining = Math.max(horse.restDaysRemaining ?? 0, restDays);
         horse.needs.health = Math.min(100, horse.needs.health + 35);
@@ -1062,26 +1266,112 @@ function completeTask(world: WorldState, member: StaffMember, task: StaffTask): 
       break;
     }
     case 'teach_lesson': {
-      const guest = world.guests?.find((g) => g.id === task.targetGuestId);
-      if (guest) {
-        guest.happiness = Math.min(100, guest.happiness + 6 + member.skill * 2);
+      member.lessonsToday = (member.lessonsToday ?? 0) + 1;
+      const isGroup = Boolean(task.isGroupLesson);
+      const statCap = getTrainerStatCeiling(member.skill, isGroup);
+      const guestIds = task.participantGuestIds?.length
+        ? task.participantGuestIds
+        : task.targetGuestId
+          ? [task.targetGuestId]
+          : [];
+      const horseIds = task.participantHorseIds?.length
+        ? task.participantHorseIds
+        : task.targetHorseId
+          ? [task.targetHorseId]
+          : [];
+
+      const happyBoost = isGroup ? 5 + member.skill * 2 : 10 + member.skill * 2;
+      for (const gid of guestIds) {
+        const guest = world.guests?.find((g) => g.id === gid);
+        if (guest) {
+          guest.happiness = Math.min(100, guest.happiness + happyBoost);
+          guest.mountedHorseId = null;
+        }
       }
-      wearBarnTack(world, null, 7);
-      logStaffActivity(member, `Coached riding lesson`);
+
+      // Group lessons earn a multi-student tuition bonus for the single trainer slot!
+      if (isGroup && guestIds.length >= 2) {
+        const groupBonus = Math.round(world.pricing.lessonFee * (0.25 * (guestIds.length - 1)));
+        world.cash += groupBonus;
+        recordIncome(world, 'lessonFees', groupBonus);
+      }
+
+      const clinicBonus =
+        !isGroup &&
+        (hasActiveBuff(world, 'training_clinic') || hasPermanentPerk(world, 'master_horsemanship'))
+          ? 1
+          : 0;
+      const baseGain = isGroup ? 1 : Math.max(2, Math.round(1.5 + member.skill * 0.6)) + clinicBonus;
+      for (const hid of horseIds) {
+        const lh = world.horses.find((h) => h.id === hid);
+        if (!lh) continue;
+        // High Bond (>= 75) grants +20% training speed bonus on private lessons!
+        const effectiveGain = !isGroup && (lh.bond ?? 0) >= 75 ? Math.round(baseGain * 1.2) : baseGain;
+        const graceCap = Math.min(lh.potentials.grace, statCap);
+        const agilityCap = Math.min(lh.potentials.agility, statCap);
+        if (lh.stats.grace < graceCap) {
+          lh.stats.grace = Math.min(graceCap, lh.stats.grace + effectiveGain);
+        }
+        if (lh.stats.agility < agilityCap) {
+          lh.stats.agility = Math.min(agilityCap, lh.stats.agility + effectiveGain);
+        }
+        lh.bond = Math.min(100, lh.bond + (isGroup ? 1 : 3 + clinicBonus * 2));
+        lh.needs.energy = Math.max(15, lh.needs.energy - (isGroup ? 10 : 12));
+        lh.needs.hooves = Math.max(15, lh.needs.hooves - (isGroup ? 3 : 4));
+        lh.lastSchooledDay = world.totalDaysElapsed;
+        if (lh.mountedRider) {
+          lh.mountedRider = null;
+          lh.rideRoute = undefined;
+          lh.jumpArc = 0;
+        }
+      }
+
+      wearBarnTack(world, null, isGroup ? 10 : 7);
+      logStaffActivity(
+        member,
+        isGroup
+          ? `Taught group lesson (${guestIds.length} riders, cap ${statCap})`
+          : `Taught private lesson (+${baseGain} stats)`
+      );
       member.tasksCompleted++;
       break;
     }
     case 'school_horse': {
       if (horse) {
-        const gain = Math.max(1, Math.round(1 + member.skill * 0.6));
-        horse.stats.grace = Math.min(horse.potentials.grace, horse.stats.grace + gain);
-        horse.stats.agility = Math.min(horse.potentials.agility, horse.stats.agility + gain);
-        horse.stats.stamina = Math.min(horse.potentials.stamina, horse.stats.stamina + Math.ceil(gain * 0.7));
-        horse.stats.speed = Math.min(horse.potentials.speed, horse.stats.speed + Math.ceil(gain * 0.7));
+        const skillCeiling = getTrainerStatCeiling(member.skill, false);
+        const clinicBonus =
+          hasActiveBuff(world, 'training_clinic') || hasPermanentPerk(world, 'master_horsemanship')
+            ? 1
+            : 0;
+        const rawGain = Math.max(1, Math.round(1 + member.skill * 0.6)) + clinicBonus;
+        const gain = (horse.bond ?? 0) >= 75 ? Math.max(rawGain + 1, Math.round(rawGain * 1.2)) : rawGain;
+        const capGrace = Math.min(horse.potentials.grace, skillCeiling);
+        const capAgility = Math.min(horse.potentials.agility, skillCeiling);
+        const capStamina = Math.min(horse.potentials.stamina, skillCeiling);
+        const capSpeed = Math.min(horse.potentials.speed, skillCeiling);
+        if (horse.stats.grace < capGrace) {
+          horse.stats.grace = Math.min(capGrace, horse.stats.grace + gain);
+        }
+        if (horse.stats.agility < capAgility) {
+          horse.stats.agility = Math.min(capAgility, horse.stats.agility + gain);
+        }
+        if (horse.stats.stamina < capStamina) {
+          horse.stats.stamina = Math.min(capStamina, horse.stats.stamina + Math.ceil(gain * 0.7));
+        }
+        if (horse.stats.speed < capSpeed) {
+          horse.stats.speed = Math.min(capSpeed, horse.stats.speed + Math.ceil(gain * 0.7));
+        }
+        horse.bond = Math.min(100, horse.bond + 3);
+        horse.lastSchooledDay = world.totalDaysElapsed;
         const energyBefore = horse.needs.energy;
         horse.needs.energy = Math.max(15, horse.needs.energy - 14);
         if (horse.leadByStaffId === member.id) {
           horse.leadByStaffId = null;
+        }
+        if (horse.mountedRider?.staffId === member.id) {
+          horse.mountedRider = null;
+          horse.rideRoute = undefined;
+          horse.jumpArc = 0;
         }
 
         // Preventable strain / rider tumble check on rutted footing, unsafe arenas, or hot/tired mounts
@@ -1093,8 +1383,13 @@ function completeTask(world: WorldState, member: StaffMember, task: StaffTask): 
         if (strainRisk > 0) {
           const hasJoint = resolveHorseFeedPlan(world, horse).supplements.includes('joint');
           if (hasJoint) strainRisk *= 0.45;
+          if (horse.shoeType === 'therapeutic_bar') strainRisk *= 0.7;
+          if (hasActiveBuff(world, 'vet_clinic') || hasPermanentPerk(world, 'veterinary_charter')) {
+            strainRisk *= 0.65;
+          }
+          strainRisk *= 1 - ((horse.bond ?? 0) / 100) * 0.25;
           if (Math.random() < strainRisk) {
-            const restDays = hasJoint ? 1 : 2;
+            const restDays = hasJoint || horse.shoeType === 'therapeutic_bar' ? 1 : 2;
             horse.condition = 'minor_strain';
             horse.restDaysRemaining = restDays;
             pushNews(
@@ -1106,8 +1401,9 @@ function completeTask(world: WorldState, member: StaffMember, task: StaffTask): 
         }
 
         const riderRisk =
-          (horse.effectiveTemperament < 38 ? 0.07 : 0) +
-          (arena && arena.ratings.safety < 5.0 ? 0.06 : 0);
+          ((horse.effectiveTemperament < 38 ? 0.07 : 0) +
+            (arena && arena.ratings.safety < 5.0 ? 0.06 : 0)) *
+          (1 - ((horse.bond ?? 0) / 100) * 0.25);
         if (riderRisk > 0 && Math.random() < riderRisk) {
           member.restDaysRemaining = 2;
           logStaffActivity(member, `Took a minor tumble schooling ${horse.name} (2d rest)`);
@@ -1315,20 +1611,60 @@ export function stepStaff(world: WorldState, stepFactor: number): void {
 
       // Arrived at target -> perform work
       member.animPhase += 0.16 * stepFactor;
-      if (
-        task.kind === 'school_horse' &&
-        escortedHorse &&
-        escortedHorse.leadByStaffId === member.id
-      ) {
-        // Animate the horse schooling in a smooth lunge/riding circle around the Trainer!
-        const angle = member.animPhase * 0.45;
-        const nextX = member.x + Math.cos(angle) * 0.72;
-        const nextY = member.y + Math.sin(angle) * 0.72;
-        escortedHorse.facing = directionToFacing(nextX - escortedHorse.x, nextY - escortedHorse.y);
-        escortedHorse.x = Math.max(0.5, Math.min(world.size - 0.5, nextX));
-        escortedHorse.y = Math.max(0.5, Math.min(world.size - 0.5, nextY));
-        escortedHorse.gait = 'trot';
-        escortedHorse.animPhase += 0.42 * stepFactor;
+      if (task.kind === 'school_horse' && escortedHorse) {
+        const arena =
+          (world.arenas ?? []).find((a) => a.name === task.escortVenueName) ?? world.arenas?.[0];
+        if (!escortedHorse.mountedRider && arena) {
+          escortedHorse.leadByStaffId = null;
+          escortedHorse.mountedRider = {
+            discipline: arena.kind === 'jumping' ? 'jumping' : 'dressage',
+            jerseyHex: '#2f5e3e',
+            riderName: member.name,
+            staffId: member.id,
+            courseId: arena.id,
+          };
+          escortedHorse.rideRoute = buildArenaRideWaypoints(arena);
+          escortedHorse.rideRouteIndex = 0;
+          escortedHorse.rideTicksRemaining = Math.max(12, task.workRemaining + 4);
+          if (escortedHorse.rideRoute.length > 0) {
+            escortedHorse.x = escortedHorse.rideRoute[0].x;
+            escortedHorse.y = escortedHorse.rideRoute[0].y;
+          }
+        }
+        // Keep trainer coordinate synced with the horse they are actively riding
+        if (escortedHorse.mountedRider?.staffId === member.id) {
+          member.x = escortedHorse.x;
+          member.y = escortedHorse.y;
+        }
+      } else if (task.kind === 'teach_lesson' && task.participantHorseIds?.length) {
+        const arena =
+          (world.arenas ?? []).find((a) => a.name === task.escortVenueName) ?? world.arenas?.[0];
+        if (arena) {
+          const pts = buildArenaRideWaypoints(arena);
+          task.participantHorseIds.forEach((hid, idx) => {
+            const lh = world.horses.find((h) => h.id === hid);
+            const gId = task.participantGuestIds?.[idx] ?? task.targetGuestId;
+            const student = gId ? world.guests?.find((g) => g.id === gId) : undefined;
+            if (lh && !lh.mountedRider) {
+              lh.mountedRider = {
+                discipline: arena.kind === 'jumping' ? 'jumping' : 'dressage',
+                jerseyHex: student?.shirtHex ?? '#3b6ea5',
+                riderName: student?.name ?? 'Student',
+                guestId: student?.id,
+                courseId: arena.id,
+              };
+              lh.rideRoute = pts;
+              lh.rideRouteIndex = idx % Math.max(1, pts.length);
+              lh.rideTicksRemaining = Math.max(10, task.workRemaining + 3);
+              const startPt = pts[lh.rideRouteIndex];
+              if (startPt) {
+                lh.x = startPt.x;
+                lh.y = startPt.y;
+              }
+              if (student) student.mountedHorseId = lh.id;
+            }
+          });
+        }
       }
 
       task.workRemaining -= stepFactor;

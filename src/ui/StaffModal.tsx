@@ -1,5 +1,12 @@
 import { useState } from 'react';
-import { DEFAULT_GROUNDSKEEPER_DUTIES, STAFF_ROLE_DEFS } from '../sim/config';
+import {
+  DEFAULT_GROUNDSKEEPER_DUTIES,
+  DEFAULT_STABLEHAND_DUTIES,
+  DEFAULT_TRAINER_DUTIES,
+  getTrainerMaxLessonsPerDay,
+  getTrainerStatCeiling,
+  STAFF_ROLE_DEFS,
+} from '../sim/config';
 import { getStaffSkillProgress } from '../sim/entities/staffSim';
 import {
   countMaintenanceSheds,
@@ -7,7 +14,13 @@ import {
   getMaintenanceShedMonthlyUpkeep,
   getTractorCapacity,
 } from '../sim/systems/maintenance';
-import type { GroundskeeperDuties, StaffRole, WorldState } from '../sim/types';
+import type {
+  GroundskeeperDuties,
+  StablehandDuties,
+  StaffRole,
+  TrainerDuties,
+  WorldState,
+} from '../sim/types';
 
 interface StaffModalProps {
   world: WorldState;
@@ -16,6 +29,16 @@ interface StaffModalProps {
   onSetGroundskeeperDuty: (
     staffId: string,
     duty: keyof GroundskeeperDuties,
+    enabled: boolean
+  ) => void;
+  onSetStablehandDuty: (
+    staffId: string,
+    duty: keyof StablehandDuties,
+    enabled: boolean
+  ) => void;
+  onSetTrainerDuty: (
+    staffId: string,
+    duty: keyof TrainerDuties,
     enabled: boolean
   ) => void;
   onStartZonePaint: (staffId: string) => void;
@@ -33,11 +56,29 @@ const DUTY_ITEMS: { key: keyof GroundskeeperDuties; label: string }[] = [
   { key: 'pathsAndFlowers', label: 'Paths & Flowers' },
 ];
 
+const STABLEHAND_DUTY_ITEMS: { key: keyof StablehandDuties; label: string }[] = [
+  { key: 'muckStalls', label: 'Muck Stalls' },
+  { key: 'feedAndWater', label: 'Feed & Water' },
+  { key: 'groomHorses', label: 'Groom Horses' },
+  { key: 'leadTurnout', label: 'Lead Turnout' },
+  { key: 'cleanTack', label: 'Clean Tack' },
+  { key: 'refillFeeders', label: 'Refill Feeders' },
+];
+
+const TRAINER_DUTY_ITEMS: { key: keyof TrainerDuties; label: string }[] = [
+  { key: 'singleLessons', label: 'Private Lessons' },
+  { key: 'groupLessons', label: 'Group Lessons (80% Cap)' },
+  { key: 'schoolHorses', label: 'School Horses' },
+  { key: 'competitionEscort', label: 'Show Escort' },
+];
+
 export function StaffModal({
   world,
   onHireStaff,
   onFireStaff,
   onSetGroundskeeperDuty,
+  onSetStablehandDuty,
+  onSetTrainerDuty,
   onStartZonePaint,
   onClearZone,
   onInspectStaff,
@@ -104,6 +145,9 @@ export function StaffModal({
             const trainerStatGain = Math.max(1, Math.round(1 + hireSkill * 0.6));
             const trainerLessonBonus = hireSkill * 11;
             const trainerHappyBonus = 6 + hireSkill * 2;
+            const trainerMaxCap = getTrainerStatCeiling(hireSkill, false);
+            const trainerGroupCap = getTrainerStatCeiling(hireSkill, true);
+            const trainerDailyCap = getTrainerMaxLessonsPerDay(hireSkill);
             return (
               <div
                 className="vet-tip-box"
@@ -117,9 +161,11 @@ export function StaffModal({
               >
                 <strong>★ Skill {hireSkill} Benefits:</strong>{' '}
                 <strong>{workSpeedMult}×</strong> faster task completion ·{' '}
-                <strong>+{walkBoostPct}%</strong> walking speed · Trainers add{' '}
-                <strong>+${trainerLessonBonus}</strong> fair lesson value,{' '}
-                <strong>+{trainerStatGain}</strong> stats/schooling &amp;{' '}
+                <strong>+{walkBoostPct}%</strong> walking speed · Trainers teach up to{' '}
+                <strong>{trainerDailyCap} lessons/day</strong>, train stats up to{' '}
+                <strong>{trainerMaxCap}</strong> (Group cap: <strong>{trainerGroupCap}</strong>),
+                add <strong>+${trainerLessonBonus}</strong> lesson value,{' '}
+                <strong>+{trainerStatGain}</strong>/schooling &amp;{' '}
                 <strong>+{trainerHappyBonus}</strong> student happiness.{' '}
                 <span style={{ color: '#6b5a3e' }}>
                   (Staff also level up on the job to ★5 with a modest 10% loyalty raise!)
@@ -232,6 +278,17 @@ export function StaffModal({
                       </strong>
                     </div>
 
+                    {s.role === 'trainer' && (
+                      <div className="entity-card-sub">
+                        Lessons Today:{' '}
+                        <strong>
+                          {s.lessonsToday ?? 0} / {getTrainerMaxLessonsPerDay(s.skill)}
+                        </strong>{' '}
+                        · Stat Cap: <strong>{getTrainerStatCeiling(s.skill, false)}</strong> (Group:{' '}
+                        <strong>{getTrainerStatCeiling(s.skill, true)}</strong>)
+                      </div>
+                    )}
+
                     {s.role === 'groundskeeper' && (
                       <div className="duty-grid">
                         {DUTY_ITEMS.map((d) => {
@@ -243,6 +300,46 @@ export function StaffModal({
                                 checked={duties[d.key]}
                                 onChange={(e) =>
                                   onSetGroundskeeperDuty(s.id, d.key, e.target.checked)
+                                }
+                              />
+                              <span>{d.label}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {s.role === 'stablehand' && (
+                      <div className="duty-grid">
+                        {STABLEHAND_DUTY_ITEMS.map((d) => {
+                          const duties = s.stablehandDuties ?? DEFAULT_STABLEHAND_DUTIES;
+                          return (
+                            <label key={d.key} className="duty-checkbox">
+                              <input
+                                type="checkbox"
+                                checked={duties[d.key]}
+                                onChange={(e) =>
+                                  onSetStablehandDuty(s.id, d.key, e.target.checked)
+                                }
+                              />
+                              <span>{d.label}</span>
+                            </label>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {s.role === 'trainer' && (
+                      <div className="duty-grid">
+                        {TRAINER_DUTY_ITEMS.map((d) => {
+                          const duties = s.trainerDuties ?? DEFAULT_TRAINER_DUTIES;
+                          return (
+                            <label key={d.key} className="duty-checkbox">
+                              <input
+                                type="checkbox"
+                                checked={duties[d.key]}
+                                onChange={(e) =>
+                                  onSetTrainerDuty(s.id, d.key, e.target.checked)
                                 }
                               />
                               <span>{d.label}</span>

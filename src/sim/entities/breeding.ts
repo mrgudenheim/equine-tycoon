@@ -12,6 +12,7 @@ import type {
 } from '../types';
 import { pushNews, recomputeEstateRating } from '../world/buildActions';
 import { recomputePastures } from '../world/pastureBuilder';
+import { getEdge, getEdgeDurability, getTileEdges, isFenceEdge, setEdgeDurability } from '../world/tileGrid';
 import {
   breedGenetics,
   computeHorseMarketValue,
@@ -21,6 +22,132 @@ import {
 import { getAvailablePastures, getAvailableStalls } from './horseSim';
 
 export const GESTATION_DAYS = 10;
+export const GELDING_COST = 120;
+
+/**
+ * Veterinary gelding procedure for an owned adult Stallion ($120):
+ * converts sex to 'gelding', calms temperament (+6), and eliminates mixed-pasture stallion risks!
+ */
+export function geldStallion(world: WorldState, horseId: string): ActionResult {
+  const horse = world.horses.find((h) => h.id === horseId);
+  if (!horse) return { ok: false, cost: 0, reason: 'Horse not found' };
+  if (horse.isBoarded) return { ok: false, cost: 0, reason: 'Cannot geld a client-owned boarded horse' };
+  if (horse.sex !== 'stallion') return { ok: false, cost: 0, reason: 'Only Stallions can be gelded' };
+  if (horse.ageYears < 2) return { ok: false, cost: 0, reason: 'Horse is too young for gelding' };
+  if (world.cash < GELDING_COST) {
+    return { ok: false, cost: GELDING_COST, reason: `Insufficient funds ($${GELDING_COST} required)` };
+  }
+
+  world.cash -= GELDING_COST;
+  recordExpense(world, 'vetAndFarrier', GELDING_COST);
+  horse.sex = 'gelding';
+  horse.stats.temperament = Math.min(100, horse.stats.temperament + 6);
+  horse.potentials.temperament = Math.min(100, horse.potentials.temperament + 6);
+  horse.effectiveTemperament = Math.min(100, horse.effectiveTemperament + 6);
+  horse.restDaysRemaining = Math.max(horse.restDaysRemaining ?? 0, 1);
+  recomputePastures(world);
+  pushNews(
+    world,
+    `🩺 ${horse.name} was gelded (-$${GELDING_COST}). Temperament calmed (+6) and safe to turn out with mares after 1d rest!`,
+    'info'
+  );
+  return { ok: true, cost: GELDING_COST };
+}
+
+/**
+ * Daily emergent pasture herd dynamics:
+ * 1. Mixed adult Stallion + Mare in the same pasture -> accidental breeding (~6%/day + $85 vet bill),
+ *    3x elevated scuffle/injury risk for all horses in that pasture, and extra fence wear.
+ * 2. Bad-temperament / hot horses (< 42 effectiveTemperament) -> higher self-injury risk (~4%/day)
+ *    plus secondary injury contagion (~35% of risk) to pasture mates!
+ */
+export function stepPastureHerdDynamicsDaily(
+  world: WorldState,
+  rng: () => number = Math.random
+): void {
+  for (const pasture of world.pastures ?? []) {
+    const herd = world.horses.filter((h) => h.assignedPastureId === pasture.id);
+    if (herd.length === 0) continue;
+
+    const stallions = herd.filter((h) => h.sex === 'stallion' && h.ageYears >= 3 && h.condition === 'healthy');
+    const mares = herd.filter((h) => h.sex === 'mare' && h.ageYears >= 3);
+    const isMixedStallionMare = stallions.length > 0 && mares.length > 0;
+
+    if (isMixedStallionMare) {
+      const sire = stallions[0];
+      // 1a. Accidental breeding risk (~6% per unpregnant mare per day + unplanned $85 vet checkup)
+      for (const mare of mares) {
+        if (!mare.pregnancy && !mare.isBoarded && mare.condition === 'healthy' && rng() < 0.06) {
+          mare.pregnancy = {
+            sireName: sire.name,
+            sireBreed: sire.breed,
+            sireGenetics: sire.genetics,
+            sirePotentials: sire.potentials,
+            daysRemaining: GESTATION_DAYS,
+            alfalfaBonusDays: 0,
+          };
+          const vetFee = 85;
+          world.cash = Math.max(0, world.cash - vetFee);
+          recordExpense(world, 'vetAndFarrier', vetFee);
+          pushNews(
+            world,
+            `⚠️ Unplanned pasture breeding in ${pasture.name}! ${mare.name} is expecting a foal by ${sire.name} (-$${vetFee} vet exam). Separate stallions & mares or geld stallions!`,
+            'warn'
+          );
+        }
+      }
+
+      // 1b. Extra fence wear from stallion/mare commotion
+      for (const tile of pasture.tiles) {
+        const edges = getTileEdges(tile.x, tile.y);
+        for (const ec of edges) {
+          if (isFenceEdge(getEdge(world, ec)) && rng() < 0.14) {
+            const cur = getEdgeDurability(world, ec);
+            setEdgeDurability(world, ec, Math.max(0, cur - 10));
+          }
+        }
+      }
+    }
+
+    const hotHorses = herd.filter((h) => h.effectiveTemperament < 42);
+    const hasHotPastureMate = hotHorses.length > 0;
+
+    for (const h of herd) {
+      if (h.condition !== 'healthy' || (h.restDaysRemaining ?? 0) > 0) continue;
+      let injuryRisk = 0;
+      let reason = '';
+
+      if (isMixedStallionMare) {
+        injuryRisk += 0.045; // 3x elevated mixed-pasture scuffle risk
+        reason = 'a mixed Stallion/Mare pasture scuffle';
+      }
+      if (h.effectiveTemperament < 42) {
+        injuryRisk += 0.04;
+        reason = reason || 'acting up from hot temperament';
+      } else if (hasHotPastureMate) {
+        // Secondary contagion (~35% of hot-horse risk) to pasture mates
+        injuryRisk += 0.014;
+        reason = reason || 'a hot-tempered pasture mate';
+      }
+
+      if (injuryRisk > 0) {
+        const plan = resolveHorseFeedPlan(world, h);
+        if (plan.supplements.includes('joint')) injuryRisk *= 0.55;
+        if (h.shoeType === 'therapeutic_bar') injuryRisk *= 0.7;
+        injuryRisk *= 1 - ((h.bond ?? 0) / 100) * 0.25;
+        if (rng() < injuryRisk) {
+          h.condition = 'minor_strain';
+          h.restDaysRemaining = plan.supplements.includes('joint') || h.shoeType === 'therapeutic_bar' ? 1 : 2;
+          pushNews(
+            world,
+            `🩹 ${h.name} suffered a minor strain in ${pasture.name} from ${reason} — call a Vet!`,
+            'warn'
+          );
+        }
+      }
+    }
+  }
+}
 
 export function createDefaultStudDirectory(): StudListing[] {
   const mkStud = (

@@ -1,17 +1,18 @@
 import { useState } from 'react';
-import { MONTHS } from '../sim/config';
+import { getPrestigeTier, MONTHS } from '../sim/config';
 import type { SimSpeed, WorldState } from '../sim/types';
 import {
   CalendarMiniIcon,
   GuestsMiniIcon,
   HeraldicCrestIcon,
-  RibbonBoardIcon,
   RibbonBulldozeIcon,
   RibbonEventsIcon,
   RibbonFeedIcon,
+  RibbonFinanceIcon,
   RibbonGoalsIcon,
   RibbonHorsesIcon,
   RibbonInspectIcon,
+  RibbonNewsIcon,
   RibbonRoofCutawayIcon,
   RibbonStaffIcon,
   StarRatingIcon,
@@ -40,7 +41,9 @@ interface TopBarProps {
   onOpenFeedRoom: () => void;
   onOpenFinanceModal: (tab?: 'ledger' | 'pricing' | 'boarding') => void;
   onOpenEventsModal: () => void;
+  onOpenNewsModal: () => void;
   onOpenScenariosModal: () => void;
+  onOpenSaveSlots: () => void;
   onToggleAudio: () => void;
   onRotateCamera: (delta: -1 | 1) => void;
   onZoomCamera: (factor: number) => void;
@@ -77,7 +80,9 @@ export function TopBar({
   onOpenFeedRoom,
   onOpenFinanceModal,
   onOpenEventsModal,
+  onOpenNewsModal,
   onOpenScenariosModal,
+  onOpenSaveSlots,
   onToggleAudio,
   onRotateCamera,
   onZoomCamera,
@@ -95,6 +100,8 @@ export function TopBar({
   const monthName = MONTHS[(world.clock.month - 1) % 12];
   const dateStr = `${monthName} ${world.clock.day}, Yr ${world.clock.year}`;
   const shortDateStr = `${monthName} ${world.clock.day}`;
+  const prestigeTier = getPrestigeTier(world.estateRating);
+  const reputationTitle = `Estate Reputation: ${world.estateRating.toLocaleString()} (${prestigeTier.label} Tier · ${prestigeTier.boardingFeeMult.toFixed(2)}× Boarding Fees)`;
 
   if (isCompact) {
     const nextSpeed: Record<SimSpeed, SimSpeed> = { 0: 1, 1: 2, 2: 4, 4: 8, 8: 0 };
@@ -109,9 +116,9 @@ export function TopBar({
           >
             ${world.cash.toLocaleString()}
           </button>
-          <div className="stat-pill rating" title="Estate Rating" style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+          <div className="stat-pill rating" title={reputationTitle} style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
             <StarRatingIcon />
-            <span>{world.estateRating}</span>
+            <span>{world.estateRating.toLocaleString()}</span>
           </div>
           <div className="stat-pill" title={`${dateStr} (${world.weather})`} style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
             <CalendarMiniIcon />
@@ -181,9 +188,23 @@ export function TopBar({
               ${world.cash.toLocaleString()}
             </button>
             <span className="hud-dot">·</span>
-            <span className="hud-inline-stat hud-rating" title="Estate Rating (0–999)">
+            <span className="hud-inline-stat hud-rating" title={reputationTitle}>
               <StarRatingIcon />
-              <span>{world.estateRating}</span>
+              <span>{world.estateRating.toLocaleString()}</span>
+              <span
+                style={{
+                  marginLeft: 3,
+                  fontSize: 9.5,
+                  fontWeight: 700,
+                  padding: '0 4px',
+                  borderRadius: 3,
+                  background: prestigeTier.badgeColor,
+                  color: '#fff9eb',
+                  letterSpacing: '0.02em',
+                }}
+              >
+                {prestigeTier.label}
+              </span>
             </span>
           </div>
 
@@ -224,7 +245,7 @@ export function TopBar({
           <button
             className="hud-ribbon-btn"
             onClick={onOpenHorseMarket}
-            title="Open Horse Market & Estate Herd"
+            title="Open My Herd, Boarders, Horse Market & Breeding Barn"
           >
             <span className="hud-ribbon-icon">
               <RibbonHorsesIcon />
@@ -258,16 +279,13 @@ export function TopBar({
 
           <button
             className="hud-ribbon-btn"
-            onClick={() => onOpenFinanceModal('boarding')}
-            title="Finances, Pricing, Guest Thoughts & Horse Boarding Contracts"
+            onClick={() => onOpenFinanceModal('ledger')}
+            title="Financial Ledger, Bank Loans, Admission Pricing & Guest Thoughts"
           >
             <span className="hud-ribbon-icon">
-              <RibbonBoardIcon />
-              {(world.boardingContracts?.length ?? 0) > 0 && (
-                <em className="hud-count-badge">{world.boardingContracts.length}</em>
-              )}
+              <RibbonFinanceIcon />
             </span>
-            <span className="hud-ribbon-label">BOARD</span>
+            <span className="hud-ribbon-label">FINANCES</span>
           </button>
 
           <button
@@ -279,6 +297,22 @@ export function TopBar({
               <RibbonEventsIcon />
             </span>
             <span className="hud-ribbon-label">EVENTS</span>
+          </button>
+
+          <button
+            className="hud-ribbon-btn"
+            onClick={onOpenNewsModal}
+            title="Open Estate Gazette & Activity Log"
+          >
+            <span className="hud-ribbon-icon">
+              <RibbonNewsIcon />
+              {world.news.some((n) => n.tone === 'warn') && (
+                <em className="hud-count-badge" style={{ background: '#b83d2e' }}>
+                  !
+                </em>
+              )}
+            </span>
+            <span className="hud-ribbon-label">NEWS</span>
           </button>
 
           <button
@@ -415,9 +449,19 @@ export function TopBar({
                   onSave();
                   setUtilMenuOpen(false);
                 }}
-                title="Save Estate to Browser"
+                title="Quick Save Estate to Active Slot"
               >
-                💾 Save
+                💾 Quick Save
+              </button>
+              <button
+                className="rct-btn"
+                onClick={() => {
+                  setUtilMenuOpen(false);
+                  onOpenSaveSlots();
+                }}
+                title="Manage Multiple Save Slots & Autosave"
+              >
+                📂 Saves
               </button>
               {hasSave && (
                 <button
@@ -426,9 +470,9 @@ export function TopBar({
                     onLoad();
                     setUtilMenuOpen(false);
                   }}
-                  title="Load Saved Estate"
+                  title="Load Most Recent Saved Estate"
                 >
-                  📂 Load
+                  ↺ Load
                 </button>
               )}
               <button

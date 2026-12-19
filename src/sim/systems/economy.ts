@@ -1,6 +1,7 @@
 import {
   BIOME_DEFS,
   BOARDING_TIER_DEFS,
+  getPrestigeTier,
   LOAN_INCREMENT,
   MAX_LOAN_BALANCE,
   MONTHLY_LOAN_INTEREST_RATE,
@@ -19,13 +20,14 @@ import type {
   BoardingInquiry,
   BoardingTier,
   FinancialLedger,
+  Horse,
   WeatherType,
   WorldState,
 } from '../types';
-import { pushNews, recomputeEstateRating } from '../world/buildActions';
+import { formatDayStamp, pushNews, recomputeEstateRating } from '../world/buildActions';
 import { recomputePastures } from '../world/pastureBuilder';
 import { countMaintenanceSheds, getMaintenanceShedMonthlyUpkeep } from './maintenance';
-import { estimateEstateDailyFeedCost, getSeasonInfo } from './nutrition';
+import { estimateEstateDailyFeedCost, getSeasonInfo, resolveHorseFeedPlan } from './nutrition';
 
 const BOARDER_NAMES = [
   'Evelyn Carter', 'Marcus Vance', 'Claire Bennett', 'Julian Mercer',
@@ -232,7 +234,8 @@ function createSingleBoardingInquiry(
   rng: () => number
 ): BoardingInquiry {
   const def = BOARDING_TIER_DEFS[tier];
-  const ratingMult = 0.88 + Math.min(0.45, (world.estateRating / 999) * 0.45);
+  // Scale boarding fee by Estate Prestige Tier at contract inquiry time (not raw Reputation directly)
+  const prestige = getPrestigeTier(world.estateRating);
   const availableOwners = BOARDER_NAMES.filter((n) => !usedOwners.has(n));
   const ownerPool = availableOwners.length > 0 ? availableOwners : BOARDER_NAMES;
   const ownerName = ownerPool[Math.floor(rng() * ownerPool.length)];
@@ -241,7 +244,8 @@ function createSingleBoardingInquiry(
   const horse = createGeneratedHorse(`board_horse_${world.nextId++}`, undefined, rng);
   horse.isBoarded = true;
   horse.ownerName = ownerName;
-  const fee = Math.round((def.baseMonthlyFee * ratingMult * (0.94 + rng() * 0.14)) / 10) * 10;
+  const fee =
+    Math.round((def.baseMonthlyFee * prestige.boardingFeeMult * (0.95 + rng() * 0.12)) / 10) * 10;
   // Small per-owner variation (-5% to +5%) around the tier's base happiness threshold
   const minHappinessOffset = Math.round((rng() - 0.5) * 10);
   const minHappiness = Math.max(45, Math.min(85, def.minHappiness + minHappinessOffset));
@@ -252,6 +256,7 @@ function createSingleBoardingInquiry(
     horse,
     tier,
     monthlyFee: fee,
+    signedPrestigeTier: prestige.id,
     minHappiness,
     wantsAlfalfa: def.wantsAlfalfa,
     wantsTraining: def.wantsTraining,
@@ -386,6 +391,7 @@ export function acceptBoardingInquiry(
     horseName: horse.name,
     tier: inq.tier,
     monthlyFee: inq.monthlyFee,
+    signedPrestigeTier: inq.signedPrestigeTier ?? getPrestigeTier(world.estateRating).id,
     minHappiness: inq.minHappiness ?? tierDef.minHappiness,
     monthsActive: 0,
     unhappyDays: 0,
@@ -412,47 +418,135 @@ export function acceptBoardingInquiry(
   return { ok: true, cost: -deposit };
 }
 
+function diagnoseBoarderDissatisfaction(
+  world: WorldState,
+  contract: BoardingContract,
+  horse: Horse
+): string | null {
+  const tierDef = BOARDING_TIER_DEFS[contract.tier];
+  const needsRest = horse.condition !== 'healthy' || (horse.restDaysRemaining ?? 0) > 0;
+  const hasAnyStall = Boolean(horse.assignedStall || horse.tempRecoveryStall);
+
+  if (needsRest && !hasAnyStall) {
+    return `"${horse.name} needed a barn stall to recover, and every stall was full!"`;
+  }
+  if (horse.condition !== 'healthy') {
+    return `"${horse.name}'s ${horse.condition.replace(/_/g, ' ')} went untreated for too long — hire a Veterinarian!"`;
+  }
+  if (tierDef.wantsStall && !horse.assignedStall) {
+    return `"I paid for a private barn stall for ${horse.name}, not just a pasture!"`;
+  }
+  if (contract.wantsAlfalfa) {
+    const plan = resolveHorseFeedPlan(world, horse);
+    if (plan.forage !== 'alfalfa') {
+      return `"${horse.name} was supposed to be fed Alfalfa Hay on our ${tierDef.label} plan."`;
+    }
+  }
+  if (contract.wantsTraining && !world.staff.some((s) => s.role === 'trainer')) {
+    return `"I boarded ${horse.name} for sport training, but there's no Trainer on staff!"`;
+  }
+  if (horse.needs.happiness < contract.minHappiness - 10) {
+    if (horse.needs.thirst < 50) {
+      return `"${horse.name} was left thirsty — add waterers or keep troughs filled!"`;
+    }
+    if (horse.needs.hunger < 50) {
+      return `"${horse.name} wasn't getting enough forage or hay!"`;
+    }
+    if (horse.needs.hooves < 45) {
+      return `"${horse.name}'s hooves were neglected — book a Farrier!"`;
+    }
+    if (horse.needs.grooming < 45) {
+      return `"${horse.name}'s coat and stall weren't being kept clean."`;
+    }
+    return `"${horse.name} just wasn't happy enough here (fell below ${contract.minHappiness}%)."`;
+  }
+  return null;
+}
+
 export function cancelBoardingContract(
   world: WorldState,
   contractId: string,
-  byOwner = false
+  byOwner = false,
+  departureReason?: string
 ): ActionResult {
   const idx = world.boardingContracts?.findIndex((c) => c.id === contractId) ?? -1;
   if (idx === -1) return { ok: false, cost: 0, reason: 'Contract not found' };
   const [contract] = world.boardingContracts.splice(idx, 1);
   // Owner takes their boarded horse home
   world.horses = world.horses.filter((h) => h.id !== contract.horseId);
+
+  const repPenalty = byOwner
+    ? contract.tier === 'premium_sport'
+      ? 40
+      : contract.tier === 'full_turnout'
+        ? 32
+        : 25
+    : 15;
+  world.reputationModifier = (world.reputationModifier ?? 0) - repPenalty;
+
+  const thought =
+    departureReason ??
+    contract.lastDissatisfactionReason ??
+    (byOwner
+      ? `"I pulled ${contract.horseName} out due to declining care standards."`
+      : `"The estate ended ${contract.horseName}'s boarding contract early."`);
+
+  if (!Array.isArray(world.recentBoarderDepartures)) {
+    world.recentBoarderDepartures = [];
+  }
+  world.recentBoarderDepartures.unshift({
+    id: world.nextId++,
+    ownerName: contract.ownerName,
+    horseName: contract.horseName,
+    tier: contract.tier,
+    thought,
+    reputationDelta: -repPenalty,
+    dayStamp: formatDayStamp(world),
+  });
+  if (world.recentBoarderDepartures.length > 8) {
+    world.recentBoarderDepartures.length = 8;
+  }
+
   recomputePastures(world);
   recomputeEstateRating(world);
   pushNews(
     world,
     byOwner
-      ? `${contract.ownerName} ended boarding and took ${contract.horseName} home due to low care standards!`
-      : `Ended boarding contract with ${contract.ownerName} (${contract.horseName} departed).`,
-    byOwner ? 'warn' : 'info'
+      ? `🚪 Boarder departed! ${contract.ownerName} took ${contract.horseName} home (-${repPenalty} Reputation): ${thought}`
+      : `Ended boarding contract with ${contract.ownerName} (${contract.horseName} departed, -${repPenalty} Reputation).`,
+    'warn'
   );
   return { ok: true, cost: 0 };
 }
 
 export function stepBoardingContractsDaily(world: WorldState): void {
-  const toCancel: string[] = [];
+  const toCancel: { id: string; reason: string }[] = [];
   for (const contract of world.boardingContracts ?? []) {
     const horse = world.horses.find((h) => h.id === contract.horseId);
     if (!horse) {
-      toCancel.push(contract.id);
+      toCancel.push({ id: contract.id, reason: `"${contract.horseName} is no longer on the estate."` });
       continue;
     }
-    if (horse.needs.happiness < contract.minHappiness - 10 || horse.condition !== 'healthy') {
-      contract.unhappyDays += 1;
+    const reason = diagnoseBoarderDissatisfaction(world, contract, horse);
+    if (reason) {
+      contract.lastDissatisfactionReason = reason;
+      const needsRestNoStall =
+        (horse.condition !== 'healthy' || (horse.restDaysRemaining ?? 0) > 0) &&
+        !horse.assignedStall &&
+        !horse.tempRecoveryStall;
+      contract.unhappyDays += needsRestNoStall ? 2 : 1;
       if (contract.unhappyDays >= 4) {
-        toCancel.push(contract.id);
+        toCancel.push({ id: contract.id, reason });
       }
     } else {
       contract.unhappyDays = Math.max(0, contract.unhappyDays - 1);
+      if (contract.unhappyDays === 0) {
+        contract.lastDissatisfactionReason = undefined;
+      }
     }
   }
-  for (const id of toCancel) {
-    cancelBoardingContract(world, id, true);
+  for (const item of toCancel) {
+    cancelBoardingContract(world, item.id, true, item.reason);
   }
 }
 

@@ -30,10 +30,12 @@ import { STORYBOOK_POST_FRAG, STORYBOOK_POST_VERT } from './shaders/storybookPos
 import { TERRAIN_SPLAT_FRAG, TERRAIN_SPLAT_VERT } from './shaders/terrainSplat';
 import {
   buildIslandSkirtBuffers,
+  buildSurfaceDataOnly,
   buildTerrainMeshBuffers,
   buildTerrainSplatBuffers,
   computeGeometryVersionKey,
   computeTerrainVersionKey,
+  computeWaterTopologyKey,
   getBiomeShaderColors,
 } from './splatData';
 
@@ -131,6 +133,7 @@ export class PixiWorldRenderer {
   private postUniforms: UniformGroup | null = null;
 
   private lastTerrainKey = '';
+  private lastWaterTopoKey = '';
   private lastGeomKey = '';
   private lastSkyKey = '';
   private lastViewW = 0;
@@ -393,6 +396,20 @@ export class PixiWorldRenderer {
       return;
     }
     this.lastTerrainKey = tKey;
+
+    const waterKey = computeWaterTopologyKey(world);
+    // Fast path: water/height topology unchanged -> only upload tiny size*size surface metadata
+    if (
+      waterKey === this.lastWaterTopoKey &&
+      this.surfaceSource &&
+      this.waterSdfSource &&
+      this.surfaceSource.width === world.size
+    ) {
+      this.surfaceSource.resource = buildSurfaceDataOnly(world);
+      this.surfaceSource.update();
+      return;
+    }
+    this.lastWaterTopoKey = waterKey;
 
     const splat = buildTerrainSplatBuffers(world);
 

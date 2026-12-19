@@ -1,9 +1,11 @@
-import { MONTHS, TOOL_DEFS } from '../config';
+import { MAX_REPUTATION, MONTHS, TOOL_DEFS } from '../config';
 import type {
   ActionResult,
   BuildTool,
   EdgeCoord,
   EdgeType,
+  QuickArenaFooting,
+  QuickArenaPreset,
   QuickPastureFence,
   RectBuildPlan,
   Rotation,
@@ -171,10 +173,17 @@ export function recomputeEstateRating(world: WorldState): number {
     score += Math.round((avgGuestHappy - 60) * 1.4);
   }
   if (world.boardingContracts && world.boardingContracts.length > 0) {
-    score += Math.min(50, world.boardingContracts.length * 14);
+    score += Math.min(200, world.boardingContracts.length * 18);
   }
+  const totalRibbons = (world.horses ?? []).reduce((sum, h) => sum + (h.ribbons?.length ?? 0), 0);
+  score += totalRibbons * 20;
+  score += (world.competitionHistory?.length ?? 0) * 30;
+  score += (world.foalsBredCount ?? 0) * 25;
+  if (world.permanentPerks?.includes('royal_patronage')) score += 150;
+  if (world.permanentPerks?.includes('heritage_pastures')) score += 100;
+  score += world.reputationModifier ?? 0;
 
-  world.estateRating = Math.max(0, Math.min(999, score));
+  world.estateRating = Math.max(0, Math.min(MAX_REPUTATION, Math.round(score)));
   return world.estateRating;
 }
 
@@ -217,6 +226,32 @@ export function canApplyTileTool(
     }
     if (def.surface !== 'water' && def.surface !== 'wood_bridge' && isTileCliff(world.heights, x, y)) {
       return { ok: false, cost: def.cost, reason: 'Too steep — flatten cliff terrain first' };
+    }
+    // Dragging bridle trails or footpaths over water automatically places a Wood Bridge instead of destroying water
+    if (
+      def.surface !== 'wood_bridge' &&
+      PATH_SURFACES.has(def.surface) &&
+      tile.surface === 'water'
+    ) {
+      const bridgeCost = TOOL_DEFS.surface_wood_bridge.cost;
+      if (isTileCliff(world.heights, x, y)) {
+        return {
+          ok: false,
+          cost: bridgeCost,
+          reason: 'Cannot bridge across a sheer waterfall',
+        };
+      }
+      if (!isTileFlat(world.heights, x, y)) {
+        return {
+          ok: false,
+          cost: bridgeCost,
+          reason: 'Bridge over water requires level banks',
+        };
+      }
+      if (world.cash < bridgeCost) {
+        return { ok: false, cost: bridgeCost, reason: 'Insufficient funds' };
+      }
+      return { ok: true, cost: bridgeCost };
     }
     if (def.surface === 'wood_bridge') {
       if (tile.surface !== 'water') {
@@ -517,9 +552,13 @@ export function applyTileTool(
   }
 
   if (def.surface) {
-    tile.surface = def.surface;
+    const autoBridge =
+      def.surface !== 'wood_bridge' &&
+      PATH_SURFACES.has(def.surface) &&
+      tile.surface === 'water';
+    tile.surface = autoBridge ? 'wood_bridge' : def.surface;
     // Automatically clear wildflowers when laying a path or bridge over them
-    if (PATH_SURFACES.has(def.surface) && tile.object?.type === 'flowers') {
+    if (PATH_SURFACES.has(tile.surface) && tile.object?.type === 'flowers') {
       tile.object = null;
       tile.flowerWater = undefined;
     }
@@ -536,6 +575,7 @@ export function applyTileTool(
       facing,
       cleanliness: def.object === 'stall' ? 100 : undefined,
       troughLevel: def.object === 'water_trough' ? 100 : undefined,
+      hayLevel: def.object === 'hay_feeder' ? 100 : undefined,
       tackCondition: def.object === 'tack_rack' ? 100 : undefined,
     };
     if (def.object === 'grandstand') {
@@ -598,16 +638,17 @@ export function applyEdgeTool(
 }
 
 /**
- * Compute a full rectangular construction plan for Quick Barn (foundation + walls + centered door)
- * or Quick Pasture (perimeter fences + centered gate).
+ * Compute a full rectangular construction plan for Quick Barn (foundation + walls + centered door),
+ * Quick Pasture (perimeter fences + centered gate), or Quick Arena (footing + rails + gate + optional preset).
  */
 export function planRectBuild(
   world: WorldState,
-  tool: 'barn_rect' | 'pasture_rect',
+  tool: 'barn_rect' | 'pasture_rect' | 'arena_rect',
   start: TileCoord,
   end: TileCoord,
   fenceStyle: QuickPastureFence = 'fence_wood',
-  cameraRotation: Rotation = 0
+  cameraRotation: Rotation = 0,
+  arenaOpts?: { footing?: QuickArenaFooting; preset?: QuickArenaPreset }
 ): RectBuildPlan {
   const minX = Math.max(0, Math.min(start.x, end.x));
   const maxX = Math.min(world.size - 1, Math.max(start.x, end.x));
@@ -664,6 +705,9 @@ export function planRectBuild(
   }
 
   const edges: { edge: EdgeCoord; type: EdgeType }[] = [];
+  const objects: { coord: TileCoord; type: TileObjectType; facing: Rotation }[] = [];
+  const arenaFooting: QuickArenaFooting = arenaOpts?.footing ?? 'sand';
+  const arenaPreset: QuickArenaPreset = arenaOpts?.preset ?? 'empty';
   let cost = 0;
   let invalidReason: string | undefined;
 
@@ -704,7 +748,7 @@ export function planRectBuild(
         cost += desired === 'barn_door' ? doorCost : wallCost;
       }
     }
-  } else {
+  } else if (tool === 'pasture_rect') {
     // Quick Pasture
     if (tiles.length < 4) {
       invalidReason = 'Quick Pasture needs at least 4 tiles (e.g. 2×2)';
@@ -739,6 +783,102 @@ export function planRectBuild(
         cost += desired === 'pasture_gate' ? gateCost : fenceCost;
       }
     }
+  } else if (tool === 'arena_rect') {
+    // Quick Arena (Sand or Fiber-Sand footing + perimeter Arena Rails + 1 centered Arena Gate + optional preset)
+    if (width < 3 || height < 3) {
+      invalidReason = 'Quick Arena needs at least 3×3 tiles';
+    }
+    const footingCost =
+      arenaFooting === 'fiber_sand' ? TOOL_DEFS.surface_fiber_sand.cost : TOOL_DEFS.surface_sand.cost;
+    const railCost = TOOL_DEFS.arena_rail.cost;
+    const gateCost = TOOL_DEFS.arena_gate.cost;
+
+    for (const c of tiles) {
+      const t = world.tiles[c.y][c.x];
+      if (t.surface === 'water') {
+        invalidReason = invalidReason ?? 'Cannot build arena over water';
+      } else if (t.surface === 'track_dirt' || t.surface === 'track_turf') {
+        invalidReason = invalidReason ?? 'Cannot build arena over a Race Track';
+      } else if (t.surface === 'barn_floor') {
+        invalidReason = invalidReason ?? 'Cannot build arena over a Barn Floor';
+      } else if (!isTileFlat(world.heights, c.x, c.y)) {
+        invalidReason = invalidReason ?? 'Quick Arena requires flat terrain across the whole region';
+      } else if (t.object !== null && t.object.type !== 'flowers') {
+        invalidReason = invalidReason ?? 'Clear trees, rocks or objects inside the arena region first';
+      }
+      if (t.surface !== arenaFooting) {
+        cost += footingCost;
+      }
+    }
+
+    for (const e of perimeter) {
+      const cur = getEdge(world, e);
+      if (isBarnEdge(cur)) continue;
+      const desired: EdgeType = isEntrance(e) ? 'arena_gate' : 'arena_rail';
+      if (desired === 'arena_rail' && cur === 'arena_gate') {
+        edges.push({ edge: e, type: cur });
+        continue;
+      }
+      edges.push({ edge: e, type: desired });
+      if (cur !== desired) {
+        cost += desired === 'arena_gate' ? gateCost : railCost;
+      }
+    }
+
+    // Optional interior preset (Dressage Letters or Spaced Starter Jumps)
+    if (!invalidReason && arenaPreset === 'dressage') {
+      const letterCost = TOOL_DEFS.obj_dressage_letters.cost;
+      const letterCoords: TileCoord[] = [
+        { x: minX, y: minY },
+        { x: maxX, y: minY },
+        { x: minX, y: maxY },
+        { x: maxX, y: maxY },
+      ];
+      if (width >= 5) {
+        letterCoords.push({ x: midX, y: minY }, { x: midX, y: maxY });
+      }
+      for (const lc of letterCoords) {
+        objects.push({ coord: lc, type: 'dressage_letters', facing: 0 });
+        cost += letterCost;
+      }
+    } else if (!invalidReason && arenaPreset === 'jumping') {
+      // Place 1–3 spaced jumps strictly inside [minX+1..maxX-1] x [minY+1..maxY-1] so takeoff & landing stay clear
+      const interiorW = width - 2;
+      const interiorH = height - 2;
+      const jumpFacing: Rotation = width >= height ? 1 : 0; // axis perpendicular to longer run
+      const jumpSpecs: { coord: TileCoord; type: TileObjectType }[] = [];
+      if (interiorW >= 1 && interiorH >= 1) {
+        if (width >= 5 && height >= 4) {
+          jumpSpecs.push(
+            { coord: { x: minX + 1, y: minY + 1 }, type: 'jump_crossrail' },
+            { coord: { x: maxX - 1, y: minY + 1 }, type: 'jump_vertical' },
+            { coord: { x: midX, y: maxY - 1 }, type: 'jump_oxer' }
+          );
+        } else if (width >= 5) {
+          jumpSpecs.push(
+            { coord: { x: minX + 1, y: midY }, type: 'jump_crossrail' },
+            { coord: { x: maxX - 1, y: midY }, type: 'jump_vertical' }
+          );
+        } else if (height >= 5) {
+          jumpSpecs.push(
+            { coord: { x: midX, y: minY + 1 }, type: 'jump_crossrail' },
+            { coord: { x: midX, y: maxY - 1 }, type: 'jump_vertical' }
+          );
+        } else {
+          jumpSpecs.push({ coord: { x: midX, y: midY }, type: 'jump_crossrail' });
+        }
+      }
+      for (const js of jumpSpecs) {
+        objects.push({ coord: js.coord, type: js.type, facing: jumpFacing });
+        const def =
+          js.type === 'jump_crossrail'
+            ? TOOL_DEFS.obj_jump_crossrail
+            : js.type === 'jump_vertical'
+              ? TOOL_DEFS.obj_jump_vertical
+              : TOOL_DEFS.obj_jump_oxer;
+        cost += def.cost;
+      }
+    }
   }
 
   if (!invalidReason && world.cash < cost) {
@@ -758,26 +898,29 @@ export function planRectBuild(
     height,
     tiles,
     edges,
+    objects: objects.length > 0 ? objects : undefined,
+    arenaFooting: tool === 'arena_rect' ? arenaFooting : undefined,
   };
 }
 
 /**
- * Execute a Quick Barn or Quick Pasture rectangular build in a single atomic transaction.
+ * Execute a Quick Barn, Quick Pasture, or Quick Arena rectangular build in a single atomic transaction.
  */
 export function applyRectBuild(
   world: WorldState,
-  tool: 'barn_rect' | 'pasture_rect',
+  tool: 'barn_rect' | 'pasture_rect' | 'arena_rect',
   start: TileCoord,
   end: TileCoord,
   fenceStyle: QuickPastureFence = 'fence_wood',
-  cameraRotation: Rotation = 0
+  cameraRotation: Rotation = 0,
+  arenaOpts?: { footing?: QuickArenaFooting; preset?: QuickArenaPreset }
 ): ActionResult & { plan: RectBuildPlan } {
   const prevBarns = world.barns.filter(
     (b) => b.enclosed && b.doorCount > 0 && b.stallCount > 0
   ).length;
   const prevPastures = world.pastures.filter((p) => p.gateCount > 0).length;
 
-  const plan = planRectBuild(world, tool, start, end, fenceStyle, cameraRotation);
+  const plan = planRectBuild(world, tool, start, end, fenceStyle, cameraRotation, arenaOpts);
   if (!plan.ok) {
     return { ok: false, cost: plan.cost, reason: plan.reason, plan };
   }
@@ -787,6 +930,25 @@ export function applyRectBuild(
       const t = world.tiles[c.y][c.x];
       if (t.surface !== 'barn_floor') {
         t.surface = 'barn_floor';
+      }
+    }
+  } else if (tool === 'arena_rect') {
+    const targetSurf = plan.arenaFooting ?? 'sand';
+    for (const c of plan.tiles) {
+      const t = world.tiles[c.y][c.x];
+      t.surface = targetSurf;
+      t.footingQuality = 100;
+      if (t.object?.type === 'flowers') {
+        t.object = null;
+        t.flowerWater = undefined;
+      }
+    }
+    if (plan.objects) {
+      for (const obj of plan.objects) {
+        world.tiles[obj.coord.y][obj.coord.x].object = {
+          type: obj.type,
+          facing: obj.facing,
+        };
       }
     }
   }

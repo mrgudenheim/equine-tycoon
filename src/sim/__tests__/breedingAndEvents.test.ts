@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { TICKS_PER_DAY } from '../config';
+import { SHOE_DEFS, TICKS_PER_DAY } from '../config';
 import {
+  geldStallion,
+  GELDING_COST,
   GESTATION_DAYS,
   previewBreedingOutcomes,
   startBreeding,
   stepBreedingAndAgingDaily,
+  stepPastureHerdDynamicsDaily,
 } from '../entities/breeding';
+import { createGeneratedHorse } from '../entities/genetics';
 import { buyMarketHorse } from '../entities/horseSim';
 import { hireStaff } from '../entities/staffSim';
 import { createScenarioWorld, evaluateScenarioProgress } from '../persistence/scenarios';
@@ -13,9 +17,19 @@ import {
   computeCompetitionStrainRisk,
   getEligibleCourses,
   hostCompetition,
+  scoreHorseForDiscipline,
 } from '../systems/competitions';
+import {
+  hasActiveBuff,
+  hasPermanentPerk,
+  maybeTriggerWorldEvent,
+  resolveWorldEventChoice,
+  stepWorldEventsDaily,
+} from '../systems/worldEvents';
 import { stepSimulation } from '../systems/simulation';
-import { applyTileTool } from '../world/buildActions';
+import { applyRectBuild, applyTileTool } from '../world/buildActions';
+import { recomputePastures } from '../world/pastureBuilder';
+import { createInitialWorld } from '../world/tileGrid';
 import { addTrackPiece, createRaceTrack } from '../world/raceTrackBuilder';
 
 describe('Phase 5: Breeding, Pedigrees, Competitions & Scenarios', () => {
@@ -232,5 +246,152 @@ describe('Phase 5: Breeding, Pedigrees, Competitions & Scenarios', () => {
     world.clock.tickInDay = TICKS_PER_DAY - 1;
     stepSimulation(world);
     expect(horse.restDaysRemaining).toBe(0);
+  });
+
+  it('drains & refills hay feeders, seeks rain shelters, models mixed Stallion/Mare pasture risks & gelding, and applies Glue-On/Therapeutic shoes & Bond', () => {
+    const world = createInitialWorld(24, 'meadow', 555);
+    world.cash = 50000;
+    for (let y = 6; y <= 14; y++) {
+      for (let x = 6; x <= 14; x++) {
+        world.heights[y][x] = 0;
+        world.heights[y][x + 1] = 0;
+        world.heights[y + 1][x] = 0;
+        world.heights[y + 1][x + 1] = 0;
+        world.tiles[y][x].surface = 'grass';
+        world.tiles[y][x].object = null;
+      }
+    }
+    expect(applyRectBuild(world, 'pasture_rect', { x: 7, y: 7 }, { x: 12, y: 11 }, 'fence_wood', 0).ok).toBe(true);
+    const pasture = world.pastures[0];
+    expect(applyTileTool(world, 'obj_hay_feeder', 10, 9).ok).toBe(true);
+    expect(applyTileTool(world, 'obj_run_in_shed', 8, 8, 0).ok).toBe(true); // entrance at (8, 9)
+    expect(world.tiles[9][10].object?.hayLevel).toBe(100);
+
+    // 1. Horse eating from hay feeder drains hayLevel, and Stablehand refills depleted feeder from feedInventory
+    const mare = createGeneratedHorse('h_mare_p5', 'warmblood', () => 0.5);
+    mare.sex = 'mare';
+    mare.ageYears = 5;
+    mare.assignedPastureId = pasture.id;
+    mare.assignedStall = null;
+    mare.x = 9.5;
+    mare.y = 9.5;
+    mare.targetX = 9.5;
+    mare.targetY = 9.5;
+    mare.needs.hunger = 50;
+    mare.gait = 'eat_hay';
+    mare.idleTicks = 30;
+    world.horses = [mare];
+    world.weather = 'sunny';
+    world.clock.speed = 1;
+    world.clock.tickInDay = 50;
+
+    for (let t = 0; t < 15; t++) stepSimulation(world);
+    expect(world.tiles[9][10].object!.hayLevel!).toBeLessThan(100);
+
+    // Deplete feeder below 45% -> Stablehand refills it back to 100% and deducts from feedInventory
+    world.tiles[9][10].object!.hayLevel = 20;
+    const hayBefore = world.feedInventory.grass_hay;
+    expect(hireStaff(world, 'stablehand', 3).ok).toBe(true);
+    const sh = world.staff[0];
+    sh.x = 9.5;
+    sh.y = 9.5;
+    mare.needs.hunger = 95;
+    mare.needs.thirst = 95;
+    mare.needs.grooming = 95;
+    for (let t = 0; t < 50; t++) {
+      stepSimulation(world);
+      if ((world.tiles[9][10].object?.hayLevel ?? 0) >= 99) break;
+    }
+    expect(world.tiles[9][10].object!.hayLevel).toBe(100);
+    expect(world.feedInventory.grass_hay).toBeLessThan(hayBefore);
+
+    // 2. Rain causes pasture horse to seek the Run-In Shelter entrance at (8, 9)
+    world.weather = 'rainy';
+    mare.x = 11.5;
+    mare.y = 10.5;
+    mare.targetX = 11.5;
+    mare.targetY = 10.5;
+    mare.gait = 'idle';
+    mare.idleTicks = 0;
+    stepSimulation(world);
+    expect(Math.floor(mare.targetX)).toBe(8);
+    expect(Math.floor(mare.targetY)).toBe(9);
+
+    // 3. Mixed adult Stallion + Mare in same pasture triggers warning, accidental breeding & gelding resolves it
+    const stallion = createGeneratedHorse('h_stal_p5', 'mustang', () => 0.4);
+    stallion.sex = 'stallion';
+    stallion.ageYears = 5;
+    stallion.assignedPastureId = pasture.id;
+    stallion.assignedStall = null;
+    stallion.effectiveTemperament = 70;
+    world.horses.push(stallion);
+    recomputePastures(world);
+    expect(world.pastures[0].warnings.some((w) => w.includes('Stallion & Mare'))).toBe(true);
+
+    // Deterministic low RNG triggers accidental breeding + vet bill
+    stepPastureHerdDynamicsDaily(world, () => 0.01);
+    expect(mare.pregnancy).not.toBeNull();
+    expect(mare.pregnancy?.sireName).toBe(stallion.name);
+
+    // Geld Stallion ($120) converts sex to 'gelding', boosts temperament +6 & removes mixed pasture warning!
+    const cashBeforeGeld = world.cash;
+    const tempBefore = stallion.stats.temperament;
+    expect(geldStallion(world, stallion.id).ok).toBe(true);
+    expect(world.cash).toBe(cashBeforeGeld - GELDING_COST);
+    expect(stallion.sex).toBe('gelding');
+    expect(stallion.stats.temperament).toBe(Math.min(100, tempBefore + 6));
+    expect(world.pastures[0].warnings.some((w) => w.includes('Stallion & Mare'))).toBe(false);
+
+    // 4. Glue-On & Therapeutic Egg-Bar shoes + meaningful Bond competition/strain payoff
+    expect(SHOE_DEFS.glue_on.cost).toBe(145);
+    expect(SHOE_DEFS.therapeutic_bar.cost).toBe(130);
+    stallion.shoeType = 'barefoot';
+    stallion.bond = 0;
+    const riskBase = computeCompetitionStrainRisk(world, stallion, 'jumping', 50, 5.0, 40);
+    stallion.shoeType = 'therapeutic_bar';
+    stallion.bond = 100;
+    const riskProtected = computeCompetitionStrainRisk(world, stallion, 'jumping', 50, 5.0, 40);
+    expect(riskProtected).toBeLessThan(riskBase * 0.6);
+
+    stallion.bond = 0;
+    const scoreLowBond = scoreHorseForDiscipline(stallion, 'dressage', 90, false, () => 0.5);
+    stallion.bond = 100;
+    const scoreHighBond = scoreHorseForDiscipline(stallion, 'dressage', 90, false, () => 0.5);
+    expect(scoreHighBond - scoreLowBond).toBeGreaterThanOrEqual(5.5);
+  });
+
+  it('triggers Global Choice Events, applies timed Clinic Buffs (with expiry), and unlocks rare Permanent Estate Perks', () => {
+    const world = createInitialWorld(24, 'meadow', 606);
+    world.cash = 50000;
+    world.totalDaysElapsed = 15;
+    world.lastWorldEventDay = 0;
+
+    // 1. Trigger Visiting Vet Clinic (first pool item when rng = 0.01 and rep < 500)
+    world.estateRating = 400;
+    const ev = maybeTriggerWorldEvent(world, () => 0.01);
+    expect(ev).not.toBeNull();
+    expect(ev?.kind).toBe('vet_clinic');
+    expect(resolveWorldEventChoice(world, 'attend').ok).toBe(true);
+    expect(world.pendingWorldEvent).toBeNull();
+    expect(hasActiveBuff(world, 'vet_clinic')).toBe(true);
+
+    // Tick 28 days -> timed Vet Clinic buff expires cleanly
+    world.lastWorldEventDay = 9999; // suppress new event during countdown
+    for (let d = 0; d < 28; d++) {
+      stepWorldEventsDaily(world);
+    }
+    expect(hasActiveBuff(world, 'vet_clinic')).toBe(false);
+
+    // 2. Milestone Permanent Estate Charter unlocks once Reputation >= 500
+    world.estateRating = 750;
+    world.totalDaysElapsed = 45;
+    world.lastWorldEventDay = 10;
+    const perkEv = maybeTriggerWorldEvent(world, () => 0.1);
+    expect(perkEv).not.toBeNull();
+    expect(perkEv?.kind).toBe('milestone_perk');
+    expect(perkEv?.perkId).toBeDefined();
+    const perkId = perkEv!.perkId!;
+    expect(resolveWorldEventChoice(world, 'claim_perk').ok).toBe(true);
+    expect(hasPermanentPerk(world, perkId)).toBe(true);
   });
 });

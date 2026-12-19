@@ -206,22 +206,87 @@ export function RibbonBoardIcon() {
 export function RibbonEventsIcon() {
   return (
     <svg viewBox="0 0 32 28" width="28" height="24" aria-hidden="true">
-      <rect x="5.5" y="5.5" width="21" height="19" rx="2.4" fill="#f7f2e4" stroke={INK} strokeWidth="1.25" />
+      {/* Two fluttering prize-ribbon tails */}
       <path
-        d="M5.5 8 C5.5 6.5 6.5 5.5 8 5.5 L24 5.5 C25.5 5.5 26.5 6.5 26.5 8 L26.5 11.2 L5.5 11.2 Z"
-        fill="#a93c33"
+        d="M12.2 15.5 L9.2 26 L13.4 23.8 L15.5 26.2 L16.2 16.5 Z"
+        fill="#2f5f9e"
+        stroke={INK}
+        strokeWidth="1.1"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M19.8 15.5 L22.8 26 L18.6 23.8 L16.5 26.2 L15.8 16.5 Z"
+        fill="#244b7d"
+        stroke={INK}
+        strokeWidth="1.1"
+        strokeLinejoin="round"
+      />
+      {/* Scalloped royal-blue championship rosette */}
+      <path
+        d="M16 2.8 L18.1 4.6 L20.8 4.2 L21.7 6.8 L24.2 7.8 L23.8 10.5 L25.5 12.6 L23.8 14.7 L24.2 17.4 L21.7 18.4 L20.8 21 L18.1 20.6 L16 22.4 L13.9 20.6 L11.2 21 L10.3 18.4 L7.8 17.4 L8.2 14.7 L6.5 12.6 L8.2 10.5 L7.8 7.8 L10.3 6.8 L11.2 4.2 L13.9 4.6 Z"
+        fill="#3972ba"
+        stroke={INK}
+        strokeWidth="1.2"
+        strokeLinejoin="round"
+      />
+      {/* Gold braided inner medallion */}
+      <circle cx="16" cy="12.6" r="5.3" fill="#e6be50" stroke={INK} strokeWidth="1.1" />
+      {/* Center 5-point champion star */}
+      <path
+        d="M16 9 L17 11.4 L19.6 11.6 L17.6 13.3 L18.2 15.8 L16 14.4 L13.8 15.8 L14.4 13.3 L12.4 11.6 L15 11.4 Z"
+        fill="#fbf6e8"
+        stroke="#8c6419"
+        strokeWidth="0.7"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+export function RibbonFinanceIcon() {
+  return (
+    <svg viewBox="0 0 32 28" width="28" height="24" aria-hidden="true">
+      {/* Green cloth-bound estate ledger */}
+      <rect x="4.5" y="4.5" width="16.5" height="19.5" rx="2" fill="#356643" stroke={INK} strokeWidth="1.25" />
+      <rect x="7" y="4.5" width="2.2" height="19.5" fill="#254a30" />
+      <rect x="10.8" y="8" width="7.6" height="4.4" rx="0.8" fill="#f7f2e4" stroke={INK} strokeWidth="0.8" />
+      <line x1="11.5" y1="15.5" x2="18.2" y2="15.5" stroke="#d4c7a5" strokeWidth="1.2" strokeLinecap="round" />
+      <line x1="11.5" y1="18.5" x2="17" y2="18.5" stroke="#d4c7a5" strokeWidth="1.2" strokeLinecap="round" />
+      {/* Stacked antique gold coins */}
+      <ellipse cx="22.8" cy="22" rx="5.2" ry="2.2" fill="#cfa13a" stroke={INK} strokeWidth="1.1" />
+      <path d="M17.6 19.2 L17.6 22 C17.6 23.2 20 24.2 22.8 24.2 C25.6 24.2 28 23.2 28 22 L28 19.2 Z" fill="#cfa13a" stroke={INK} strokeWidth="1.1" />
+      <ellipse cx="22.8" cy="19.2" rx="5.2" ry="2.2" fill="#e6be50" stroke={INK} strokeWidth="1.1" />
+      <path d="M17.6 16.4 L17.6 19.2 C17.6 20.4 20 21.4 22.8 21.4 C25.6 21.4 28 20.4 28 19.2 L28 16.4 Z" fill="#d9ad42" stroke={INK} strokeWidth="1.1" />
+      <ellipse cx="22.8" cy="16.4" rx="5.2" ry="2.2" fill="#f2cf68" stroke={INK} strokeWidth="1.1" />
+    </svg>
+  );
+}
+
+export function RibbonNewsIcon() {
+  return (
+    <svg viewBox="0 0 32 28" width="28" height="24" aria-hidden="true">
+      {/* Folded parchment Estate Gazette */}
+      <path
+        d="M5 6.5 L23 6.5 L23 22.5 C23 23.8 24 24.5 25.2 24.5 L7.5 24.5 C6 24.5 5 23.5 5 22 Z"
+        fill="#f5eedb"
+        stroke={INK}
+        strokeWidth="1.25"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M23 9.5 L27 9.5 L27 22.5 C27 23.7 26.2 24.5 25 24.5 C23.8 24.5 23 23.7 23 22.5 Z"
+        fill="#dfd3b6"
         stroke={INK}
         strokeWidth="1.15"
+        strokeLinejoin="round"
       />
-      <line x1="11" y1="3.4" x2="11" y2="7.2" stroke={INK} strokeWidth="1.8" strokeLinecap="round" />
-      <line x1="21" y1="3.4" x2="21" y2="7.2" stroke={INK} strokeWidth="1.8" strokeLinecap="round" />
-      {/* Event calendar cells */}
-      <rect x="9" y="14" width="3.4" height="3" rx="0.5" fill="#b8a88d" />
-      <rect x="14.3" y="14" width="3.4" height="3" rx="0.5" fill="#d9b04c" />
-      <rect x="19.6" y="14" width="3.4" height="3" rx="0.5" fill="#b8a88d" />
-      <rect x="9" y="19" width="3.4" height="3" rx="0.5" fill="#b8a88d" />
-      <rect x="14.3" y="19" width="3.4" height="3" rx="0.5" fill="#4a7a52" />
-      <rect x="19.6" y="19" width="3.4" height="3" rx="0.5" fill="#b8a88d" />
+      {/* Masthead banner */}
+      <rect x="7.5" y="9" width="13" height="2.6" rx="0.6" fill="#a93c33" />
+      {/* Mini thumbnail + columns */}
+      <rect x="7.5" y="13.2" width="5.5" height="5" rx="0.5" fill="#7aa174" stroke={INK} strokeWidth="0.7" />
+      <line x1="14.5" y1="14" x2="20.2" y2="14" stroke={INK} strokeWidth="1.1" strokeLinecap="round" />
+      <line x1="14.5" y1="16.4" x2="20.2" y2="16.4" stroke={INK} strokeWidth="1.1" strokeLinecap="round" />
+      <line x1="7.5" y1="20.6" x2="20.2" y2="20.6" stroke="#7d6b56" strokeWidth="1.1" strokeLinecap="round" />
     </svg>
   );
 }

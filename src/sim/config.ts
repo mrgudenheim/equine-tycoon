@@ -12,13 +12,16 @@ import type {
   GuestArchetype,
   HorseBreed,
   HorseStatBlock,
+  PrestigeTierDef,
   ScenarioId,
   ShoeType,
+  StablehandDuties,
   StaffRole,
   SupplementType,
   SurfaceType,
   TileObjectType,
   ToolCategory,
+  TrainerDuties,
   TreatType,
 } from './types';
 
@@ -295,13 +298,13 @@ export const TOOL_DEFS: Record<BuildTool, ToolDefinition> = {
   },
   obj_hay_bin: {
     id: 'obj_hay_bin',
-    label: 'Hay & Feed Bin',
-    shortLabel: 'Hay Bin',
+    label: 'Hay Storage',
+    shortLabel: 'Hay Storage',
     category: 'barn',
     cost: 90,
     target: 'tile',
     description:
-      'Stores fresh hay inside a barn (+120 estate feed storage capacity per bin, plus +12 Barn Comfort & 30% faster feeding).',
+      'Stores fresh hay inside a barn (+120 estate feed storage capacity per unit, plus +12 Barn Comfort & 30% faster feeding).',
     icon: '🌾',
     object: 'hay_bin',
   },
@@ -565,6 +568,17 @@ export const TOOL_DEFS: Record<BuildTool, ToolDefinition> = {
     object: 'trash_bin',
   },
   // Courses & Arenas
+  arena_rect: {
+    id: 'arena_rect',
+    label: 'Quick Arena (Drag Region)',
+    shortLabel: 'Quick Arena',
+    category: 'courses',
+    cost: 0,
+    target: 'rect',
+    description:
+      'Drag a flat region (min 3×3) to build Arena Footing, Perimeter Rails, an Arena Gate, and optional Dressage Letters or Starter Jumps in one step.',
+    icon: '📐',
+  },
   arena_rail: {
     id: 'arena_rail',
     label: 'Arena Perimeter Rail',
@@ -894,6 +908,18 @@ export const SHOE_DEFS: Record<
     cost: 120,
     wearMultiplier: 0.72,
     note: 'Extra traction for jumping & cross-country',
+  },
+  glue_on: {
+    label: 'Glue-On Composite Shoes',
+    cost: 145,
+    wearMultiplier: 0.58,
+    note: 'Nail-free shock-absorbing composite — cuts sore-hooves risk by 50%',
+  },
+  therapeutic_bar: {
+    label: 'Therapeutic Egg-Bar Shoes',
+    cost: 130,
+    wearMultiplier: 0.68,
+    note: 'Orthopedic heel support — reduces strain risk & cuts strain stall rest by 1 day',
   },
 };
 
@@ -1650,4 +1676,128 @@ export const TREAT_DEFS: Record<TreatType, TreatDefinition> = {
 };
 
 export const BASE_TREAT_PRICE = 3; // per treat ration in Feed Room
+
+const OBJECT_DISPLAY_NAMES: Partial<Record<TileObjectType, string>> = {
+  hay_bin: 'Hay Storage',
+  run_in_shed: 'Run-In Shelter',
+  auto_waterer: 'Heated Auto-Waterer',
+  hay_feeder: 'Covered Hay Feeder',
+  tack_rack: 'Tack & Saddle Rack',
+  wash_bay: 'Horse Wash Bay',
+  water_trough: 'Water Trough',
+  maintenance_shed: 'Maintenance Shed',
+  treat_stand: 'Carrot Treat Stand',
+  hitching_post: 'Hitching Post',
+  trash_bin: 'Estate Trash Bin',
+  dressage_letters: 'Dressage Letters',
+  jump_crossrail: 'Crossrail Jump',
+  jump_vertical: 'Vertical Jump',
+  jump_oxer: 'Spread Oxer Jump',
+  jump_water_tray: 'Water Tray Jump',
+  xc_log: 'XC Timber Log',
+  xc_brush: 'XC Brush Fence',
+  xc_water_splash: 'XC Water Splash',
+  tree_oak: 'Oak Tree',
+  tree_pine: 'Pine Tree',
+  shrub_meadow: 'Wild Shrub',
+  shrub_flowering: 'Flowering Bush',
+  rock_boulder: 'Mossy Boulder',
+  rock_outcrop: 'Rock Outcrop',
+  flowers: 'Landscaped Flower Bed',
+};
+
+export const DEFAULT_STABLEHAND_DUTIES: StablehandDuties = {
+  muckStalls: true,
+  feedAndWater: true,
+  groomHorses: true,
+  leadTurnout: true,
+  cleanTack: true,
+  refillFeeders: true,
+};
+
+export const DEFAULT_TRAINER_DUTIES: TrainerDuties = {
+  singleLessons: true,
+  groupLessons: true,
+  schoolHorses: true,
+  competitionEscort: true,
+};
+
+/** Max horse stat achievable via a Trainer of a given skill star (★1..★5). */
+export const TRAINER_MAX_STAT_BY_SKILL: Record<number, number> = {
+  1: 65,
+  2: 75,
+  3: 85,
+  4: 92,
+  5: 100,
+};
+
+export function getTrainerMaxLessonsPerDay(skill: number): number {
+  const s = Math.max(1, Math.min(5, Math.round(skill)));
+  return 3 + Math.floor(s / 2); // ★1: 3, ★2-3: 4, ★4-5: 5
+}
+
+/**
+ * Max stat level a Trainer can train a horse up to.
+ * Group lessons are capped at 80% of the Trainer's max trained stat level.
+ */
+export function getTrainerStatCeiling(skill: number, isGroupLesson = false): number {
+  const s = Math.max(1, Math.min(5, Math.round(skill)));
+  const maxStat = TRAINER_MAX_STAT_BY_SKILL[s] ?? 65;
+  return isGroupLesson ? Math.floor(maxStat * 0.8) : maxStat;
+}
+
+export const MAX_REPUTATION = 999999;
+
+export const PRESTIGE_TIERS: PrestigeTierDef[] = [
+  { id: 'local', label: 'Local', minReputation: 0, boardingFeeMult: 0.95, badgeColor: '#6f6658' },
+  {
+    id: 'established',
+    label: 'Established',
+    minReputation: 500,
+    boardingFeeMult: 1.15,
+    badgeColor: '#3f7848',
+  },
+  {
+    id: 'renowned',
+    label: 'Renowned',
+    minReputation: 1000,
+    boardingFeeMult: 1.35,
+    badgeColor: '#2f659c',
+  },
+  {
+    id: 'premier',
+    label: 'Premier',
+    minReputation: 1500,
+    boardingFeeMult: 1.6,
+    badgeColor: '#7b4c9e',
+  },
+  {
+    id: 'legendary',
+    label: 'Legendary',
+    minReputation: 2500,
+    boardingFeeMult: 1.9,
+    badgeColor: '#b58420',
+  },
+];
+
+export function getPrestigeTier(reputation: number): PrestigeTierDef {
+  let chosen = PRESTIGE_TIERS[0];
+  for (const tier of PRESTIGE_TIERS) {
+    if (reputation >= tier.minReputation) {
+      chosen = tier;
+    }
+  }
+  return chosen;
+}
+
+/** User-facing display label for any TileObjectType (maps internal `hay_bin` -> `Hay Storage`). */
+export function getObjectDisplayName(type: TileObjectType): string {
+  const mapped = OBJECT_DISPLAY_NAMES[type];
+  if (mapped) return mapped;
+  return type
+    .split('_')
+    .map((w) => (w.length > 0 ? w[0].toUpperCase() + w.slice(1) : w))
+    .join(' ');
+}
+
 

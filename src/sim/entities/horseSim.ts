@@ -20,6 +20,7 @@ import { pushNews, recomputeEstateRating } from '../world/buildActions';
 import {
   getPastureHayFeederCoverage,
   getPastureShelterCoverage,
+  getRunInEntranceOffset,
   recomputePastures,
 } from '../world/pastureBuilder';
 import { computeHorseMarketValue, createGeneratedHorse } from './genetics';
@@ -49,9 +50,12 @@ export function isStallOccupied(world: WorldState, tile: TileCoord, excludeHorse
   return world.horses.some(
     (h) =>
       h.id !== excludeHorseId &&
-      h.assignedStall !== null &&
-      h.assignedStall.x === tile.x &&
-      h.assignedStall.y === tile.y
+      ((h.assignedStall !== null &&
+        h.assignedStall.x === tile.x &&
+        h.assignedStall.y === tile.y) ||
+        (h.tempRecoveryStall != null &&
+          h.tempRecoveryStall.x === tile.x &&
+          h.tempRecoveryStall.y === tile.y))
   );
 }
 
@@ -394,6 +398,72 @@ export function setHorseDesiredShoe(world: WorldState, horseId: string, shoe: Sh
 }
 
 /**
+ * 1-click Stall-Rest Triage: borrow a vacant stall or swap a healthy stalled horse
+ * (preferably non-boarded, or one with an available pasture) out to pasture so an injured/recovering
+ * field-board horse can rest at full 100% recovery speed!
+ */
+export function swapHealthyHorseForRecovery(
+  world: WorldState,
+  recoveringHorseId: string
+): ActionResult {
+  const horse = world.horses.find((h) => h.id === recoveringHorseId);
+  if (!horse) return { ok: false, cost: 0, reason: 'Horse not found' };
+  if (horse.assignedStall || horse.tempRecoveryStall) {
+    return { ok: false, cost: 0, reason: `${horse.name} already has a recovery stall` };
+  }
+
+  // First check if a vacant stall exists right now
+  const freeStalls = getAvailableStalls(world, horse.id);
+  if (freeStalls.length > 0) {
+    horse.tempRecoveryStall = { ...freeStalls[0] };
+    pushNews(
+      world,
+      `🏥 Moved ${horse.name} into an open stall for full-speed stall rest.`,
+      'good'
+    );
+    return { ok: true, cost: 0 };
+  }
+
+  // Otherwise find a healthy stalled horse that can move to a pasture temporarily
+  const healthyStalled = world.horses
+    .filter(
+      (other) =>
+        other.id !== horse.id &&
+        other.assignedStall !== null &&
+        other.condition === 'healthy' &&
+        (other.restDaysRemaining ?? 0) === 0
+    )
+    .sort((a, b) => Number(Boolean(a.isBoarded)) - Number(Boolean(b.isBoarded)));
+
+  for (const donor of healthyStalled) {
+    const donorPasture =
+      donor.assignedPastureId ??
+      getAvailablePastures(world, donor.id)[0]?.id ??
+      horse.assignedPastureId;
+    if (!donorPasture) continue;
+    const stallToBorrow = { ...donor.assignedStall! };
+    donor.assignedStall = null;
+    if (!donor.assignedPastureId) {
+      donor.assignedPastureId = donorPasture;
+    }
+    horse.tempRecoveryStall = stallToBorrow;
+    pushNews(
+      world,
+      `🏥 Stall-rest triage: moved healthy ${donor.name} to pasture so ${horse.name} can recover at full speed!`,
+      'good'
+    );
+    recomputePastures(world);
+    return { ok: true, cost: 0 };
+  }
+
+  return {
+    ok: false,
+    cost: 0,
+    reason: 'No healthy stalled horse with pasture access available to swap — build another Barn Stall!',
+  };
+}
+
+/**
  * Clean up stale stall or pasture assignments after bulldozing/re-fencing.
  */
 export function validateHorseAssignments(world: WorldState): void {
@@ -403,6 +473,13 @@ export function validateHorseAssignments(world: WorldState): void {
       const obj = world.tiles[y]?.[x]?.object;
       if (!obj || obj.type !== 'stall') {
         horse.assignedStall = null;
+      }
+    }
+    if (horse.tempRecoveryStall) {
+      const { x, y } = horse.tempRecoveryStall;
+      const obj = world.tiles[y]?.[x]?.object;
+      if (!obj || obj.type !== 'stall') {
+        horse.tempRecoveryStall = null;
       }
     }
     if (horse.assignedPastureId) {
@@ -452,6 +529,7 @@ function findAdjacentStockedHayFeeder(
     const fy = ty + dy;
     const obj = world.tiles[fy]?.[fx]?.object;
     if (!obj || obj.type !== 'hay_feeder') continue;
+    if ((obj.hayLevel ?? 100) <= 5) continue;
     if (pasture.blockedTiles?.some((bt) => bt.x === fx && bt.y === fy)) continue;
     if (!pasture.tiles.some((pt) => pt.x === fx && pt.y === fy)) continue;
     return { fx, fy, facing: directionToFacing(dx, dy) };
@@ -480,6 +558,7 @@ function findStockedHayFeederSpotInPasture(
   for (const c of pasture.tiles) {
     const obj = world.tiles[c.y]?.[c.x]?.object;
     if (!obj || obj.type !== 'hay_feeder') continue;
+    if ((obj.hayLevel ?? 100) <= 5) continue;
     if (pasture.blockedTiles?.some((bt) => bt.x === c.x && bt.y === c.y)) continue;
     for (const [dx, dy] of dirs) {
       const sx = c.x + dx;
@@ -493,6 +572,38 @@ function findStockedHayFeederSpotInPasture(
       if (!best || d < best.dist) {
         best = { x: sx, y: sy, facing: directionToFacing(c.x - sx, c.y - sy), dist: d };
       }
+    }
+  }
+  return best ? { x: best.x, y: best.y, facing: best.facing } : null;
+}
+
+/**
+ * Find the nearest open entrance tile right in front of an accessible Run-In Shelter in `pasture`
+ * so horses actively huddle under shelters when it rains or snows!
+ */
+function findShelterSpotInPasture(
+  world: WorldState,
+  pasture: PastureFacility,
+  fromX: number,
+  fromY: number
+): { x: number; y: number; facing: Rotation } | null {
+  const tileSet = new Set(pasture.tiles.map((c) => `${c.x},${c.y}`));
+  let best: { x: number; y: number; facing: Rotation; dist: number } | null = null;
+  for (const c of pasture.tiles) {
+    const obj = world.tiles[c.y]?.[c.x]?.object;
+    if (!obj || obj.type !== 'run_in_shed') continue;
+    if (pasture.blockedTiles?.some((bt) => bt.x === c.x && bt.y === c.y)) continue;
+    const [edx, edy] = getRunInEntranceOffset((obj.facing ?? 0) as Rotation);
+    const sx = c.x + edx;
+    const sy = c.y + edy;
+    if (!tileSet.has(`${sx},${sy}`)) continue;
+    const standObj = world.tiles[sy]?.[sx]?.object?.type;
+    if (isPathBlockingObject(standObj) || isPastureFixtureObstacle(standObj) || standObj === 'run_in_shed') {
+      continue;
+    }
+    const d = Math.hypot(sx + 0.5 - fromX, sy + 0.5 - fromY);
+    if (!best || d < best.dist) {
+      best = { x: sx, y: sy, facing: (obj.facing ?? 0) as Rotation, dist: d };
     }
   }
   return best ? { x: best.x, y: best.y, facing: best.facing } : null;
@@ -544,7 +655,32 @@ export function stepHorses(world: WorldState, stepFactor: number): void {
     const feederCoverage = pasture
       ? getPastureHayFeederCoverage(pasture.hayFeederCount, pastureHerdSize)
       : 0;
-    const stall = horse.assignedStall;
+    // Stall-rest triage: if injured/resting without an assigned stall, auto-borrow any vacant stall!
+    const needsStallRest = horse.condition !== 'healthy' || (horse.restDaysRemaining ?? 0) > 0;
+    if (needsStallRest && !horse.assignedStall) {
+      if (
+        horse.tempRecoveryStall &&
+        (world.tiles[horse.tempRecoveryStall.y]?.[horse.tempRecoveryStall.x]?.object?.type !== 'stall' ||
+          isStallOccupied(world, horse.tempRecoveryStall, horse.id))
+      ) {
+        horse.tempRecoveryStall = null;
+      }
+      if (!horse.tempRecoveryStall) {
+        const vacant = getAvailableStalls(world, horse.id);
+        if (vacant.length > 0) {
+          horse.tempRecoveryStall = { ...vacant[0] };
+          pushNews(
+            world,
+            `🏥 Auto-assigned vacant recovery stall to ${horse.name} while resting.`,
+            'info'
+          );
+        }
+      }
+    } else if (!needsStallRest && horse.tempRecoveryStall) {
+      horse.tempRecoveryStall = null;
+    }
+
+    const stall = horse.assignedStall ?? horse.tempRecoveryStall ?? null;
 
     // Validate active lead-rope handler (if any)
     if (horse.leadByStaffId) {
@@ -568,12 +704,79 @@ export function stepHorses(world: WorldState, stepFactor: number): void {
       stall !== null && curTileX === stall.x && curTileY === stall.y;
 
     // Determine whether horse wants to be in pasture or stall right now (injured or on stall rest -> stay in stall!)
-    const needsStallRest = horse.condition !== 'healthy' || (horse.restDaysRemaining ?? 0) > 0;
     const wantsPasture =
       pasture !== null &&
       (stall === null || (isTurnoutHours && horse.needs.energy > 28 && !needsStallRest));
 
-    if (horse.leadByStaffId) {
+    if (horse.mountedRider) {
+      // Actively ridden in an arena (schooling/lessons) or along a bridle trail!
+      const rider = horse.mountedRider;
+      const route = horse.rideRoute;
+      const disc = rider.discipline;
+      const rideSpeed = (disc === 'jumping' ? 0.135 : disc === 'dressage' ? 0.1 : 0.075) * stepFactor;
+      if (route && route.length > 0) {
+        const idx = (horse.rideRouteIndex ?? 0) % route.length;
+        const wp = route[idx];
+        const dx = wp.x - horse.x;
+        const dy = wp.y - horse.y;
+        const dist = Math.hypot(dx, dy);
+        if (dist <= rideSpeed) {
+          horse.x = wp.x;
+          horse.y = wp.y;
+          horse.rideRouteIndex = (idx + 1) % route.length;
+        } else {
+          horse.x += (dx / dist) * rideSpeed;
+          horse.y += (dy / dist) * rideSpeed;
+          horse.facing = directionToFacing(dx, dy);
+        }
+        horse.gait = disc === 'jumping' ? 'canter' : disc === 'dressage' ? 'trot' : 'walk';
+        horse.animPhase += (disc === 'jumping' ? 0.52 : disc === 'dressage' ? 0.42 : 0.3) * stepFactor;
+        if (wp.isJump && dist < 1.15) {
+          horse.jumpArc = Math.max(0.05, Math.min(0.98, 1 - dist / 1.15));
+        } else {
+          horse.jumpArc = 0;
+        }
+      } else {
+        horse.gait = 'walk';
+        horse.animPhase += 0.28 * stepFactor;
+        horse.jumpArc = 0;
+      }
+
+      // Sync mounted guest coordinates so selecting/dismounting is seamless
+      if (rider.guestId) {
+        const g = world.guests?.find((x) => x.id === rider.guestId);
+        if (g) {
+          g.x = horse.x;
+          g.y = horse.y;
+          g.facing = horse.facing;
+        }
+      }
+
+      horse.needs.energy = clamp100(horse.needs.energy - 0.035 * stepFactor);
+      horse.needs.hooves = clamp100(horse.needs.hooves - 0.02 * stepFactor);
+      horse.bond = clamp100(horse.bond + 0.015 * stepFactor);
+      horse.targetX = horse.x;
+      horse.targetY = horse.y;
+
+      if (horse.rideTicksRemaining !== undefined) {
+        horse.rideTicksRemaining -= stepFactor;
+        const heldByActiveStaff =
+          rider.staffId &&
+          world.staff.some(
+            (s) => s.id === rider.staffId && s.currentTask?.targetHorseId === horse.id
+          );
+        if (horse.rideTicksRemaining <= 0 && !heldByActiveStaff) {
+          if (rider.guestId) {
+            const g = world.guests?.find((x) => x.id === rider.guestId);
+            if (g && g.mountedHorseId === horse.id) g.mountedHorseId = null;
+          }
+          horse.mountedRider = null;
+          horse.rideRoute = undefined;
+          horse.rideTicksRemaining = undefined;
+          horse.jumpArc = 0;
+        }
+      }
+    } else if (horse.leadByStaffId) {
       // Escorted by a Stablehand or Trainer — staffSim smoothly drives movement along the lead rope
       horse.transitPath = undefined;
       horse.transitWaitTicks = 0;
@@ -758,9 +961,24 @@ export function stepHorses(world: WorldState, stepFactor: number): void {
               horse.needs.hunger < 84
                 ? findStockedHayFeederSpotInPasture(world, pasture, horse.x, horse.y)
                 : null;
+            const shelterSpot = isWetWeather
+              ? findShelterSpotInPasture(world, pasture, horse.x, horse.y)
+              : null;
 
+            // Priority 0: In rain or snow, pasture horses actively seek out a Run-In Shelter!
+            if (shelterSpot && horse.needs.hunger >= 40) {
+              if (shelterSpot.x === curTileX && shelterSpot.y === curTileY) {
+                horse.gait = 'idle';
+                horse.facing = shelterSpot.facing;
+                horse.idleTicks = 20;
+              } else {
+                horse.targetX = shelterSpot.x + 0.5;
+                horse.targetY = shelterSpot.y + 0.5;
+                horse.gait = 'trot';
+                horse.idleTicks = 10;
+              }
             // Priority 1: Hungry pasture horses seek out a stocked hay feeder
-            if (haySpot && (horse.needs.hunger < 72 || Math.random() < 0.45)) {
+            } else if (haySpot && (horse.needs.hunger < 72 || Math.random() < 0.45)) {
               if (haySpot.x === curTileX && haySpot.y === curTileY) {
                 horse.gait = 'eat_hay';
                 horse.facing = haySpot.facing;
@@ -812,6 +1030,10 @@ export function stepHorses(world: WorldState, stepFactor: number): void {
           const feederRef = findAdjacentStockedHayFeeder(world, pasture, curTileX, curTileY);
           if (feederRef) {
             horse.facing = feederRef.facing;
+            const feederObj = world.tiles[feederRef.fy]?.[feederRef.fx]?.object;
+            if (feederObj && feederObj.type === 'hay_feeder') {
+              feederObj.hayLevel = Math.max(0, (feederObj.hayLevel ?? 100) - 0.18 * stepFactor);
+            }
             if (horse.needs.hunger < 96) {
               horse.needs.hunger = clamp100(horse.needs.hunger + 0.36 * stepFactor);
             }
@@ -902,9 +1124,10 @@ export function stepHorses(world: WorldState, stepFactor: number): void {
       ? (world.tiles[stall.y]?.[stall.x]?.object?.cleanliness ?? 100)
       : 80;
 
-    // Trigger treatable conditions if neglected (modified by forage, grain & probiotic!)
+    // Trigger treatable conditions if neglected (modified by forage, grain, shoes & probiotic!)
     if (horse.condition === 'healthy') {
-      const hoofRiskMult = hasBiotin ? 0.45 : 1.0;
+      const glueOnMult = horse.shoeType === 'glue_on' ? 0.5 : 1.0;
+      const hoofRiskMult = (hasBiotin ? 0.45 : 1.0) * glueOnMult;
       if (horse.needs.hooves < 22 && Math.random() < 0.015 * hoofRiskMult * stepFactor) {
         horse.condition = 'sore_hooves';
         pushNews(world, `${horse.name} developed sore hooves — needs a Farrier!`, 'warn');
@@ -948,14 +1171,16 @@ export function stepHorses(world: WorldState, stepFactor: number): void {
     const turnoutBonus = pasture ? 10 : -8;
     const stallBonus = stall ? 6 : pasture ? -4 + 6 * shelterCoverage : -4;
     const bondBonus = (horse.bond ?? 0) * 0.08;
-    // In winter snow, Run-In Shelters (scaled by herd size) or Barn Stalls keep horses comfortable
-    const snowComfortAdj =
-      world.weather === 'snowy' && pasture
+    // In rain or winter snow, Run-In Shelters (scaled by herd size) or Barn Stalls keep horses comfortable
+    const wetWeatherComfortAdj =
+      (world.weather === 'snowy' || world.weather === 'rainy') && pasture
         ? shelterCoverage > 0
-          ? -2 + 5 * shelterCoverage
+          ? -1 + 4 * shelterCoverage
           : stall
             ? 0
-            : -5
+            : world.weather === 'rainy'
+              ? -6
+              : -5
         : 0;
     const targetHappy = clamp100(
       careAvg * 0.78 +
@@ -963,7 +1188,7 @@ export function stepHorses(world: WorldState, stepFactor: number): void {
         turnoutBonus +
         stallBonus +
         bondBonus +
-        snowComfortAdj
+        wetWeatherComfortAdj
     );
     horse.needs.happiness = clamp100(
       horse.needs.happiness + (targetHappy - horse.needs.happiness) * 0.03 * stepFactor

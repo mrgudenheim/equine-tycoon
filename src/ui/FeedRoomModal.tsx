@@ -119,8 +119,8 @@ export function FeedRoomModal({
                 </span>
               </span>
               <span style={{ fontSize: 11, color: '#5a4e3f' }}>
-                100 base + {hayBins * 120} from {hayBins} {hayBins === 1 ? 'Hay Bin' : 'Hay Bins'}{' '}
-                (+120 each)
+                100 base + {hayBins * 120} from {hayBins} Hay Storage{' '}
+                {hayBins === 1 ? 'unit' : 'units'} (+120 each)
               </span>
             </div>
             <div

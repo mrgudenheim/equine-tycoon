@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOARDING_TIER_DEFS, TICKS_PER_DAY } from '../config';
+import { BOARDING_TIER_DEFS, getPrestigeTier, MAX_REPUTATION, TICKS_PER_DAY } from '../config';
 import {
   aggregateGuestThoughts,
   MOBILE_MAX_GUESTS,
@@ -13,12 +13,14 @@ import {
   MARKET_REFRESH_COST,
   refreshHorseMarket,
   sellHorse,
+  swapHealthyHorseForRecovery,
 } from '../entities/horseSim';
 import { hireStaff } from '../entities/staffSim';
 import {
   acceptBoardingInquiry,
   BOARDING_REFRESH_COST,
   borrowLoan,
+  cancelBoardingContract,
   getLedgerTotals,
   getProjectedMonthlyBudget,
   manualRefreshBoardingInquiries,
@@ -28,7 +30,7 @@ import {
   stepBoardingContractsDaily,
 } from '../systems/economy';
 import { stepSimulation } from '../systems/simulation';
-import { applyEdgeTool, applyTileTool } from '../world/buildActions';
+import { applyEdgeTool, applyTileTool, recomputeEstateRating } from '../world/buildActions';
 import { createInitialWorld } from '../world/tileGrid';
 
 function setupFullFacilityEstate(world: ReturnType<typeof createInitialWorld>) {
@@ -418,5 +420,102 @@ describe('Phase 4: Boarding Contracts, Bank Loans, Trainers & Guest AI', () => {
     world.cash = 50;
     expect(manualRefreshMarket(world).ok).toBe(false);
     expect(manualRefreshBoardingInquiries(world).ok).toBe(false);
+  });
+
+  it('scales Reputation up to 999,999 with Prestige Tiers and locks boarding fees by Prestige Tier', () => {
+    const world = createInitialWorld(28);
+    setupFullFacilityEstate(world);
+
+    expect(getPrestigeTier(200).id).toBe('local');
+    expect(getPrestigeTier(750).id).toBe('established');
+    expect(getPrestigeTier(1200).id).toBe('renowned');
+    expect(getPrestigeTier(1800).id).toBe('premier');
+    expect(getPrestigeTier(5000).id).toBe('legendary');
+
+    // Reputation can rise well past 999 up to MAX_REPUTATION (999,999)
+    world.reputationModifier = 2000;
+    const highRep = recomputeEstateRating(world);
+    expect(highRep).toBeGreaterThan(2000);
+    expect(highRep).toBeLessThanOrEqual(MAX_REPUTATION);
+
+    world.reputationModifier = 2_000_000;
+    expect(recomputeEstateRating(world)).toBe(MAX_REPUTATION);
+
+    // Boarding fee scales by Prestige Tier at inquiry time
+    world.reputationModifier = -300;
+    recomputeEstateRating(world);
+    const localFeeRng = () => 0.5;
+    refreshBoardingInquiries(world, localFeeRng);
+    const localBasic = world.boardingInquiries.find((i) => i.tier === 'basic')!;
+    expect(localBasic.signedPrestigeTier).toBe('local');
+
+    world.reputationModifier = 3000;
+    recomputeEstateRating(world);
+    refreshBoardingInquiries(world, localFeeRng);
+    const legendaryBasic = world.boardingInquiries.find((i) => i.tier === 'basic')!;
+    expect(legendaryBasic.signedPrestigeTier).toBe('legendary');
+    expect(legendaryBasic.monthlyFee).toBeGreaterThan(localBasic.monthlyFee * 1.8);
+  });
+
+  it('records parting thought & reputation loss on boarder neglect or early cancel, and handles 25% pasture stall-rest triage', () => {
+    const world = createInitialWorld(28);
+    setupFullFacilityEstate(world);
+    refreshBoardingInquiries(world, () => 0.5);
+
+    // 1. Accept a Full Turnout boarder and cancel early -> -15 Reputation & departure recorded
+    const ftInq = world.boardingInquiries.find((i) => i.tier === 'full_turnout')!;
+    expect(acceptBoardingInquiry(world, ftInq.id).ok).toBe(true);
+    const repBeforeCancel = world.estateRating;
+    const contractId = world.boardingContracts[0].id;
+    expect(cancelBoardingContract(world, contractId, false).ok).toBe(true);
+    expect(world.reputationModifier).toBe(-15);
+    expect(world.estateRating).toBeLessThan(repBeforeCancel);
+    expect(world.recentBoarderDepartures?.length).toBe(1);
+
+    // 2. Accept a Premium Sport boarder without Alfalfa -> owner departs with Alfalfa parting thought & -40 Rep
+    const psInq = world.boardingInquiries.find((i) => i.tier === 'premium_sport')!;
+    expect(acceptBoardingInquiry(world, psInq.id).ok).toBe(true);
+    const psHorse = world.horses.find((h) => h.id === world.boardingContracts[0].horseId)!;
+    psHorse.feedPlanOverride = { forage: 'grass_hay', grain: 'none', supplements: [] };
+    psHorse.needs.happiness = 90;
+    for (let d = 0; d < 4; d++) {
+      stepBoardingContractsDaily(world);
+    }
+    expect(world.boardingContracts.length).toBe(0);
+    expect(world.recentBoarderDepartures?.[0]?.reputationDelta).toBe(-40);
+    expect(world.recentBoarderDepartures?.[0]?.thought.toLowerCase()).toContain('alfalfa');
+
+    // 3. Owned pasture-only horse needing stall rest when ALL stalls are full recovers at 25% speed (4 days per 1 rest day)
+    refreshHorseMarket(world);
+    expect(buyMarketHorse(world, world.market[0].id).ok).toBe(true);
+    expect(buyMarketHorse(world, world.market[0].id).ok).toBe(true);
+    expect(getAvailableStalls(world).length).toBe(0);
+    // Keep one stalled horse stall-only so the pasture has an open slot for a 3rd pasture-only horse
+    world.horses[0].assignedPastureId = null;
+
+    expect(buyMarketHorse(world, world.market[0].id).ok).toBe(true);
+    const fieldHorse = world.horses.find((h) => h.assignedStall === null)!;
+    fieldHorse.restDaysRemaining = 2;
+    fieldHorse.condition = 'healthy';
+    fieldHorse.stallRestProgress = 0;
+
+    // Advance 3 days -> 3 * 0.25 = 0.75 progress -> still 2 rest days remaining!
+    world.clock.speed = 4;
+    const ticksPerDay = Math.ceil(TICKS_PER_DAY / 4);
+    for (let d = 0; d < 3; d++) {
+      for (let t = 0; t < ticksPerDay; t++) stepSimulation(world);
+    }
+    expect(fieldHorse.restDaysRemaining).toBe(2);
+
+    // Day 4 completes 1.00 progress -> drops to 1 rest day!
+    for (let t = 0; t < ticksPerDay; t++) stepSimulation(world);
+    expect(fieldHorse.restDaysRemaining).toBe(1);
+
+    // 1-click Swap Healthy Horse to Pasture gives fieldHorse a tempRecoveryStall for full 100% recovery speed!
+    expect(swapHealthyHorseForRecovery(world, fieldHorse.id).ok).toBe(true);
+    expect(fieldHorse.tempRecoveryStall).not.toBeNull();
+    for (let t = 0; t < ticksPerDay; t++) stepSimulation(world);
+    expect(fieldHorse.restDaysRemaining).toBe(0);
+    expect(fieldHorse.tempRecoveryStall).toBeNull();
   });
 });

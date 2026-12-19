@@ -53,8 +53,12 @@ interface LoadedAtlasRecord {
   manifest: IllustratedAtlasManifest;
   albedoCanvas: HTMLCanvasElement;
   albedoCtx: CanvasRenderingContext2D;
+  albedoPixels: Uint8ClampedArray;
+  albedoWidth: number;
   maskCanvas: HTMLCanvasElement | null;
   maskCtx: CanvasRenderingContext2D | null;
+  maskPixels: Uint8ClampedArray | null;
+  maskWidth: number;
   scaleRatio: number; // 1.0 for 2x tier (matches manifest coords), 0.5 for 1x mobile tier
 }
 
@@ -202,11 +206,20 @@ const loadedAtlases = new Map<IllustratedAtlasName, LoadedAtlasRecord>();
 const loadingPromises = new Map<IllustratedAtlasName, Promise<LoadedAtlasRecord | null>>();
 const tintedSpriteCache = new Map<string, TintedSpriteEntry>();
 const thumbnailUrlCache = new Map<string, string>();
-const MAX_TINT_CACHE_DESKTOP = 720;
-const MAX_TINT_CACHE_MOBILE = 360;
+const MAX_TINT_CACHE_DESKTOP = 1800;
+const MAX_TINT_CACHE_MOBILE = 720;
+const MAX_COLD_HORSE_BAKES_PER_FRAME = 3;
 const atlasReadyListeners = new Set<() => void>();
+const lastHorseSpriteById = new Map<string, TintedSpriteEntry>();
 
 let currentTier: AtlasTier = '2x';
+let coldHorseBakesThisFrame = 0;
+let notifyTimer: ReturnType<typeof setTimeout> | null = null;
+
+/** Call once at the start of each rendered frame to reset the per-frame cold horse-coat bake budget. */
+export function beginIllustratedFrame(): void {
+  coldHorseBakesThisFrame = 0;
+}
 
 function getMaxTintCache(): number {
   return currentTier === '1x' ? MAX_TINT_CACHE_MOBILE : MAX_TINT_CACHE_DESKTOP;
@@ -217,7 +230,11 @@ export function subscribeAtlasReady(cb: () => void): () => void {
   return () => atlasReadyListeners.delete(cb);
 }
 
-function notifyAtlasReady(): void {
+function flushAtlasReady(): void {
+  if (notifyTimer !== null) {
+    clearTimeout(notifyTimer);
+    notifyTimer = null;
+  }
   for (const cb of atlasReadyListeners) {
     try {
       cb();
@@ -225,6 +242,15 @@ function notifyAtlasReady(): void {
       // Ignore subscriber errors
     }
   }
+}
+
+function notifyAtlasReady(immediate = false): void {
+  if (immediate || (loadedAtlases.size >= 6 && terrainSwatchCanvas !== null)) {
+    flushAtlasReady();
+    return;
+  }
+  if (notifyTimer !== null) return;
+  notifyTimer = setTimeout(flushAtlasReady, 60);
 }
 
 function loadHtmlImage(url: string): Promise<HTMLImageElement | null> {
@@ -274,6 +300,16 @@ async function loadAtlasInternal(
     const albedoPack = imageToCanvas(albedoImg);
     if (!albedoPack) return null;
     const maskPack = maskImg ? imageToCanvas(maskImg) : null;
+    // Extract raw pixel buffers ONCE on load so runtime tinting never triggers GPU->CPU getImageData readbacks
+    const albedoPixels = albedoPack.ctx.getImageData(
+      0,
+      0,
+      albedoPack.canvas.width,
+      albedoPack.canvas.height
+    ).data;
+    const maskPixels = maskPack
+      ? maskPack.ctx.getImageData(0, 0, maskPack.canvas.width, maskPack.canvas.height).data
+      : null;
 
     const rec: LoadedAtlasRecord = {
       name,
@@ -281,8 +317,12 @@ async function loadAtlasInternal(
       manifest,
       albedoCanvas: albedoPack.canvas,
       albedoCtx: albedoPack.ctx,
+      albedoPixels,
+      albedoWidth: albedoPack.canvas.width,
       maskCanvas: maskPack?.canvas ?? null,
       maskCtx: maskPack?.ctx ?? null,
+      maskPixels,
+      maskWidth: maskPack?.canvas.width ?? 0,
       scaleRatio: tierInfo.scale / 2,
     };
     loadedAtlases.set(name, rec);
@@ -556,26 +596,26 @@ export function getBiomeIllustratedSprite(
   const outCanvas = document.createElement('canvas');
   outCanvas.width = sw;
   outCanvas.height = sh;
-  const outCtx = outCanvas.getContext('2d');
+  const outCtx = outCanvas.getContext('2d', { willReadFrequently: true });
   if (!outCtx) return null;
-
-  outCtx.drawImage(rec.albedoCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
 
   const profile = BIOME_TINT_PROFILES[biome] ?? BIOME_TINT_PROFILES.meadow;
   const snowAmt = isSnowy ? 0.88 : profile.snowBoost;
   const isFoliageFrame = frame.kind === 'foliage';
   const isRockFrame = frame.kind === 'rock';
   const needsPixelPass =
-    rec.maskCtx !== null &&
+    rec.maskPixels !== null &&
     (snowAmt > 0.02 ||
       (isFoliageFrame && (biome !== 'meadow' || profile.accentMix > 0.01)) ||
       (isRockFrame && biome !== 'meadow'));
 
-  if (needsPixelPass && rec.maskCtx) {
-    const imgData = outCtx.getImageData(0, 0, sw, sh);
-    const maskData = rec.maskCtx.getImageData(sx, sy, sw, sh);
+  if (needsPixelPass && rec.maskPixels) {
+    const imgData = outCtx.createImageData(sw, sh);
     const d = imgData.data;
-    const m = maskData.data;
+    const srcA = rec.albedoPixels;
+    const srcM = rec.maskPixels;
+    const aw = rec.albedoWidth;
+    const mw = rec.maskWidth;
 
     // Only apply strong blossom/autumn crown accents to broadleaf oaks (not evergreens/cacti/flowers)
     const accentStrength =
@@ -585,66 +625,77 @@ export function getBiomeIllustratedSprite(
           ? profile.accentMix * 0.14
           : 0;
 
-    for (let i = 0; i < d.length; i += 4) {
-      const a = d[i + 3];
-      if (a < 10) continue;
+    for (let y = 0; y < sh; y++) {
+      const aRow = ((sy + y) * aw + sx) * 4;
+      const mRow = ((sy + y) * mw + sx) * 4;
+      const dRow = y * sw * 4;
+      for (let x = 0; x < sw; x++) {
+        const i = dRow + x * 4;
+        const ai = aRow + x * 4;
+        const a = srcA[ai + 3];
+        d[i + 3] = a;
+        if (a < 10) continue;
 
-      let r = d[i] / 255;
-      let g = d[i + 1] / 255;
-      let b = d[i + 2] / 255;
+        const mi = mRow + x * 4;
+        let r = srcA[ai] / 255;
+        let g = srcA[ai + 1] / 255;
+        let b = srcA[ai + 2] / 255;
 
-      const foliageZone = m[i] / 255;
-      const accentZone = m[i + 1] / 255;
-      const snowZone = m[i + 2] / 255;
-      const baseLuma = r * 0.299 + g * 0.587 + b * 0.114;
-      const inkPreserve = Math.max(0, Math.min(1, (0.32 - baseLuma) / 0.20));
-      const tintAllow = 1 - inkPreserve * 0.86;
+        const foliageZone = srcM[mi] / 255;
+        const accentZone = srcM[mi + 1] / 255;
+        const snowZone = srcM[mi + 2] / 255;
+        const baseLuma = r * 0.299 + g * 0.587 + b * 0.114;
+        const inkPreserve = Math.max(0, Math.min(1, (0.32 - baseLuma) / 0.20));
+        const tintAllow = 1 - inkPreserve * 0.86;
 
-      if (isFoliageFrame && foliageZone > 0.05) {
-        const tr = r * profile.foliageRgb[0];
-        const tg = g * profile.foliageRgb[1];
-        const tb = b * profile.foliageRgb[2];
-        const w = foliageZone * tintAllow;
-        r = r + (tr - r) * w;
-        g = g + (tg - g) * w;
-        b = b + (tb - b) * w;
-
-        if (accentStrength > 0.01 && accentZone > 0.05) {
-          const luma = r * 0.299 + g * 0.587 + b * 0.114;
-          const ar = profile.accentRgb[0] * (0.66 + luma * 0.60);
-          const ag = profile.accentRgb[1] * (0.66 + luma * 0.60);
-          const ab = profile.accentRgb[2] * (0.66 + luma * 0.60);
-          const aw = Math.min(1, accentZone * accentStrength * 1.15) * tintAllow;
-          r = r + (ar - r) * aw;
-          g = g + (ag - g) * aw;
-          b = b + (ab - b) * aw;
-        }
-      } else if (isRockFrame) {
-        if (foliageZone > 0.1) {
+        if (isFoliageFrame && foliageZone > 0.05) {
+          const tr = r * profile.foliageRgb[0];
+          const tg = g * profile.foliageRgb[1];
+          const tb = b * profile.foliageRgb[2];
           const w = foliageZone * tintAllow;
-          r += (r * profile.foliageRgb[0] - r) * w;
-          g += (g * profile.foliageRgb[1] - g) * w;
-          b += (b * profile.foliageRgb[2] - b) * w;
-        } else if (accentZone > 0.1) {
-          const w = accentZone * 0.85 * tintAllow;
-          r += (r * profile.rockRgb[0] - r) * w;
-          g += (g * profile.rockRgb[1] - g) * w;
-          b += (b * profile.rockRgb[2] - b) * w;
+          r = r + (tr - r) * w;
+          g = g + (tg - g) * w;
+          b = b + (tb - b) * w;
+
+          if (accentStrength > 0.01 && accentZone > 0.05) {
+            const luma = r * 0.299 + g * 0.587 + b * 0.114;
+            const ar = profile.accentRgb[0] * (0.66 + luma * 0.60);
+            const ag = profile.accentRgb[1] * (0.66 + luma * 0.60);
+            const ab = profile.accentRgb[2] * (0.66 + luma * 0.60);
+            const awgt = Math.min(1, accentZone * accentStrength * 1.15) * tintAllow;
+            r = r + (ar - r) * awgt;
+            g = g + (ag - g) * awgt;
+            b = b + (ab - b) * awgt;
+          }
+        } else if (isRockFrame) {
+          if (foliageZone > 0.1) {
+            const w = foliageZone * tintAllow;
+            r += (r * profile.foliageRgb[0] - r) * w;
+            g += (g * profile.foliageRgb[1] - g) * w;
+            b += (b * profile.foliageRgb[2] - b) * w;
+          } else if (accentZone > 0.1) {
+            const w = accentZone * 0.85 * tintAllow;
+            r += (r * profile.rockRgb[0] - r) * w;
+            g += (g * profile.rockRgb[1] - g) * w;
+            b += (b * profile.rockRgb[2] - b) * w;
+          }
         }
-      }
 
-      if (snowAmt > 0.02 && snowZone > 0.05) {
-        const swgt = Math.min(0.88, snowZone * snowAmt * 0.95) * (1 - inkPreserve * 0.72);
-        r = r + (0.95 - r) * swgt;
-        g = g + (0.97 - g) * swgt;
-        b = b + (0.985 - b) * swgt;
-      }
+        if (snowAmt > 0.02 && snowZone > 0.05) {
+          const swgt = Math.min(0.88, snowZone * snowAmt * 0.95) * (1 - inkPreserve * 0.72);
+          r = r + (0.95 - r) * swgt;
+          g = g + (0.97 - g) * swgt;
+          b = b + (0.985 - b) * swgt;
+        }
 
-      d[i] = Math.max(0, Math.min(255, Math.round(r * 255)));
-      d[i + 1] = Math.max(0, Math.min(255, Math.round(g * 255)));
-      d[i + 2] = Math.max(0, Math.min(255, Math.round(b * 255)));
+        d[i] = Math.max(0, Math.min(255, Math.round(r * 255)));
+        d[i + 1] = Math.max(0, Math.min(255, Math.round(g * 255)));
+        d[i + 2] = Math.max(0, Math.min(255, Math.round(b * 255)));
+      }
     }
     outCtx.putImageData(imgData, 0, 0);
+  } else {
+    outCtx.drawImage(rec.albedoCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
   }
 
   const entry: TintedSpriteEntry = {
@@ -663,9 +714,11 @@ function smoothstep(edge0: number, edge1: number, x: number): number {
   return t * t * (3 - 2 * t);
 }
 
+/** Fast deterministic 32-bit integer hash (10-15x faster than Math.sin in tight pixel loops). */
 function hash2D(ix: number, iy: number): number {
-  const n = Math.sin(ix * 127.1 + iy * 311.7) * 43758.5453123;
-  return n - Math.floor(n);
+  let h = (Math.imul(ix | 0, 374761393) + Math.imul(iy | 0, 668265263)) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 }
 
 function valueNoise2D(x: number, y: number): number {
@@ -691,34 +744,43 @@ function organicFbm2D(x: number, y: number): number {
   return n1 * 0.66 + n2 * 0.34;
 }
 
-/** Jittered 2D Voronoi cell query for organic dapples and Appaloosa spots. */
-function jitteredCellSpot(x: number, y: number, seed: number): { dist: number; cellHash: number } {
+/** Jittered 2D Voronoi cell query (uses squared distances & single sqrt/hash on winner). */
+function jitteredCellSpot(x: number, y: number, seedInt: number): { dist: number; cellHash: number } {
   const gx = Math.floor(x);
   const gy = Math.floor(y);
-  let bestDist = 99;
-  let bestHash = 0;
+  let bestDist2 = 9999;
+  let bestCx = gx;
+  let bestCy = gy;
+  const s1 = seedInt * 13;
+  const s2 = seedInt * 7;
+  const s3 = seedInt * 19;
   for (let oy = -1; oy <= 1; oy++) {
+    const cy = gy + oy;
     for (let ox = -1; ox <= 1; ox++) {
       const cx = gx + ox;
-      const cy = gy + oy;
-      const jx = 0.18 + hash2D(cx + seed * 13.7, cy - seed * 7.3) * 0.64;
-      const jy = 0.18 + hash2D(cx - seed * 9.1, cy + seed * 17.9) * 0.64;
+      const jx = 0.18 + hash2D(cx + s1, cy - s2) * 0.64;
+      const jy = 0.18 + hash2D(cx - s2, cy + s3) * 0.64;
       const dx = cx + jx - x;
       const dy = cy + jy - y;
-      const d = Math.hypot(dx, dy);
-      if (d < bestDist) {
-        bestDist = d;
-        bestHash = hash2D(cx * 3.1 + seed * 5.3, cy * 5.7 - seed * 2.9);
+      const d2 = dx * dx + dy * dy;
+      if (d2 < bestDist2) {
+        bestDist2 = d2;
+        bestCx = cx;
+        bestCy = cy;
       }
     }
   }
-  return { dist: bestDist, cellHash: bestHash };
+  return {
+    dist: Math.sqrt(bestDist2),
+    cellHash: hash2D(bestCx * 3 + s2, bestCy * 5 - s1),
+  };
 }
 
 function renderGeneticsHorseFrame(
   frameName: string,
   params: HorseShaderUniformParams,
-  cacheKeyPrefix: string
+  cacheKeyPrefix: string,
+  fallbackId?: string
 ): TintedSpriteEntry | null {
   const rec = loadedAtlases.get('entities_horses');
   if (!rec) return null;
@@ -731,8 +793,16 @@ function renderGeneticsHorseFrame(
     // Refresh LRU recency so active 8-frame herd cycles stay hot in cache
     tintedSpriteCache.delete(cacheKey);
     tintedSpriteCache.set(cacheKey, hit);
+    if (fallbackId) lastHorseSpriteById.set(fallbackId, hit);
     return hit;
   }
+
+  // Spread cold horse-coat bakes smoothly across frames so startup never stutters on busy estates
+  if (fallbackId && coldHorseBakesThisFrame >= MAX_COLD_HORSE_BAKES_PER_FRAME) {
+    const prev = lastHorseSpriteById.get(fallbackId);
+    if (prev) return prev;
+  }
+  coldHorseBakesThisFrame++;
 
   const sx = Math.round(frame.x * rec.scaleRatio);
   const sy = Math.round(frame.y * rec.scaleRatio);
@@ -742,20 +812,21 @@ function renderGeneticsHorseFrame(
   const outCanvas = document.createElement('canvas');
   outCanvas.width = sw;
   outCanvas.height = sh;
-  const outCtx = outCanvas.getContext('2d');
+  const outCtx = outCanvas.getContext('2d', { willReadFrequently: true });
   if (!outCtx) return null;
 
-  outCtx.drawImage(rec.albedoCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
-
-  if (rec.maskCtx) {
-    const imgData = outCtx.getImageData(0, 0, sw, sh);
-    const maskData = rec.maskCtx.getImageData(sx, sy, sw, sh);
+  if (rec.maskPixels) {
+    const imgData = outCtx.createImageData(sw, sh);
     const d = imgData.data;
-    const m = maskData.data;
+    const srcA = rec.albedoPixels;
+    const srcM = rec.maskPixels;
+    const aw = rec.albedoWidth;
+    const mw = rec.maskWidth;
     const [cr, cg, cb] = params.coatRgb;
     const [mr, mg, mb] = params.maneRgb;
     const [wr, wg, wb] = params.markingRgb;
     const seed = params.seed;
+    const seedInt = Math.round(seed * 997);
 
     // For Dun dorsal stripe (mode 5), trace the horse's actual curved topline contour per column
     // so the stripe hugs the croup & back naturally with zero horizontal/vertical box edges.
@@ -765,8 +836,9 @@ function renderGeneticsHorseFrame(
       rawTopY.fill(-1);
       for (let x = 0; x < sw; x++) {
         for (let y = 0; y < sh; y++) {
-          const idx = (y * sw + x) * 4;
-          if (d[idx + 3] > 24 && m[idx] > 75) {
+          const ai = ((sy + y) * aw + (sx + x)) * 4;
+          const mi = ((sy + y) * mw + (sx + x)) * 4;
+          if (srcA[ai + 3] > 24 && srcM[mi] > 75) {
             rawTopY[x] = y;
             break;
           }
@@ -787,21 +859,37 @@ function renderGeneticsHorseFrame(
       }
     }
 
-    for (let y = 0; y < sh; y++) {
-      const v = y / Math.max(1, sh - 1);
-      for (let x = 0; x < sw; x++) {
-        const i = (y * sw + x) * 4;
-        if (d[i + 3] < 12) continue;
+    const invSw = 1 / Math.max(1, sw - 1);
+    const invSh = 1 / Math.max(1, sh - 1);
+    const litR = Math.min(1, cr * 1.18 * 0.86 + 0.14);
+    const litG = Math.min(1, cg * 1.18 * 0.86 + 0.137);
+    const litB = Math.min(1, cb * 1.18 * 0.86 + 0.13);
+    const darkR = cr * 0.56;
+    const darkG = cg * 0.52;
+    const darkB = cb * 0.50;
 
-        const u = x / Math.max(1, sw - 1);
-        const br = d[i] / 255;
-        const bg = d[i + 1] / 255;
-        const bb = d[i + 2] / 255;
+    for (let y = 0; y < sh; y++) {
+      const v = y * invSh;
+      const aRow = ((sy + y) * aw + sx) * 4;
+      const mRow = ((sy + y) * mw + sx) * 4;
+      const dRow = y * sw * 4;
+      for (let x = 0; x < sw; x++) {
+        const ai = aRow + x * 4;
+        const alpha = srcA[ai + 3];
+        const i = dRow + x * 4;
+        d[i + 3] = alpha;
+        if (alpha < 12) continue;
+
+        const mi = mRow + x * 4;
+        const u = x * invSw;
+        const br = srcA[ai] * 0.0039215686;
+        const bg = srcA[ai + 1] * 0.0039215686;
+        const bb = srcA[ai + 2] * 0.0039215686;
         const luma = br * 0.299 + bg * 0.587 + bb * 0.114;
 
-        const coatZone = m[i] / 255;
-        const maneZone = m[i + 1] / 255;
-        const whiteZone = m[i + 2] / 255;
+        const coatZone = srcM[mi] * 0.0039215686;
+        const maneZone = srcM[mi + 1] * 0.0039215686;
+        const whiteZone = srcM[mi + 2] * 0.0039215686;
         const inkPreserve = Math.max(0, Math.min(1, (0.31 - luma) / 0.19));
 
         const shade = Math.max(0.46, Math.min(1.22, luma / 0.74));
@@ -811,39 +899,33 @@ function renderGeneticsHorseFrame(
         let b = cb;
         if (shade >= 1.0) {
           const t = Math.min(1, (shade - 1.0) * 2.6);
-          const litR = Math.min(1, cr * 1.18 * 0.86 + 0.14);
-          const litG = Math.min(1, cg * 1.18 * 0.86 + 0.137);
-          const litB = Math.min(1, cb * 1.18 * 0.86 + 0.13);
           r = cr + (litR - cr) * t;
           g = cg + (litG - cg) * t;
           b = cb + (litB - cb) * t;
         } else {
           const t = Math.max(0, (shade - 0.46) / 0.54);
-          r = cr * 0.56 + (cr - cr * 0.56) * t;
-          g = cg * 0.52 + (cg - cg * 0.52) * t;
-          b = cb * 0.50 + (cb - cb * 0.50) * t;
+          r = darkR + (cr - darkR) * t;
+          g = darkG + (cg - darkG) * t;
+          b = darkB + (cb - darkB) * t;
         }
 
         // Coat genetics patterns locked to local sprite coordinates (100% organic, no box cuts)
         if (coatZone > 0.2) {
           if (params.patternMode === 1) {
-            // Subtle organic jittered Voronoi dapple rings concentrated softly on croup & barrel
             const rx = u * 15.5 - v * 4.2 + seed * 4.3;
             const ry = u * 4.2 + v * 14.5 - seed * 2.7;
-            const cell = jitteredCellSpot(rx, ry, seed);
+            const cell = jitteredCellSpot(rx, ry, seedInt);
             const ring = smoothstep(0.18, 0.38, cell.dist) * (1 - smoothstep(0.42, 0.62, cell.dist));
             const torsoFocus = (1 - smoothstep(0.68, 0.86, u)) * (1 - smoothstep(0.64, 0.84, v));
             const cluster = (0.45 + 0.55 * organicFbm2D(u * 5.0 + seed * 2.1, v * 5.0 + seed * 1.3)) * torsoFocus;
             const k = 0.94 + (1 - ring * cluster) * 0.11;
             r *= k; g *= k; b *= k;
           } else if (params.patternMode === 2) {
-            // Pinto / Tobiano: sweeping domain-warped organic patches (no grid or horizontal cuts)
             const wu = u * 3.2 + seed * 5.7;
             const wv = v * 2.9 - seed * 3.4;
             const warpX = (organicFbm2D(wu * 1.3 + 4.1, wv * 1.3 - 1.7) - 0.5) * 1.15;
             const warpY = (organicFbm2D(wu * 1.3 - 2.9, wv * 1.3 + 5.3) - 0.5) * 1.15;
             const n = organicFbm2D(wu + warpX, wv + warpY);
-            // Smoothly keep tobiano heads mostly colored while allowing patches over back/flank/legs
             const headKeep = 1 - smoothstep(0.72, 0.88, u) * (1 - smoothstep(0.18, 0.54, v)) * 0.55;
             const pw = smoothstep(0.50, 0.57, n * headKeep);
             if (pw > 0.005) {
@@ -852,31 +934,29 @@ function renderGeneticsHorseFrame(
               b = b + (wb * shade * 0.96 - b) * pw;
             }
           } else if (params.patternMode === 3 || params.patternMode === 4) {
-            // Appaloosa Blanket (3: organic croup dome) or Leopard (4: full body) with jittered spots
             let blanketW = 1.0;
             if (params.patternMode === 3) {
               const dx = (u - 0.31) / 0.27;
               const dy = (v - 0.42) / 0.25;
               const edgeWarp = (organicFbm2D(u * 7.0 + seed * 4.1, v * 7.0 - seed * 2.9) - 0.5) * 0.44;
-              blanketW = 1 - smoothstep(0.76, 1.04, Math.hypot(dx, dy) + edgeWarp);
+              blanketW = 1 - smoothstep(0.76, 1.04, Math.sqrt(dx * dx + dy * dy) + edgeWarp);
             }
             if (blanketW > 0.005) {
               const sx2 = u * 16.5 - v * 3.5 + seed * 5.1;
               const sy2 = u * 3.5 + v * 15.0 + seed * 3.7;
-              const cell = jitteredCellSpot(sx2, sy2, seed + 0.37);
+              const cell = jitteredCellSpot(sx2, sy2, seedInt + 37);
               const spotRad = 0.17 + cell.cellHash * 0.13;
               const hasSpot = cell.cellHash > 0.22;
               const spotW = hasSpot ? 1 - smoothstep(spotRad * 0.65, spotRad, cell.dist) : 0;
-              const targetR = wr * shade * 0.96 + (cr * 0.56 - wr * shade * 0.96) * spotW;
-              const targetG = wg * shade * 0.96 + (cg * 0.52 - wg * shade * 0.96) * spotW;
-              const targetB = wb * shade * 0.96 + (cb * 0.50 - wb * shade * 0.96) * spotW;
+              const targetR = wr * shade * 0.96 + (darkR - wr * shade * 0.96) * spotW;
+              const targetG = wg * shade * 0.96 + (darkG - wg * shade * 0.96) * spotW;
+              const targetB = wb * shade * 0.96 + (darkB - wb * shade * 0.96) * spotW;
               const mixW = blanketW * 0.88;
               r = r + (targetR - r) * mixW;
               g = g + (targetG - g) * mixW;
               b = b + (targetB - b) * mixW;
             }
           } else if (params.patternMode === 5 && smoothTopY) {
-            // Primitive Dun dorsal stripe hugging the horse's actual curved croup & back topline
             const topY = smoothTopY[x];
             if (topY >= 0) {
               const dy = y - topY;
@@ -884,7 +964,6 @@ function renderGeneticsHorseFrame(
               const stripeDepth = Math.max(2.6, sh * 0.048) + wobble;
               if (dy >= -0.5 && dy < stripeDepth) {
                 const depthFade = 1 - smoothstep(stripeDepth * 0.32, stripeDepth, dy);
-                // Smoothly taper along croup -> back -> withers before the neck rises
                 const backFade = smoothstep(0.15, 0.26, u) * (1 - smoothstep(0.50, 0.62, u));
                 const stripeW = depthFade * backFade * 0.48;
                 if (stripeW > 0.005) {
@@ -936,6 +1015,8 @@ function renderGeneticsHorseFrame(
       }
     }
     outCtx.putImageData(imgData, 0, 0);
+  } else {
+    outCtx.drawImage(rec.albedoCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
   }
 
   const entry: TintedSpriteEntry = {
@@ -946,6 +1027,7 @@ function renderGeneticsHorseFrame(
     anchorY: frame.anchorY,
   };
   putTintCache(cacheKey, entry);
+  if (fallbackId) lastHorseSpriteById.set(fallbackId, entry);
   return entry;
 }
 
@@ -960,7 +1042,7 @@ export function getGeneticsIllustratedHorseSprite(
 ): TintedSpriteEntry | null {
   const params = computeHorseShaderParams(horse);
   const key = `h:${frameName}:${horse.appearance.bodyHex}:${horse.appearance.maneHex}:${params.patternMode}:${params.hasSocks ? 1 : 0}:${params.hasBlaze ? 1 : 0}:${Math.round(params.seed * 100)}`;
-  return renderGeneticsHorseFrame(frameName, params, key);
+  return renderGeneticsHorseFrame(frameName, params, key, horse.id);
 }
 
 /**
@@ -1021,9 +1103,8 @@ export function getIllustratedPersonSprite(
   const outCanvas = document.createElement('canvas');
   outCanvas.width = sw;
   outCanvas.height = sh;
-  const outCtx = outCanvas.getContext('2d');
+  const outCtx = outCanvas.getContext('2d', { willReadFrequently: true });
   if (!outCtx) return null;
-  outCtx.drawImage(rec.albedoCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
 
   // 1. Optional gentle watercolor clothing tint (preserves sepia #403226 ink, skin, hair, pants, boots, saddles)
   const isGuestFrame = frameName === 'guest_visitor' || frameName === 'guest_visitor_back';
@@ -1036,9 +1117,14 @@ export function getIllustratedPersonSprite(
 
   if (clothingHex && (isGuestFrame || isGroomFrame || isRiderTintFrame)) {
     const [tr, tg, tb] = hexToRgbVec3(clothingHex);
-    const imgData = outCtx.getImageData(0, 0, sw, sh);
+    const imgData = outCtx.createImageData(sw, sh);
     const d = imgData.data;
+    const srcA = rec.albedoPixels;
+    const aw = rec.albedoWidth;
     for (let y = 0; y < sh; y++) {
+      const aRow = ((sy + y) * aw + sx) * 4;
+      const dRow = y * sw * 4;
+      d.set(srcA.subarray(aRow, aRow + sw * 4), dRow);
       const v = y / Math.max(1, sh - 1);
       if (isRiderTintFrame) {
         if (v < 0.08 || v > 0.62) continue;
@@ -1048,7 +1134,7 @@ export function getIllustratedPersonSprite(
       for (let x = 0; x < sw; x++) {
         const u = x / Math.max(1, sw - 1);
         if (isGroomFrame && u > 0.66) continue; // preserve pitchfork & hand
-        const i = (y * sw + x) * 4;
+        const i = dRow + x * 4;
         if (d[i + 3] < 40) continue;
         const r = d[i] / 255;
         const g = d[i + 1] / 255;
@@ -1084,6 +1170,8 @@ export function getIllustratedPersonSprite(
       }
     }
     outCtx.putImageData(imgData, 0, 0);
+  } else {
+    outCtx.drawImage(rec.albedoCanvas, sx, sy, sw, sh, 0, 0, sw, sh);
   }
 
   const entry: TintedSpriteEntry = {

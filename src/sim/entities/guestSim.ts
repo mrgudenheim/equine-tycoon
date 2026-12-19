@@ -1,4 +1,4 @@
-import { GUEST_ARCHETYPE_DEFS } from '../config';
+import { getTrainerMaxLessonsPerDay, GUEST_ARCHETYPE_DEFS } from '../config';
 import { recordIncome } from '../systems/economy';
 import { findPath } from '../systems/pathfinding';
 import { getGrandstandAccessStatus } from '../world/accessRules';
@@ -305,6 +305,40 @@ function beginMainActivity(world: WorldState, guest: Guest, revenueMult = 1): vo
     world.cash += trailPayout;
     recordIncome(world, 'trailTickets', trailPayout);
     guest.activityLabel = `Riding ${trail?.name ?? 'trail'}`;
+    // Mount the trail rider onto an available healthy adult estate horse along the real trail route!
+    if (trail && trail.route.length >= 2) {
+      const trailHorse = world.horses.find(
+        (h) =>
+          h.condition === 'healthy' &&
+          (h.restDaysRemaining ?? 0) === 0 &&
+          h.lifeStage === 'adult' &&
+          !h.mountedRider &&
+          !h.leadByStaffId &&
+          h.needs.energy > 35
+      );
+      if (trailHorse) {
+        const routePts = [
+          ...trail.route.map((c) => ({ x: c.x + 0.5, y: c.y + 0.5 })),
+          ...[...trail.route].reverse().slice(1).map((c) => ({ x: c.x + 0.5, y: c.y + 0.5 })),
+        ];
+        const rideTicks = Math.min(72, Math.max(26, routePts.length * 6));
+        trailHorse.mountedRider = {
+          discipline: 'trail',
+          jerseyHex: guest.shirtHex,
+          riderName: guest.name,
+          guestId: guest.id,
+          courseId: trail.id,
+        };
+        trailHorse.rideRoute = routePts;
+        trailHorse.rideRouteIndex = 0;
+        trailHorse.rideTicksRemaining = rideTicks;
+        trailHorse.x = routePts[0].x;
+        trailHorse.y = routePts[0].y;
+        trailHorse.jumpArc = 0;
+        guest.mountedHorseId = trailHorse.id;
+        guest.activityTicksRemaining = rideTicks;
+      }
+    }
     if (trail && trail.ratings.safety < 6.0 && Math.random() < 0.1) {
       addGuestThought(
         world,
@@ -328,7 +362,25 @@ function beginMainActivity(world: WorldState, guest: Guest, revenueMult = 1): vo
     }
   } else if (guest.archetype === 'lesson_student') {
     const arena = world.arenas?.find((a) => a.id === guest.targetCourseId);
-    const trainer = world.staff.find((s) => s.role === 'trainer');
+    const trainers = world.staff.filter(
+      (s) => s.role === 'trainer' && (s.restDaysRemaining ?? 0) === 0
+    );
+    const availableTrainer = trainers.find(
+      (s) => (s.lessonsToday ?? 0) < getTrainerMaxLessonsPerDay(s.skill)
+    );
+    if (trainers.length > 0 && !availableTrainer) {
+      addGuestThought(
+        world,
+        guest,
+        'All trainers are fully booked for lessons today — hire another Trainer!',
+        'warn'
+      );
+      guest.happiness = Math.max(35, guest.happiness - 10);
+      guest.activityLabel = 'Trainers booked today';
+      guest.activityTicksRemaining = 6;
+      return;
+    }
+    const trainer = availableTrainer ?? trainers[0];
     const fee = world.pricing.lessonFee;
     const cleanTackBonus = hasCleanEstateTack(world) ? 8 : 0;
     const fair =
@@ -568,6 +620,16 @@ export function stepGuests(
       guest.activityTicksRemaining -= stepFactor;
       guest.animPhase += 0.1 * stepFactor;
       if (guest.activityTicksRemaining <= 0) {
+        if (guest.mountedHorseId) {
+          const mh = world.horses.find((h) => h.id === guest.mountedHorseId);
+          if (mh && mh.mountedRider?.guestId === guest.id) {
+            mh.mountedRider = null;
+            mh.rideRoute = undefined;
+            mh.rideTicksRemaining = undefined;
+            mh.jumpArc = 0;
+          }
+          guest.mountedHorseId = null;
+        }
         // Optional stop at Carrot Treat Stand before heading home!
         const stand = !guest.boughtTreat ? findTreatStandTile(world) : null;
         const start = {

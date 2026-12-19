@@ -79,6 +79,7 @@ export interface TileObject {
   facing: Rotation;
   cleanliness?: number; // 0-100 for stalls
   troughLevel?: number; // 0-100 for water troughs
+  hayLevel?: number; // 0-100 for pasture hay feeders
   tackCondition?: number; // 0-100 for tack & saddle racks
   /** For multi-tile structures (e.g. 2x1 grandstand), links secondary footprint tiles back to the origin tile */
   partOf?: TileCoord;
@@ -347,7 +348,13 @@ export type HorseBreed =
 export type HorseSex = 'mare' | 'stallion' | 'gelding';
 export type HorseLifeStage = 'foal' | 'yearling' | 'adult' | 'senior';
 export type HorseCondition = 'healthy' | 'sore_hooves' | 'mild_colic' | 'minor_strain';
-export type ShoeType = 'barefoot' | 'steel' | 'aluminum_racing' | 'studded_jump';
+export type ShoeType =
+  | 'barefoot'
+  | 'steel'
+  | 'aluminum_racing'
+  | 'studded_jump'
+  | 'glue_on'
+  | 'therapeutic_bar';
 export type HealthTrait = 'robust' | 'average' | 'sensitive_hooves' | 'colic_prone';
 export type HorseGait = 'idle' | 'walk' | 'trot' | 'canter' | 'graze' | 'eat_hay' | 'sleep' | 'rest';
 
@@ -475,8 +482,29 @@ export interface Horse {
   competitionHoldTicks?: number;
   /** Mandatory stall-rest recovery days after injury/illness treatment */
   restDaysRemaining?: number;
+  /** Temporary vacant stall borrowed while a field-boarded horse recovers */
+  tempRecoveryStall?: TileCoord | null;
+  /** Fractional daily recovery progress (0..1) when recovering in pasture at 25% speed */
+  stallRestProgress?: number;
+  /** Last simulation day this horse received trainer schooling or a lesson */
+  lastSchooledDay?: number;
   /** Staff ID currently leading this horse on a lead rope */
   leadByStaffId?: string | null;
+  /** Active mounted rider (Trainer schooling, Lesson student, or Trail rider) */
+  mountedRider?: {
+    discipline: 'dressage' | 'jumping' | 'trail';
+    jerseyHex: string;
+    riderName?: string;
+    guestId?: string;
+    staffId?: string;
+    courseId?: string;
+  } | null;
+  /** Waypoints followed while actively ridden in an arena or on a bridle trail */
+  rideRoute?: { x: number; y: number; isJump?: boolean }[];
+  rideRouteIndex?: number;
+  rideTicksRemaining?: number;
+  /** Jump elevation progress (0..1) while clearing an arena jump */
+  jumpArc?: number;
 }
 
 export interface StudListing {
@@ -561,12 +589,29 @@ export interface GroundskeeperDuties {
   pathsAndFlowers: boolean;
 }
 
+export interface StablehandDuties {
+  muckStalls: boolean;
+  feedAndWater: boolean;
+  groomHorses: boolean;
+  leadTurnout: boolean;
+  cleanTack: boolean;
+  refillFeeders: boolean;
+}
+
+export interface TrainerDuties {
+  singleLessons: boolean;
+  groupLessons: boolean;
+  schoolHorses: boolean;
+  competitionEscort: boolean;
+}
+
 export type StaffTaskKind =
   | 'muck_stall'
   | 'clean_tack'
   | 'feed_horse'
   | 'water_horse'
   | 'groom_horse'
+  | 'refill_feeder'
   | 'treat_horse'
   | 'wellness_check'
   | 'shoe_horse'
@@ -588,6 +633,10 @@ export interface StaffTask {
   targetEdge?: EdgeCoord;
   targetHorseId?: string;
   targetGuestId?: string;
+  /** Group lesson metadata (2-4 students & horses sharing one Trainer lesson slot) */
+  isGroupLesson?: boolean;
+  participantGuestIds?: string[];
+  participantHorseIds?: string[];
   label: string;
   workRemaining: number; // ticks remaining once arrived
   workTotal: number;
@@ -621,6 +670,12 @@ export interface StaffMember {
   /** Recovery rest days after a minor riding tumble/bump */
   restDaysRemaining?: number;
   duties?: GroundskeeperDuties;
+  stablehandDuties?: StablehandDuties;
+  trainerDuties?: TrainerDuties;
+  /** Lessons taught today (Trainers only; resets daily) */
+  lessonsToday?: number;
+  /** Max lessons per day based on Trainer skill */
+  maxLessonsPerDay?: number;
 }
 
 export type ToolCategory =
@@ -673,6 +728,7 @@ export type BuildTool =
   | 'obj_run_in_shed'
   | 'obj_maintenance_shed'
   // Courses & Arenas
+  | 'arena_rect'
   | 'arena_rail'
   | 'arena_gate'
   | 'obj_dressage_letters'
@@ -730,6 +786,8 @@ export interface Guest {
   targetTile: TileCoord | null;
   targetCourseId?: string;
   targetHorseId?: string;
+  /** Set while this guest is actively riding an estate horse on a trail or in an arena */
+  mountedHorseId?: string | null;
   x: number;
   y: number;
   facing: Rotation;
@@ -742,6 +800,26 @@ export interface Guest {
   thoughts: GuestThought[];
 }
 
+export type PrestigeTierId = 'local' | 'established' | 'renowned' | 'premier' | 'legendary';
+
+export interface PrestigeTierDef {
+  id: PrestigeTierId;
+  label: string;
+  minReputation: number;
+  boardingFeeMult: number;
+  badgeColor: string;
+}
+
+export interface BoarderDepartureEvent {
+  id: number;
+  ownerName: string;
+  horseName: string;
+  tier: BoardingTier;
+  thought: string;
+  reputationDelta: number;
+  dayStamp: string;
+}
+
 export type BoardingTier = 'basic' | 'full_turnout' | 'premium_sport';
 
 export interface BoardingContract {
@@ -751,9 +829,11 @@ export interface BoardingContract {
   horseName: string;
   tier: BoardingTier;
   monthlyFee: number;
+  signedPrestigeTier?: PrestigeTierId;
   minHappiness: number;
   monthsActive: number;
   unhappyDays: number;
+  lastDissatisfactionReason?: string;
   wantsAlfalfa: boolean;
   wantsTraining: boolean;
 }
@@ -764,6 +844,7 @@ export interface BoardingInquiry {
   horse: Horse;
   tier: BoardingTier;
   monthlyFee: number;
+  signedPrestigeTier?: PrestigeTierId;
   minHappiness: number;
   wantsAlfalfa: boolean;
   wantsTraining: boolean;
@@ -831,6 +912,48 @@ export interface NewsEntry {
   tone: 'info' | 'good' | 'warn';
 }
 
+export type EstateBuffKind = 'vet_clinic' | 'training_clinic' | 'guest_buzz' | 'hay_discount';
+
+export interface EstateBuff {
+  id: string;
+  kind: EstateBuffKind;
+  label: string;
+  description: string;
+  daysRemaining: number;
+}
+
+export type EstatePerkId =
+  | 'master_horsemanship'
+  | 'veterinary_charter'
+  | 'heritage_pastures'
+  | 'royal_patronage';
+
+export interface WorldEventChoice {
+  id: string;
+  label: string;
+  cost?: number;
+  summary: string;
+}
+
+export interface PendingWorldEvent {
+  id: string;
+  kind:
+    | 'away_invitational'
+    | 'charity_exhibition'
+    | 'rare_horse_offer'
+    | 'elite_staff_offer'
+    | 'vet_clinic'
+    | 'training_clinic'
+    | 'milestone_perk';
+  title: string;
+  icon: string;
+  description: string;
+  choices: WorldEventChoice[];
+  offeredDay: number;
+  perkId?: EstatePerkId;
+  staffRole?: StaffRole;
+}
+
 export interface WorldState {
   version: number;
   estateName: string;
@@ -874,7 +997,19 @@ export interface WorldState {
   lastMarketRefreshDay: number;
   lastBoardingRefreshDay?: number;
   cash: number;
+  /** Estate Reputation (0–999,999; internal field name preserved for save compatibility) */
   estateRating: number;
+  /** Persisted event/boarding/show Reputation modifier */
+  reputationModifier?: number;
+  /** Recent boarder departures with owner parting thoughts */
+  recentBoarderDepartures?: BoarderDepartureEvent[];
+  /** Active timed clinic/event buffs */
+  activeBuffs?: EstateBuff[];
+  /** Rare permanent estate perks unlocked via milestone events */
+  permanentPerks?: EstatePerkId[];
+  /** Active global choice event awaiting player decision */
+  pendingWorldEvent?: PendingWorldEvent | null;
+  lastWorldEventDay?: number;
   clock: GameClock;
   news: NewsEntry[];
   nextId: number;
@@ -882,8 +1017,11 @@ export interface WorldState {
 
 export type QuickPastureFence = 'fence_wood' | 'fence_white' | 'fence_stone';
 
+export type QuickArenaFooting = 'sand' | 'fiber_sand';
+export type QuickArenaPreset = 'empty' | 'dressage' | 'jumping';
+
 export interface RectBuildPlan {
-  tool: 'barn_rect' | 'pasture_rect';
+  tool: 'barn_rect' | 'pasture_rect' | 'arena_rect';
   ok: boolean;
   cost: number;
   reason?: string;
@@ -895,6 +1033,8 @@ export interface RectBuildPlan {
   height: number;
   tiles: TileCoord[];
   edges: { edge: EdgeCoord; type: EdgeType }[];
+  objects?: { coord: TileCoord; type: TileObjectType; facing: Rotation }[];
+  arenaFooting?: QuickArenaFooting;
 }
 
 export interface ActionResult {

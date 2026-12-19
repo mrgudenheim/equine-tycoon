@@ -296,7 +296,7 @@ export function computeHorseMarketValue(
       : horse.healthTraitRevealed && horse.healthTrait !== 'average'
         ? 0.88
         : 1.0;
-  const bondFactor = 1.0 + ((horse.bond ?? 0) / 100) * 0.06;
+  const bondFactor = 1.0 + ((horse.bond ?? 0) / 100) * 0.1;
   const coatFactor = horse.hasOmegaShine ? 1.08 : 1.0;
   const ribbonCount = (horse as Partial<Horse>).ribbons?.length ?? 0;
   const ribbonFactor = 1.0 + Math.min(0.6, ribbonCount * 0.1);

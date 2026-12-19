@@ -1,5 +1,11 @@
 import { TOOL_DEFS } from '../sim/config';
-import type { BuildTool, QuickPastureFence, WorldState } from '../sim/types';
+import type {
+  BuildTool,
+  QuickArenaFooting,
+  QuickArenaPreset,
+  QuickPastureFence,
+  WorldState,
+} from '../sim/types';
 
 export type MobileDrawerKind = 'none' | 'build' | 'manage' | 'menu';
 
@@ -10,6 +16,8 @@ interface MobileBottomBarProps {
   canUndo: boolean;
   touchPaintLock: boolean;
   quickPastureFence: QuickPastureFence;
+  quickArenaFooting: QuickArenaFooting;
+  quickArenaPreset: QuickArenaPreset;
   terrainCliffMode: boolean;
   hasRectAnchor: boolean;
   cutawayRoofs: boolean;
@@ -24,6 +32,8 @@ interface MobileBottomBarProps {
   onUndo: () => void;
   onTogglePaintLock: () => void;
   onCycleQuickPastureFence: () => void;
+  onCycleQuickArenaFooting: () => void;
+  onCycleQuickArenaPreset: () => void;
   onToggleTerrainCliffMode: () => void;
   onCancelRectAnchor: () => void;
   onRotateCamera: (delta: -1 | 1) => void;
@@ -34,11 +44,14 @@ interface MobileBottomBarProps {
   onToggleAudio: () => void;
   onOpenOverview: () => void;
   onOpenHorseMarket: () => void;
+  onOpenBoarders: () => void;
   onOpenStaffModal: () => void;
   onOpenFeedRoom: () => void;
   onOpenFinanceModal: (tab?: 'ledger' | 'pricing' | 'boarding') => void;
   onOpenEventsModal: () => void;
+  onOpenNewsModal: () => void;
   onOpenScenariosModal: () => void;
+  onOpenSaveSlots: () => void;
   onSave: () => void;
   onLoad: () => void;
   onReset: () => void;
@@ -51,6 +64,8 @@ export function MobileBottomBar({
   canUndo,
   touchPaintLock,
   quickPastureFence,
+  quickArenaFooting,
+  quickArenaPreset,
   terrainCliffMode,
   hasRectAnchor,
   cutawayRoofs,
@@ -65,6 +80,8 @@ export function MobileBottomBar({
   onUndo,
   onTogglePaintLock,
   onCycleQuickPastureFence,
+  onCycleQuickArenaFooting,
+  onCycleQuickArenaPreset,
   onToggleTerrainCliffMode,
   onCancelRectAnchor,
   onRotateCamera,
@@ -75,11 +92,14 @@ export function MobileBottomBar({
   onToggleAudio,
   onOpenOverview,
   onOpenHorseMarket,
+  onOpenBoarders,
   onOpenStaffModal,
   onOpenFeedRoom,
   onOpenFinanceModal,
   onOpenEventsModal,
+  onOpenNewsModal,
   onOpenScenariosModal,
+  onOpenSaveSlots,
   onSave,
   onLoad,
   onReset,
@@ -176,6 +196,28 @@ export function MobileBottomBar({
                       : '🪵 Wood'}
                 </button>
               )}
+              {activeTool === 'arena_rect' && (
+                <>
+                  <button
+                    className="rct-btn"
+                    onClick={onCycleQuickArenaFooting}
+                    title="Tap to switch Arena footing"
+                  >
+                    {quickArenaFooting === 'fiber_sand' ? '✨ Fiber' : '🏜️ Sand'}
+                  </button>
+                  <button
+                    className="rct-btn"
+                    onClick={onCycleQuickArenaPreset}
+                    title="Tap to cycle Arena preset"
+                  >
+                    {quickArenaPreset === 'dressage'
+                      ? '🔤 Dressage'
+                      : quickArenaPreset === 'jumping'
+                        ? '🚧 Jumping'
+                        : '⬜ Empty'}
+                  </button>
+                </>
+              )}
               {supportsDragPaint && (
                 <button
                   className={`rct-btn ${touchPaintLock ? 'active-accent' : ''}`}
@@ -245,11 +287,11 @@ export function MobileBottomBar({
               className="rct-btn mobile-manage-card"
               onClick={() => {
                 onToggleDrawer('none');
-                onOpenFinanceModal('boarding');
+                onOpenBoarders();
               }}
             >
               <span className="mobile-manage-icon">🤝</span>
-              <span>Board ({world.boardingContracts?.length ?? 0})</span>
+              <span>Boarders ({world.boardingContracts?.length ?? 0})</span>
             </button>
             <button
               className="rct-btn mobile-manage-card"
@@ -268,8 +310,18 @@ export function MobileBottomBar({
                 onOpenEventsModal();
               }}
             >
-              <span className="mobile-manage-icon">🏆</span>
+              <span className="mobile-manage-icon">🎗️</span>
               <span>Events</span>
+            </button>
+            <button
+              className="rct-btn mobile-manage-card"
+              onClick={() => {
+                onToggleDrawer('none');
+                onOpenNewsModal();
+              }}
+            >
+              <span className="mobile-manage-icon">📰</span>
+              <span>News ({world.news.length})</span>
             </button>
             <button
               className={`rct-btn mobile-manage-card ${world.scenarioCompleted ? 'active-accent' : ''}`}
@@ -349,7 +401,16 @@ export function MobileBottomBar({
                   onToggleDrawer('none');
                 }}
               >
-                💾 Save Estate
+                💾 Quick Save
+              </button>
+              <button
+                className="rct-btn"
+                onClick={() => {
+                  onToggleDrawer('none');
+                  onOpenSaveSlots();
+                }}
+              >
+                📂 Save Slots
               </button>
               {hasSave && (
                 <button
@@ -359,7 +420,7 @@ export function MobileBottomBar({
                     onToggleDrawer('none');
                   }}
                 >
-                  📂 Load Estate
+                  ↺ Load Latest
                 </button>
               )}
               <button

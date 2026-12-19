@@ -123,6 +123,21 @@ function drawCustomMiniIcon(
     return true;
   }
 
+  if (key === 'arena_rect') {
+    const quad = makeIsoDiamond(cx, cy + 8, 25, 12.5);
+    drawGroundTile(ctx, quad, 'sand', 1, 1, 0, false, 0, undefined, 'meadow', false, true);
+    drawEdgeStructure(ctx, quad[3], quad[0], 'arena_rail', 1, 100);
+    drawEdgeStructure(ctx, quad[0], quad[1], 'arena_rail', 1, 100);
+    drawEdgeStructure(ctx, quad[3], quad[2], 'arena_gate', 1, 100);
+    drawEdgeStructure(ctx, quad[2], quad[1], 'arena_rail', 1, 100);
+    ctx.save();
+    ctx.translate(cx, cy + 7);
+    ctx.scale(0.55, 0.55);
+    drawTileObject(ctx, 0, 0, 'jump_crossrail', 1, { facing: 0 });
+    ctx.restore();
+    return true;
+  }
+
   if (
     key === 'terrain_raise' ||
     key === 'terrain_lower' ||
@@ -221,8 +236,8 @@ function drawCustomMiniIcon(
   return false;
 }
 
-function getToolThumbnailUrl(key: string, biome: BiomeId, atlasVersion = 0): string | null {
-  const cacheKey = `${key}:${biome}:${atlasVersion}`;
+function getToolThumbnailUrl(key: string, biome: BiomeId): string | null {
+  const cacheKey = `${key}:${biome}`;
   const cached = thumbDataUrlCache.get(cacheKey);
   if (cached) return cached;
   if (typeof document === 'undefined') return null;
@@ -335,10 +350,23 @@ export function ToolThumbnail({
   fallback: string;
   size?: 'tool' | 'cat';
 }) {
-  const [atlasVersion, setAtlasVersion] = useState(0);
-  useEffect(() => subscribeAtlasReady(() => setAtlasVersion((v) => v + 1)), []);
-
   const key = toolId ?? (categoryId ? `cat:${categoryId}` : '');
+  const toolDef = TOOL_DEFS[key as BuildTool];
+  const needsAtlas = Boolean(
+    key &&
+      (ATLAS_THUMB_MAP[key] ||
+        key === 'obj_tree_oak' ||
+        key === 'obj_tree_pine' ||
+        key === 'cat:scenery' ||
+        key === 'cat:paths' ||
+        toolDef?.surface)
+  );
+  const [atlasVersion, setAtlasVersion] = useState(0);
+  useEffect(() => {
+    if (!needsAtlas) return;
+    return subscribeAtlasReady(() => setAtlasVersion((v) => v + 1));
+  }, [needsAtlas]);
+
   const src = useMemo(() => {
     if (!key) return null;
     let atlasMapping = ATLAS_THUMB_MAP[key];
@@ -359,13 +387,12 @@ export function ToolThumbnail({
       const cobbleThumb = getTerrainSurfaceThumbnailUrl('path_cobble');
       if (cobbleThumb) return cobbleThumb;
     }
-    const toolDef = TOOL_DEFS[key as BuildTool];
     if (toolDef?.surface) {
       const surfThumb = getTerrainSurfaceThumbnailUrl(toolDef.surface);
       if (surfThumb) return surfThumb;
     }
-    return getToolThumbnailUrl(key, biome, atlasVersion);
-  }, [key, biome, atlasVersion]);
+    return getToolThumbnailUrl(key, biome);
+  }, [key, biome, toolDef, atlasVersion]);
 
   if (!src) {
     return <span style={{ fontSize: size === 'cat' ? 14 : 15 }}>{fallback}</span>;

@@ -2245,8 +2245,11 @@ export function drawHorseSprite(
   const isPortrait = scale > 1.1;
   const breedScale = profile.scaleMult ?? 1.0;
 
+  const mounted = !isPortrait ? horse.mountedRider ?? null : null;
+  const jumpArc = mounted ? (horse.jumpArc ?? 0) : 0;
+
   // Frame-by-Frame Illustrated Horse Sprite Sheet (8/8 Walk & Trot + Coat-Genetics Mask Shader!)
-  const frameName = selectHorseLocomotionFrame(gait, animPhase, facingAway, 0);
+  const frameName = selectHorseLocomotionFrame(gait, animPhase, facingAway, jumpArc);
   const illusHorse = getGeneticsIllustratedHorseSprite(frameName, horse);
 
   // Illustrated horses render at unified 1.0x world scale (~37 px warmblood vs 30.6 px staff & 42 px barn);
@@ -2296,9 +2299,15 @@ export function drawHorseSprite(
   ctx.fill();
 
   if (illusHorse) {
-    // Subtle organic bob — zero bob on sleeping/grazing/hay-eating so grounded hooves & curled bodies stay rock-steady
+    const jumpSin = jumpArc > 0 ? Math.sin(jumpArc * Math.PI) : 0;
+    const isJumpSprite =
+      frameName.startsWith('horse_jump_') || frameName.startsWith('horse_back_jump_');
+    const jumpLift = jumpSin * (isJumpSprite ? 13.5 : 15.5);
+    const jumpPitch =
+      jumpArc > 0 ? Math.cos(jumpArc * Math.PI) * (isJumpSprite ? -0.025 : -0.14) : 0;
+    // Subtle organic bob — zero bob on sleeping/grazing/hay-eating/jumping so grounded hooves stay rock-steady
     const strideBob =
-      gait === 'sleep' || gait === 'graze' || gait === 'eat_hay'
+      jumpArc > 0.05 || gait === 'sleep' || gait === 'graze' || gait === 'eat_hay'
         ? 0
         : gait === 'canter'
           ? Math.abs(Math.sin(animPhase * 2)) * 0.38
@@ -2309,13 +2318,38 @@ export function drawHorseSprite(
               : Math.sin(animPhase) * 0.2;
     const hw = illusHorse.logicalW * 0.88;
     const hh = illusHorse.logicalH * 0.88;
-    ctx.drawImage(
-      illusHorse.canvas,
-      -hw * illusHorse.anchorX,
-      -hh * illusHorse.anchorY - strideBob + 2,
-      hw,
-      hh
-    );
+    const drawX = -hw * illusHorse.anchorX;
+    const drawY = -hh * illusHorse.anchorY - strideBob + 2;
+
+    ctx.save();
+    if (jumpLift > 0.01) ctx.translate(0, -jumpLift);
+    if (Math.abs(jumpPitch) > 0.002) {
+      ctx.translate(0, -14);
+      ctx.rotate(jumpPitch);
+      ctx.translate(0, 14);
+    }
+    ctx.drawImage(illusHorse.canvas, drawX, drawY, hw, hh);
+    if (mounted) {
+      const anchors = HORSE_RIDER_FRAME_ANCHORS[frameName] ?? {
+        seatU: facingAway ? 0.57 : 0.48,
+        seatV: facingAway ? 0.32 : 0.28,
+        bitU: facingAway ? 0.86 : 0.9,
+        bitV: facingAway ? 0.22 : 0.3,
+      };
+      drawStorybookRiderOverlay(ctx, {
+        seatX: drawX + hw * anchors.seatU,
+        seatY: drawY + hh * anchors.seatV,
+        bitX: drawX + hw * anchors.bitU,
+        bitY: drawY + hh * anchors.bitV,
+        tiltRad: anchors.tiltRad,
+        discipline: mounted.discipline,
+        jerseyHex: mounted.jerseyHex,
+        facingAway,
+        jumpArc,
+        animPhase,
+      });
+    }
+    ctx.restore();
   } else {
     drawSculptedHorseAndRider(ctx, {
       bodyHex: appearance.bodyHex,
@@ -2332,11 +2366,17 @@ export function drawHorseSprite(
       gait,
       animPhase,
       facingAway,
-      jumpArc: 0,
+      jumpArc,
       hasHalter: Boolean(horse.leadByStaffId),
-      hasBridle: false,
+      hasBridle: Boolean(mounted),
       isoDepth,
       headTurnLead: pivot.headTurnLead,
+      riderOverlay: mounted
+        ? {
+            discipline: mounted.discipline,
+            jerseyHex: mounted.jerseyHex,
+          }
+        : undefined,
     });
   }
 

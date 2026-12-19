@@ -1,6 +1,14 @@
 import { useState } from 'react';
 import { TOOL_CATEGORIES, TOOL_DEFS } from '../sim/config';
-import type { BiomeId, BuildTool, QuickPastureFence, Rotation, ToolCategory } from '../sim/types';
+import type {
+  BiomeId,
+  BuildTool,
+  QuickArenaFooting,
+  QuickArenaPreset,
+  QuickPastureFence,
+  Rotation,
+  ToolCategory,
+} from '../sim/types';
 import { isRotatableObject } from '../sim/world/buildActions';
 import { ToolThumbnail } from './ToolThumbnail';
 
@@ -17,12 +25,16 @@ interface BuildToolbarProps {
   biome?: BiomeId;
   placementFacing: Rotation;
   quickPastureFence: QuickPastureFence;
+  quickArenaFooting: QuickArenaFooting;
+  quickArenaPreset: QuickArenaPreset;
   terrainCliffMode: boolean;
   isCompact?: boolean;
   onSelectCategory: (cat: ToolCategory) => void;
   onSelectTool: (tool: BuildTool) => void;
   onRotatePlacement: () => void;
   onChangeQuickPastureFence: (fence: QuickPastureFence) => void;
+  onChangeQuickArenaFooting: (footing: QuickArenaFooting) => void;
+  onChangeQuickArenaPreset: (preset: QuickArenaPreset) => void;
   onChangeTerrainCliffMode: (cliffMode: boolean) => void;
   onOpenTrackBuilder: () => void;
   onCloseDrawer?: () => void;
@@ -32,6 +44,17 @@ const FENCE_STYLES: { id: QuickPastureFence; label: string; icon: string; cost: 
   { id: 'fence_wood', label: 'Wood', icon: '🪵', cost: 18 },
   { id: 'fence_white', label: 'Cream', icon: '⬜', cost: 28 },
   { id: 'fence_stone', label: 'Stone', icon: '🪨', cost: 36 },
+];
+
+const ARENA_FOOTINGS: { id: QuickArenaFooting; label: string; icon: string }[] = [
+  { id: 'sand', label: 'Sand ($16)', icon: '🏜️' },
+  { id: 'fiber_sand', label: 'Fiber-Sand ($32)', icon: '✨' },
+];
+
+const ARENA_PRESETS: { id: QuickArenaPreset; label: string; icon: string }[] = [
+  { id: 'empty', label: 'Empty', icon: '⬜' },
+  { id: 'dressage', label: 'Dressage', icon: '🔤' },
+  { id: 'jumping', label: 'Jumping', icon: '🚧' },
 ];
 
 function getBiomeToolLabels(
@@ -53,12 +76,16 @@ export function BuildToolbar({
   biome = 'meadow',
   placementFacing,
   quickPastureFence,
+  quickArenaFooting,
+  quickArenaPreset,
   terrainCliffMode,
   isCompact = false,
   onSelectCategory,
   onSelectTool,
   onRotatePlacement,
   onChangeQuickPastureFence,
+  onChangeQuickArenaFooting,
+  onChangeQuickArenaPreset,
   onChangeTerrainCliffMode,
   onOpenTrackBuilder,
   onCloseDrawer,
@@ -166,6 +193,32 @@ export function BuildToolbar({
                     onClick={() => onChangeQuickPastureFence(fs.id)}
                   >
                     {fs.icon} {fs.label} (${fs.cost})
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+          {activeTool === 'arena_rect' && (
+            <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 5 }}>
+              <div className="pill-row">
+                {ARENA_FOOTINGS.map((af) => (
+                  <button
+                    key={af.id}
+                    className={`pill-chip ${quickArenaFooting === af.id ? 'active' : ''}`}
+                    onClick={() => onChangeQuickArenaFooting(af.id)}
+                  >
+                    {af.icon} {af.label}
+                  </button>
+                ))}
+              </div>
+              <div className="pill-row">
+                {ARENA_PRESETS.map((ap) => (
+                  <button
+                    key={ap.id}
+                    className={`pill-chip ${quickArenaPreset === ap.id ? 'active' : ''}`}
+                    onClick={() => onChangeQuickArenaPreset(ap.id)}
+                  >
+                    {ap.icon} {ap.label}
                   </button>
                 ))}
               </div>
@@ -318,6 +371,33 @@ export function BuildToolbar({
                   {fs.icon} {fs.label}
                 </button>
               ))}
+            </div>
+          )}
+
+          {activeTool === 'arena_rect' && (
+            <div style={{ marginTop: 6, display: 'flex', flexDirection: 'column', gap: 5 }}>
+              <div className="pill-row">
+                {ARENA_FOOTINGS.map((af) => (
+                  <button
+                    key={af.id}
+                    className={`pill-chip ${quickArenaFooting === af.id ? 'active' : ''}`}
+                    onClick={() => onChangeQuickArenaFooting(af.id)}
+                  >
+                    {af.icon} {af.label}
+                  </button>
+                ))}
+              </div>
+              <div className="pill-row">
+                {ARENA_PRESETS.map((ap) => (
+                  <button
+                    key={ap.id}
+                    className={`pill-chip ${quickArenaPreset === ap.id ? 'active' : ''}`}
+                    onClick={() => onChangeQuickArenaPreset(ap.id)}
+                  >
+                    {ap.icon} {ap.label}
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 

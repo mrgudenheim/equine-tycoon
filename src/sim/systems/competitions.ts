@@ -13,6 +13,7 @@ import { findBarnAtTile, hasCleanTackForHorse, wearBarnTack } from '../world/bar
 import { formatDayStamp, pushNews, recomputeEstateRating } from '../world/buildActions';
 import { recordExpense, recordIncome } from './economy';
 import { resolveHorseFeedPlan } from './nutrition';
+import { hasActiveBuff, hasPermanentPerk } from './worldEvents';
 
 const RIVAL_HORSES = [
   ['Duchess Aria', 'Ashford Stables'],
@@ -116,8 +117,17 @@ export function computeCompetitionStrainRisk(
     ((discipline === 'jumping' || discipline === 'xc') && horse.shoeType === 'studded_jump')
   ) {
     risk *= 0.75;
+  } else if (horse.shoeType === 'therapeutic_bar') {
+    risk *= 0.68;
+  } else if (horse.shoeType === 'glue_on') {
+    risk *= 0.82;
   }
   if (horse.healthTrait === 'robust') risk *= 0.65;
+  if (hasActiveBuff(world, 'vet_clinic') || hasPermanentPerk(world, 'veterinary_charter')) {
+    risk *= 0.65;
+  }
+  // High Bond improves horse/rider communication and lowers injury risk up to -25%
+  risk *= 1 - ((horse.bond ?? 0) / 100) * 0.25;
   return Math.min(0.65, risk);
 }
 
@@ -146,7 +156,7 @@ export function scoreHorseForDiscipline(
     shoeBonus = 6;
   }
   const welfareBonus = ((horse.needs.happiness + horse.needs.energy) / 200) * 8;
-  const bondBonus = (horse.bond / 100) * 4;
+  const bondBonus = ((horse.bond ?? 0) / 100) * 6;
   const footingPenalty = footingQuality < 60 ? -5 : 0;
   const variance = rng() * 10 - 4;
   const tackMult = hasCleanTack ? 1.02 : 1.0;

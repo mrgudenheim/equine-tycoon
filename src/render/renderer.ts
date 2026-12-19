@@ -31,7 +31,7 @@ import {
 } from '../sim/world/tileGrid';
 import { getWaterFlowField } from '../sim/world/waterFlow';
 import { getPaperGrainPattern } from './storybookAtlas';
-import { getBiomeIllustratedSprite } from './webgl/illustratedAtlas';
+import { beginIllustratedFrame, getBiomeIllustratedSprite } from './webgl/illustratedAtlas';
 import type { CameraState } from './camera';
 import {
   computeHayVisualState,
@@ -502,6 +502,7 @@ export function renderWorld(
   cam: CameraState,
   opts: RenderOptions
 ): void {
+  beginIllustratedFrame();
   const { size, heights, tiles } = world;
   const rot = cam.rotation;
   const biome = world.biome ?? 'meadow';
@@ -774,6 +775,8 @@ export function renderWorld(
           severity = (tile.object.tackCondition ?? 100) < 35 ? 'crit' : 'warn';
         } else if (tile.object?.type === 'water_trough' && (tile.object.troughLevel ?? 100) < 48) {
           severity = (tile.object.troughLevel ?? 100) < 20 ? 'crit' : 'warn';
+        } else if (tile.object?.type === 'hay_feeder' && (tile.object.hayLevel ?? 100) < 45) {
+          severity = (tile.object.hayLevel ?? 100) < 15 ? 'crit' : 'warn';
         } else if (tile.object?.type === 'flowers' && (tile.flowerWater ?? 100) < 48) {
           severity = 'warn';
         } else if (
@@ -1261,6 +1264,11 @@ export function renderWorld(
     const cellStaff = staffByTile.get(cellKey);
     if (cellStaff) {
       for (const s of cellStaff) {
+        // Hide dismounted trainer sprite while they are actively mounted on a horse they are schooling
+        const isMountedOnHorse =
+          s.role === 'trainer' &&
+          world.horses.some((h) => h.mountedRider?.staffId === s.id);
+        if (isMountedOnHorse) continue;
         const sm = animStore.entities.get(s.id);
         const pt = entityPosToIso(sm ? sm.renderX : s.x, sm ? sm.renderY : s.y, world, rot);
         const isSel = opts.selection?.kind === 'staff' && opts.selection.id === s.id;
@@ -1286,6 +1294,10 @@ export function renderWorld(
     const cellGuests = guestsByTile.get(cellKey);
     if (cellGuests) {
       for (const g of cellGuests) {
+        // Hide dismounted guest sprite while they are riding an estate horse on a trail or in an arena
+        if (g.mountedHorseId && world.horses.some((h) => h.id === g.mountedHorseId && h.mountedRider?.guestId === g.id)) {
+          continue;
+        }
         const sm = animStore.entities.get(g.id);
         const pt = entityPosToIso(sm ? sm.renderX : g.x, sm ? sm.renderY : g.y, world, rot);
         const isSel = opts.selection?.kind === 'guest' && opts.selection.id === g.id;
@@ -1450,13 +1462,30 @@ export function renderWorld(
     for (const { item, p1, p2 } of sortedEdges) {
       drawEdgeStructure(ctx, p1, p2, item.type, plan.ok ? 0.78 : 0.45);
       // Highlight auto-placed Door / Gate with a bright gold ground seam so it stands out!
-      if (item.type === 'barn_door' || item.type === 'pasture_gate') {
+      if (
+        item.type === 'barn_door' ||
+        item.type === 'pasture_gate' ||
+        item.type === 'arena_gate'
+      ) {
         ctx.beginPath();
         ctx.moveTo(p1.sx, p1.sy);
         ctx.lineTo(p2.sx, p2.sy);
         ctx.strokeStyle = '#ffd966';
         ctx.lineWidth = 3.5;
         ctx.stroke();
+      }
+    }
+    if (plan.objects && plan.objects.length > 0) {
+      for (const objItem of plan.objects) {
+        if (!isInBounds(objItem.coord.x, objItem.coord.y, size)) continue;
+        const q = getTilePolygon(objItem.coord.x, objItem.coord.y, heights, rot, size);
+        const ocx = (q[0].sx + q[2].sx) * 0.5;
+        const ocy = (q[0].sy + q[2].sy) * 0.5;
+        drawTileObject(ctx, ocx, ocy, objItem.type, plan.ok ? 0.72 : 0.42, {
+          hayStock,
+          biome,
+          facing: (((objItem.facing ?? 0) - rot + 4) & 3) as Rotation,
+        });
       }
     }
   } else if (opts.zoneRectPreview) {

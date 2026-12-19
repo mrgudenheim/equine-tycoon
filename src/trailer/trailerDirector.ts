@@ -91,7 +91,7 @@ function createLiveBuildScript(): BuildActionStep[] {
     tool: 'obj_hay_bin',
     x: 14,
     y: 13,
-    callout: '✓ 3 Stalls + Hay Bin Ready!',
+    callout: '✓ 3 Stalls + Hay Storage Ready!',
     calloutColor: '#ffd966',
   });
 
@@ -208,7 +208,7 @@ const SHOTS: ShotKeyframe[] = [
     rotation: 0,
     showGrid: true,
     title: 'LIVE GAMEPLAY · BUILD CUSTOM BARNS',
-    subtitle: 'Snap walls, windows & sliding barn doors — line aisles with 4-walled Dutch stalls & hay bins!',
+    subtitle: 'Snap walls, windows & sliding barn doors — line aisles with 4-walled Dutch stalls & hay storage!',
     pills: ['Sliding Barn Doors', 'Aisleway Stalls (T)', 'Auto Shingled Roofs'],
   },
   {

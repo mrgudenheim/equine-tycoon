@@ -1,20 +1,28 @@
 import { useState } from 'react';
-import { BREED_DEFS } from '../sim/config';
+import { BOARDING_TIER_DEFS, BREED_DEFS, getPrestigeTier, PRESTIGE_TIERS } from '../sim/config';
 import { previewBreedingOutcomes } from '../sim/entities/breeding';
 import {
   getAvailablePastures,
   getAvailableStalls,
   getDaysUntilMarketRefresh,
+  getPastureHorseCount,
   getPrePurchaseExamCost,
   MARKET_PASSIVE_INTERVAL_DAYS,
   MARKET_REFRESH_COST,
 } from '../sim/entities/horseSim';
+import {
+  BOARDING_PASSIVE_INTERVAL_DAYS,
+  BOARDING_REFRESH_COST,
+  getDaysUntilBoardingRefresh,
+} from '../sim/systems/economy';
 import type { WorldState } from '../sim/types';
 import { HorsePortrait } from './HorsePortrait';
 
+export type HorseModalTab = 'herd' | 'boarding' | 'market' | 'breeding';
+
 interface HorseMarketModalProps {
   world: WorldState;
-  initialTab?: 'market' | 'herd' | 'breeding';
+  initialTab?: HorseModalTab;
   onBuyHorse: (listingId: string) => void;
   onVetExam: (listingId: string) => void;
   onRefreshMarket: () => void;
@@ -24,7 +32,9 @@ interface HorseMarketModalProps {
     damId: string,
     sireChoice: { kind: 'owned'; horseId: string } | { kind: 'stud'; studId: string }
   ) => void;
-  onOpenBoarding: () => void;
+  onAcceptBoarding: (inquiryId: string) => void;
+  onCancelBoarding: (contractId: string) => void;
+  onRefreshInquiries: () => void;
   onClose: () => void;
 }
 
@@ -34,19 +44,24 @@ function formatTrait(trait: string): string {
 
 export function HorseMarketModal({
   world,
-  initialTab = 'market',
+  initialTab = 'herd',
   onBuyHorse,
   onVetExam,
   onRefreshMarket,
   onSellHorse,
   onInspectHorse,
   onBreedHorse,
-  onOpenBoarding,
+  onAcceptBoarding,
+  onCancelBoarding,
+  onRefreshInquiries,
   onClose,
 }: HorseMarketModalProps) {
-  const [tab, setTab] = useState<'market' | 'herd' | 'breeding'>(initialTab);
+  const [tab, setTab] = useState<HorseModalTab>(initialTab);
+  const [herdFilter, setHerdFilter] = useState<'all' | 'owned' | 'boarded'>('all');
+  const [confirmCancelId, setConfirmCancelId] = useState<string | null>(null);
   const [selectedDamId, setSelectedDamId] = useState<string>('');
   const [selectedSireKey, setSelectedSireKey] = useState<string>('');
+  const currentPrestige = getPrestigeTier(world.estateRating);
 
   const eligibleMares = world.horses.filter(
     (h) =>
@@ -101,7 +116,7 @@ export function HorseMarketModal({
     <div className="modal-backdrop" onClick={onClose}>
       <div className="rct-window modal-window" onClick={(e) => e.stopPropagation()}>
         <div className="rct-titlebar barn">
-          <span>🐴 Horse Market &amp; Estate Herd</span>
+          <span>🐴 Horses, Boarders &amp; Breeding</span>
           <button className="rct-close-btn" onClick={onClose} aria-label="Close Horse Market">
             ✕
           </button>
@@ -110,29 +125,29 @@ export function HorseMarketModal({
         <div className="modal-toolbar">
           <div className="top-group">
             <button
-              className={`rct-btn ${tab === 'market' ? 'active-accent' : ''}`}
-              onClick={() => setTab('market')}
-            >
-              🛒 Market Listings ({world.market.length})
-            </button>
-            <button
               className={`rct-btn ${tab === 'herd' ? 'active-accent' : ''}`}
               onClick={() => setTab('herd')}
             >
               🐎 My Herd ({world.horses.length})
             </button>
             <button
+              className={`rct-btn ${tab === 'boarding' ? 'active-accent' : ''}`}
+              onClick={() => setTab('boarding')}
+              title="Active Boarding Contracts & Prospective Inquiries"
+            >
+              🤝 Boarders ({world.boardingContracts?.length ?? 0})
+            </button>
+            <button
+              className={`rct-btn ${tab === 'market' ? 'active-accent' : ''}`}
+              onClick={() => setTab('market')}
+            >
+              🛒 Market ({world.market.length})
+            </button>
+            <button
               className={`rct-btn ${tab === 'breeding' ? 'active-accent' : ''}`}
               onClick={() => setTab('breeding')}
             >
-              💕 Breeding Barn
-            </button>
-            <button
-              className="rct-btn"
-              onClick={onOpenBoarding}
-              title="Open Horse Boarding Contracts & Prospective Inquiries"
-            >
-              🤝 Boarders ({world.boardingContracts?.length ?? 0})
+              💕 Breeding
             </button>
           </div>
 
@@ -344,116 +359,400 @@ export function HorseMarketModal({
                 </div>
               )}
             </div>
-          ) : world.horses.length === 0 ? (
-            <div className="empty-state">
-              You don't own any horses yet! Switch to <strong>Market Listings</strong> to buy
-              your first horse.
-            </div>
-          ) : (
-            <div className="listing-grid">
-              {world.horses.map((h) => {
-                const breed = BREED_DEFS[h.breed];
+          ) : tab === 'boarding' ? (
+            <div>
+              {(() => {
+                const freePastureBoarding = getAvailablePastures(world).reduce(
+                  (sum, p) => sum + Math.max(0, p.capacity - getPastureHorseCount(world, p.id)),
+                  0
+                );
                 return (
-                  <div key={h.id} className="entity-card">
-                    <div className="entity-card-head">
-                      <HorsePortrait horse={h} />
-                      <div style={{ flex: 1 }}>
-                        <div className="entity-card-title">
-                          {h.name}
-                          {h.isBoarded && (
-                            <span
-                              style={{
-                                marginLeft: 6,
-                                fontSize: 10,
-                                fontWeight: 700,
-                                padding: '1px 5px',
-                                borderRadius: 3,
-                                background: '#e7dcc2',
-                                border: '1px solid #9e8a62',
-                                color: '#5c4623',
-                              }}
-                            >
-                              🤝 Boarded
-                            </span>
-                          )}
-                        </div>
-                        <div className="entity-card-sub">
-                          {breed.label} · {h.appearance.label}
-                          {h.isBoarded && h.ownerName ? ` · Owner: ${h.ownerName}` : ''}
-                        </div>
-                        <div className="entity-card-sub">
-                          Status:{' '}
-                          <strong
-                            style={{
-                              color: h.condition === 'healthy' ? '#246b34' : '#a6382d',
-                            }}
-                          >
-                            {formatTrait(h.condition)}
-                          </strong>
-                          {(h.restDaysRemaining ?? 0) > 0 && (
-                            <span style={{ color: '#9c4d14', fontWeight: 700 }}>
-                              {' '}· 🛌 {h.restDaysRemaining}d Rest
-                            </span>
-                          )}{' '}
-                          · Happy {Math.round(h.needs.happiness)}%
-                        </div>
-                      </div>
-                      {h.isBoarded ? (
-                        <div
-                          className="price-badge"
-                          style={{ background: '#4b6575' }}
-                          title="Owned by a paying boarding client"
-                        >
-                          Boarded
-                        </div>
-                      ) : (
-                        <div className="price-badge">${h.marketValue.toLocaleString()}</div>
-                      )}
-                    </div>
-
-                    <div className="mini-stats">
-                      <span>Hunger {Math.round(h.needs.hunger)}%</span>
-                      <span>Thirst {Math.round(h.needs.thirst)}%</span>
-                      <span>Hooves {Math.round(h.needs.hooves)}%</span>
-                      <span>Groom {Math.round(h.needs.grooming)}%</span>
-                      <span>Health {Math.round(h.needs.health)}%</span>
-                      <span>Energy {Math.round(h.needs.energy)}%</span>
-                    </div>
-
-                    <div className="entity-card-actions">
-                      <button
-                        className="rct-btn"
-                        onClick={() => {
-                          onInspectHorse(h.id);
-                          onClose();
-                        }}
-                      >
-                        🔍 Inspect &amp; Assign
-                      </button>
-                      {h.isBoarded ? (
-                        <span
-                          style={{
-                            fontSize: 11,
-                            color: '#5a4e3f',
-                            alignSelf: 'center',
-                            fontStyle: 'italic',
-                          }}
-                          title="Manage or cancel boarding contracts in Board → Boarding"
-                        >
-                          Client-owned (manage in Board)
-                        </span>
-                      ) : (
-                        <button
-                          className="rct-btn danger"
-                          onClick={() => onSellHorse(h.id)}
-                        >
-                          Sell (${h.marketValue.toLocaleString()})
-                        </button>
-                      )}
-                    </div>
+                  <div
+                    className={freePastureBoarding === 0 ? 'modal-alert' : 'vet-tip-box'}
+                    style={{ marginBottom: 10, borderRadius: 3 }}
+                  >
+                    <strong>Available Boarding Capacity:</strong>{' '}
+                    <strong>{freePastureBoarding}</strong> open pasture slot
+                    {freePastureBoarding === 1 ? '' : 's'} ·{' '}
+                    <strong>{freeStalls}</strong> open barn stall{freeStalls === 1 ? '' : 's'} ·{' '}
+                    <span>
+                      Estate Prestige: <strong>{currentPrestige.label}</strong> (
+                      {currentPrestige.boardingFeeMult.toFixed(2)}× new contract fees)
+                    </span>
+                    {freePastureBoarding === 0
+                      ? ' — enclose a Pasture (or add capacity) to accept boarders!'
+                      : freeStalls === 0
+                        ? ' — Basic Field Board available now; build Barn Stalls for Full Turnout & Premium Sport!'
+                        : ''}
                   </div>
                 );
-              })}
+              })()}
+
+              <div style={{ fontWeight: 700, marginBottom: 8 }}>
+                Active Boarding Contracts ({world.boardingContracts?.length ?? 0})
+              </div>
+
+              {(world.boardingContracts?.length ?? 0) === 0 ? (
+                <div className="empty-state" style={{ marginBottom: 14 }}>
+                  No boarded horses yet. Accept an inquiry below to earn recurring monthly stall &amp;
+                  pasture boarding income!
+                </div>
+              ) : (
+                <div className="listing-grid" style={{ marginBottom: 14 }}>
+                  {world.boardingContracts.map((c) => {
+                    const horse = world.horses.find((h) => h.id === c.horseId);
+                    const def = BOARDING_TIER_DEFS[c.tier];
+                    const signedTier = PRESTIGE_TIERS.find((t) => t.id === c.signedPrestigeTier);
+                    const confirming = confirmCancelId === c.id;
+                    return (
+                      <div key={c.id} className="entity-card">
+                        <div className="entity-card-head">
+                          {horse && <HorsePortrait horse={horse} width={58} height={42} />}
+                          <div style={{ flex: 1 }}>
+                            <div className="entity-card-title">
+                              {c.horseName} (Owner: {c.ownerName})
+                            </div>
+                            <div className="entity-card-sub">
+                              {def.label}
+                              {signedTier ? ` · ${signedTier.label} Rate` : ''}
+                            </div>
+                            <div className="entity-card-sub">
+                              Happiness: <strong>{Math.round(horse?.needs.happiness ?? 0)}%</strong>{' '}
+                              (min {c.minHappiness}%) · Active {c.monthsActive} mo
+                              {c.unhappyDays > 0 && (
+                                <span style={{ color: '#c43e2f', fontWeight: 700 }}>
+                                  {' '}· ⚠️ Unhappy {c.unhappyDays}/4d
+                                </span>
+                              )}
+                            </div>
+                            {c.lastDissatisfactionReason && (
+                              <div
+                                className="entity-card-sub"
+                                style={{ color: '#9e2e24', fontStyle: 'italic', marginTop: 2 }}
+                              >
+                                {c.lastDissatisfactionReason}
+                              </div>
+                            )}
+                          </div>
+                          <div className="price-badge">${c.monthlyFee}/mo</div>
+                        </div>
+                        <div className="entity-card-actions">
+                          {horse && (
+                            <button
+                              className="rct-btn"
+                              onClick={() => {
+                                onInspectHorse(horse.id);
+                                onClose();
+                              }}
+                            >
+                              🔍 Inspect &amp; Assign
+                            </button>
+                          )}
+                          {confirming ? (
+                            <>
+                              <button
+                                className="rct-btn danger"
+                                onClick={() => {
+                                  setConfirmCancelId(null);
+                                  onCancelBoarding(c.id);
+                                }}
+                              >
+                                Confirm End (-15 Rep)
+                              </button>
+                              <button
+                                className="rct-btn"
+                                onClick={() => setConfirmCancelId(null)}
+                              >
+                                Keep
+                              </button>
+                            </>
+                          ) : (
+                            <button
+                              className="rct-btn danger"
+                              onClick={() => setConfirmCancelId(c.id)}
+                              title="Ending a boarding contract early reduces Estate Reputation by 15"
+                            >
+                              End Contract (-15 Rep)
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {(world.recentBoarderDepartures?.length ?? 0) > 0 && (
+                <div className="entity-card" style={{ marginBottom: 14, borderColor: '#b85a4a', background: '#fbf0ec' }}>
+                  <div className="entity-card-title" style={{ color: '#8f2c20', marginBottom: 6 }}>
+                    🚪 Recent Boarder Departures
+                  </div>
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 5 }}>
+                    {world.recentBoarderDepartures!.slice(0, 4).map((dep) => (
+                      <div key={dep.id} style={{ fontSize: 11.5, color: '#5c2c23' }}>
+                        <strong>[{dep.dayStamp}] {dep.ownerName}</strong> ({dep.horseName},{' '}
+                        <strong>{dep.reputationDelta} Rep</strong>): <em>{dep.thought}</em>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: 8,
+                  marginBottom: 8,
+                }}
+              >
+                <strong>
+                  Prospective Boarder Inquiries ({world.boardingInquiries?.length ?? 0})
+                </strong>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span
+                    style={{ fontSize: 11, color: '#3b5c43', fontWeight: 600 }}
+                    title={`Prospective boarder inquiries passively rotate every ${BOARDING_PASSIVE_INTERVAL_DAYS} days`}
+                  >
+                    New inquiries in{' '}
+                    {getDaysUntilBoardingRefresh(world) <= 1
+                      ? '1d'
+                      : `${getDaysUntilBoardingRefresh(world)}d`}
+                  </span>
+                  <button
+                    className="rct-btn"
+                    onClick={onRefreshInquiries}
+                    disabled={world.cash < BOARDING_REFRESH_COST}
+                    title={`Pay $${BOARDING_REFRESH_COST} to advertise locally and immediately refresh all boarder inquiries`}
+                  >
+                    🔄 Refresh All (${BOARDING_REFRESH_COST})
+                  </button>
+                </div>
+              </div>
+              <div className="listing-grid">
+                {(world.boardingInquiries ?? []).map((inq) => {
+                  const def = BOARDING_TIER_DEFS[inq.tier];
+                  const minHappy = inq.minHappiness ?? def.minHappiness;
+                  const temperamentTag =
+                    minHappy <= def.minHappiness - 3
+                      ? ' · Easygoing'
+                      : minHappy >= def.minHappiness + 3
+                        ? ' · Particular'
+                        : '';
+                  return (
+                    <div key={inq.id} className="entity-card">
+                      <div className="entity-card-head">
+                        <HorsePortrait horse={inq.horse} width={60} height={44} />
+                        <div style={{ flex: 1 }}>
+                          <div className="entity-card-title">{inq.ownerName}</div>
+                          <div className="entity-card-sub">
+                            Horse: <strong>{inq.horse.name}</strong> ({inq.horse.appearance.label})
+                          </div>
+                          <div className="entity-card-sub">
+                            <strong>{def.label}</strong> ({def.wantsStall ? 'Stall + Pasture' : 'Pasture Only'}) — {inq.notes}
+                          </div>
+                          <div className="entity-card-sub">
+                            Min Happiness: <strong>{minHappy}%</strong>
+                            {temperamentTag}
+                          </div>
+                        </div>
+                        <div className="price-badge">${inq.monthlyFee}/mo</div>
+                      </div>
+                      <div className="entity-card-actions">
+                        <button
+                          className="rct-btn active-accent"
+                          onClick={() => onAcceptBoarding(inq.id)}
+                        >
+                          Accept Boarder (+${Math.round(inq.monthlyFee * 0.5)} deposit)
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          ) : world.horses.length === 0 ? (
+            <div className="empty-state">
+              You don't have any horses yet! Switch to <strong>Market</strong> to buy your first
+              horse, or accept a client in <strong>Boarders</strong>.
+            </div>
+          ) : (
+            <div>
+              <div className="pill-row" style={{ marginBottom: 10 }}>
+                <button
+                  className={`pill-chip ${herdFilter === 'all' ? 'active' : ''}`}
+                  onClick={() => setHerdFilter('all')}
+                >
+                  All ({world.horses.length})
+                </button>
+                <button
+                  className={`pill-chip ${herdFilter === 'owned' ? 'active' : ''}`}
+                  onClick={() => setHerdFilter('owned')}
+                >
+                  Owned ({world.horses.filter((h) => !h.isBoarded).length})
+                </button>
+                <button
+                  className={`pill-chip ${herdFilter === 'boarded' ? 'active' : ''}`}
+                  onClick={() => setHerdFilter('boarded')}
+                >
+                  🤝 Boarded ({world.horses.filter((h) => h.isBoarded).length})
+                </button>
+              </div>
+              <div className="listing-grid">
+                {world.horses
+                  .filter((h) =>
+                    herdFilter === 'owned'
+                      ? !h.isBoarded
+                      : herdFilter === 'boarded'
+                        ? Boolean(h.isBoarded)
+                        : true
+                  )
+                  .map((h) => {
+                    const breed = BREED_DEFS[h.breed];
+                    const contract = h.isBoarded
+                      ? world.boardingContracts?.find((c) => c.horseId === h.id)
+                      : undefined;
+                    return (
+                      <div key={h.id} className="entity-card">
+                        <div className="entity-card-head">
+                          <HorsePortrait horse={h} />
+                          <div style={{ flex: 1 }}>
+                            <div className="entity-card-title">
+                              {h.name}
+                              {h.isBoarded && (
+                                <span
+                                  style={{
+                                    marginLeft: 6,
+                                    fontSize: 10,
+                                    fontWeight: 700,
+                                    padding: '1px 5px',
+                                    borderRadius: 3,
+                                    background: '#e7dcc2',
+                                    border: '1px solid #9e8a62',
+                                    color: '#5c4623',
+                                  }}
+                                >
+                                  🤝 Boarded
+                                </span>
+                              )}
+                            </div>
+                            <div className="entity-card-sub">
+                              {breed.label} · {h.appearance.label}
+                              {h.isBoarded && h.ownerName ? ` · Owner: ${h.ownerName}` : ''}
+                            </div>
+                            <div className="entity-card-sub">
+                              Status:{' '}
+                              <strong
+                                style={{
+                                  color: h.condition === 'healthy' ? '#246b34' : '#a6382d',
+                                }}
+                              >
+                                {formatTrait(h.condition)}
+                              </strong>
+                              {(h.restDaysRemaining ?? 0) > 0 && (
+                                <span style={{ color: '#9c4d14', fontWeight: 700 }}>
+                                  {' '}· 🛌 {h.restDaysRemaining}d Rest
+                                </span>
+                              )}{' '}
+                              · Happy {Math.round(h.needs.happiness)}%
+                            </div>
+                          </div>
+                          {h.isBoarded ? (
+                            <div
+                              className="price-badge"
+                              style={{ background: '#4b6575' }}
+                              title="Monthly boarding fee paid by this client"
+                            >
+                              {contract ? `$${contract.monthlyFee}/mo` : 'Boarded'}
+                            </div>
+                          ) : (
+                            <div className="price-badge">${h.marketValue.toLocaleString()}</div>
+                          )}
+                        </div>
+
+                        <div className="mini-stats">
+                          <span title="Fullness: restored by grazing in healthy pasture, hay feeders, and barn meals.">
+                            Hunger {Math.round(h.needs.hunger)}%
+                          </span>
+                          <span title="Hydration: restored by water troughs and heated auto-waterers.">
+                            Thirst {Math.round(h.needs.thirst)}%
+                          </span>
+                          <span title="Hoof condition: wears during activity; trimmed & shod by a Farrier.">
+                            Hooves {Math.round(h.needs.hooves)}%
+                          </span>
+                          <span title="Coat cleanliness: improved by Stablehands grooming & wash bays.">
+                            Groom {Math.round(h.needs.grooming)}%
+                          </span>
+                          <span title="Overall wellness: protected by clean stalls, good nutrition, and Veterinarians.">
+                            Health {Math.round(h.needs.health)}%
+                          </span>
+                          <span title="Stamina for lessons, trails & shows: restored by rest, Alfalfa, and grain.">
+                            Energy {Math.round(h.needs.energy)}%
+                          </span>
+                        </div>
+
+                        <div className="entity-card-actions">
+                          <button
+                            className="rct-btn"
+                            onClick={() => {
+                              onInspectHorse(h.id);
+                              onClose();
+                            }}
+                          >
+                            🔍 Inspect &amp; Assign
+                          </button>
+                          {h.isBoarded ? (
+                            contract ? (
+                              confirmCancelId === contract.id ? (
+                                <>
+                                  <button
+                                    className="rct-btn danger"
+                                    onClick={() => {
+                                      setConfirmCancelId(null);
+                                      onCancelBoarding(contract.id);
+                                    }}
+                                  >
+                                    Confirm End (-15 Rep)
+                                  </button>
+                                  <button
+                                    className="rct-btn"
+                                    onClick={() => setConfirmCancelId(null)}
+                                  >
+                                    Keep
+                                  </button>
+                                </>
+                              ) : (
+                                <button
+                                  className="rct-btn danger"
+                                  onClick={() => setConfirmCancelId(contract.id)}
+                                  title="Ending a boarding contract early reduces Estate Reputation by 15"
+                                >
+                                  End Contract (-15 Rep)
+                                </button>
+                              )
+                            ) : (
+                              <button
+                                className="rct-btn"
+                                onClick={() => setTab('boarding')}
+                              >
+                                Manage Boarding
+                              </button>
+                            )
+                          ) : (
+                            <button
+                              className="rct-btn danger"
+                              onClick={() => onSellHorse(h.id)}
+                            >
+                              Sell (${h.marketValue.toLocaleString()})
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+              </div>
             </div>
           )}
         </div>

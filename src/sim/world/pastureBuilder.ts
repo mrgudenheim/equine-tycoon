@@ -427,6 +427,21 @@ export function recomputePastures(world: WorldState): PastureFacility[] {
         );
       }
 
+      const pastureHorses = (world.horses ?? []).filter((h) => h.assignedPastureId === id);
+      const hasAdultStallion = pastureHorses.some((h) => h.sex === 'stallion' && h.ageYears >= 3);
+      const hasAdultMare = pastureHorses.some((h) => h.sex === 'mare' && h.ageYears >= 3);
+      if (hasAdultStallion && hasAdultMare) {
+        warnings.push(
+          '⚠️ Stallion & Mare sharing pasture! High risk of accidental breeding, vet bills, scuffle injuries & fence damage — separate or geld the stallion.'
+        );
+      }
+      const hotCount = pastureHorses.filter((h) => h.effectiveTemperament < 42).length;
+      if (hotCount > 0 && pastureHorses.length > 1) {
+        warnings.push(
+          `⚠️ ${hotCount} hot-tempered horse${hotCount > 1 ? 's' : ''} in this pasture increases injury risk for pasture mates — reduce grain or add Calming supplement.`
+        );
+      }
+
       detected.push({
         id,
         name,

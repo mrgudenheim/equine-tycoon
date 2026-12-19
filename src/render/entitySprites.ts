@@ -246,96 +246,96 @@ const HORSE_RIDER_FRAME_ANCHORS: Record<
   string,
   { seatU: number; seatV: number; bitU: number; bitV: number }
 > = {
-  // Front-3/4 8-frame walk cycle
-  horse_walk_0: { seatU: 0.52, seatV: 0.30, bitU: 0.91, bitV: 0.31 },
-  horse_walk_1: { seatU: 0.52, seatV: 0.29, bitU: 0.91, bitV: 0.30 },
-  horse_walk_2: { seatU: 0.52, seatV: 0.30, bitU: 0.91, bitV: 0.31 },
-  horse_walk_3: { seatU: 0.52, seatV: 0.31, bitU: 0.91, bitV: 0.32 },
-  horse_walk_4: { seatU: 0.52, seatV: 0.30, bitU: 0.91, bitV: 0.31 },
-  horse_walk_5: { seatU: 0.52, seatV: 0.30, bitU: 0.91, bitV: 0.31 },
-  horse_walk_6: { seatU: 0.52, seatV: 0.31, bitU: 0.91, bitV: 0.32 },
-  horse_walk_7: { seatU: 0.52, seatV: 0.31, bitU: 0.91, bitV: 0.32 },
-  // Back-3/4 8-frame walk cycle
-  horse_back_walk_0: { seatU: 0.52, seatV: 0.33, bitU: 0.89, bitV: 0.22 },
-  horse_back_walk_1: { seatU: 0.52, seatV: 0.32, bitU: 0.89, bitV: 0.21 },
-  horse_back_walk_2: { seatU: 0.53, seatV: 0.32, bitU: 0.89, bitV: 0.21 },
-  horse_back_walk_3: { seatU: 0.53, seatV: 0.32, bitU: 0.89, bitV: 0.22 },
-  horse_back_walk_4: { seatU: 0.53, seatV: 0.33, bitU: 0.89, bitV: 0.22 },
-  horse_back_walk_5: { seatU: 0.53, seatV: 0.33, bitU: 0.89, bitV: 0.22 },
-  horse_back_walk_6: { seatU: 0.53, seatV: 0.33, bitU: 0.89, bitV: 0.22 },
-  horse_back_walk_7: { seatU: 0.53, seatV: 0.33, bitU: 0.89, bitV: 0.22 },
-  // Front-3/4 8-frame trot cycle (subtle vertical suspension tracking on frames 3 & 7)
-  horse_trot_0: { seatU: 0.52, seatV: 0.30, bitU: 0.92, bitV: 0.30 },
-  horse_trot_1: { seatU: 0.52, seatV: 0.30, bitU: 0.92, bitV: 0.30 },
-  horse_trot_2: { seatU: 0.52, seatV: 0.29, bitU: 0.92, bitV: 0.29 },
-  horse_trot_3: { seatU: 0.53, seatV: 0.29, bitU: 0.92, bitV: 0.28 },
-  horse_trot_4: { seatU: 0.52, seatV: 0.30, bitU: 0.92, bitV: 0.30 },
-  horse_trot_5: { seatU: 0.52, seatV: 0.30, bitU: 0.92, bitV: 0.30 },
-  horse_trot_6: { seatU: 0.52, seatV: 0.29, bitU: 0.92, bitV: 0.29 },
-  horse_trot_7: { seatU: 0.53, seatV: 0.29, bitU: 0.92, bitV: 0.28 },
-  // Back-3/4 8-frame trot cycle
-  horse_back_trot_0: { seatU: 0.53, seatV: 0.33, bitU: 0.89, bitV: 0.22 },
-  horse_back_trot_1: { seatU: 0.53, seatV: 0.33, bitU: 0.89, bitV: 0.22 },
-  horse_back_trot_2: { seatU: 0.53, seatV: 0.32, bitU: 0.90, bitV: 0.21 },
-  horse_back_trot_3: { seatU: 0.54, seatV: 0.32, bitU: 0.90, bitV: 0.21 },
-  horse_back_trot_4: { seatU: 0.53, seatV: 0.33, bitU: 0.89, bitV: 0.22 },
-  horse_back_trot_5: { seatU: 0.53, seatV: 0.33, bitU: 0.89, bitV: 0.22 },
-  horse_back_trot_6: { seatU: 0.54, seatV: 0.32, bitU: 0.90, bitV: 0.21 },
-  horse_back_trot_7: { seatU: 0.54, seatV: 0.32, bitU: 0.90, bitV: 0.21 },
-  // Front-3/4 8-frame collected 3-beat canter cycle
-  horse_canter_0: { seatU: 0.52, seatV: 0.29, bitU: 0.92, bitV: 0.29 },
-  horse_canter_1: { seatU: 0.52, seatV: 0.28, bitU: 0.92, bitV: 0.28 },
-  horse_canter_2: { seatU: 0.53, seatV: 0.29, bitU: 0.92, bitV: 0.29 },
-  horse_canter_3: { seatU: 0.53, seatV: 0.29, bitU: 0.92, bitV: 0.29 },
-  horse_canter_4: { seatU: 0.52, seatV: 0.29, bitU: 0.92, bitV: 0.29 },
-  horse_canter_5: { seatU: 0.53, seatV: 0.28, bitU: 0.92, bitV: 0.28 },
-  horse_canter_6: { seatU: 0.53, seatV: 0.28, bitU: 0.92, bitV: 0.28 },
-  horse_canter_7: { seatU: 0.53, seatV: 0.29, bitU: 0.92, bitV: 0.29 },
-  // Back-3/4 8-frame collected 3-beat canter cycle
-  horse_back_canter_0: { seatU: 0.53, seatV: 0.33, bitU: 0.89, bitV: 0.22 },
-  horse_back_canter_1: { seatU: 0.53, seatV: 0.32, bitU: 0.89, bitV: 0.21 },
-  horse_back_canter_2: { seatU: 0.53, seatV: 0.32, bitU: 0.89, bitV: 0.21 },
-  horse_back_canter_3: { seatU: 0.53, seatV: 0.32, bitU: 0.89, bitV: 0.22 },
-  horse_back_canter_4: { seatU: 0.53, seatV: 0.33, bitU: 0.89, bitV: 0.22 },
-  horse_back_canter_5: { seatU: 0.54, seatV: 0.32, bitU: 0.90, bitV: 0.21 },
-  horse_back_canter_6: { seatU: 0.54, seatV: 0.31, bitU: 0.90, bitV: 0.21 },
-  horse_back_canter_7: { seatU: 0.54, seatV: 0.32, bitU: 0.90, bitV: 0.21 },
-  // Front-3/4 8-frame 4-beat flat-out low-neck Derby gallop cycle (saddle flush on spine topline)
-  horse_gallop_0: { seatU: 0.54, seatV: 0.17, bitU: 0.92, bitV: 0.31 },
-  horse_gallop_1: { seatU: 0.54, seatV: 0.16, bitU: 0.92, bitV: 0.32 },
-  horse_gallop_2: { seatU: 0.54, seatV: 0.16, bitU: 0.92, bitV: 0.32 },
-  horse_gallop_3: { seatU: 0.54, seatV: 0.15, bitU: 0.92, bitV: 0.32 },
-  horse_gallop_4: { seatU: 0.54, seatV: 0.15, bitU: 0.92, bitV: 0.33 },
-  horse_gallop_5: { seatU: 0.55, seatV: 0.14, bitU: 0.93, bitV: 0.34 },
-  horse_gallop_6: { seatU: 0.56, seatV: 0.15, bitU: 0.93, bitV: 0.38 },
-  horse_gallop_7: { seatU: 0.54, seatV: 0.14, bitU: 0.92, bitV: 0.33 },
-  // Back-3/4 8-frame 4-beat flat-out low-neck Derby gallop cycle (saddle flush on spine topline)
-  horse_back_gallop_0: { seatU: 0.56, seatV: 0.18, bitU: 0.92, bitV: 0.25 },
-  horse_back_gallop_1: { seatU: 0.56, seatV: 0.20, bitU: 0.92, bitV: 0.25 },
-  horse_back_gallop_2: { seatU: 0.56, seatV: 0.20, bitU: 0.92, bitV: 0.25 },
-  horse_back_gallop_3: { seatU: 0.56, seatV: 0.19, bitU: 0.92, bitV: 0.24 },
-  horse_back_gallop_4: { seatU: 0.56, seatV: 0.20, bitU: 0.92, bitV: 0.26 },
-  horse_back_gallop_5: { seatU: 0.57, seatV: 0.21, bitU: 0.93, bitV: 0.27 },
-  horse_back_gallop_6: { seatU: 0.58, seatV: 0.19, bitU: 0.93, bitV: 0.27 },
-  horse_back_gallop_7: { seatU: 0.56, seatV: 0.18, bitU: 0.92, bitV: 0.25 },
-  // Front-3/4 8-stage jumping arc (Phase 3: approach -> takeoff -> liftoff -> ascent -> bascule -> descent -> touchdown -> recovery)
-  horse_jump_0: { seatU: 0.52, seatV: 0.25, bitU: 0.90, bitV: 0.36 },
-  horse_jump_1: { seatU: 0.50, seatV: 0.32, bitU: 0.89, bitV: 0.26 },
-  horse_jump_2: { seatU: 0.49, seatV: 0.32, bitU: 0.90, bitV: 0.24 },
-  horse_jump_3: { seatU: 0.50, seatV: 0.30, bitU: 0.91, bitV: 0.24 },
-  horse_jump_4: { seatU: 0.52, seatV: 0.23, bitU: 0.92, bitV: 0.38 },
-  horse_jump_5: { seatU: 0.49, seatV: 0.23, bitU: 0.91, bitV: 0.42 },
-  horse_jump_6: { seatU: 0.49, seatV: 0.24, bitU: 0.91, bitV: 0.36 },
-  horse_jump_7: { seatU: 0.51, seatV: 0.28, bitU: 0.91, bitV: 0.34 },
-  // Back-3/4 8-stage jumping arc (Phase 3: full 8-stage phase parity)
-  horse_back_jump_0: { seatU: 0.53, seatV: 0.32, bitU: 0.90, bitV: 0.28 },
-  horse_back_jump_1: { seatU: 0.52, seatV: 0.32, bitU: 0.90, bitV: 0.24 },
-  horse_back_jump_2: { seatU: 0.51, seatV: 0.31, bitU: 0.90, bitV: 0.22 },
-  horse_back_jump_3: { seatU: 0.52, seatV: 0.30, bitU: 0.91, bitV: 0.23 },
-  horse_back_jump_4: { seatU: 0.53, seatV: 0.24, bitU: 0.92, bitV: 0.34 },
-  horse_back_jump_5: { seatU: 0.50, seatV: 0.22, bitU: 0.91, bitV: 0.42 },
-  horse_back_jump_6: { seatU: 0.51, seatV: 0.23, bitU: 0.91, bitV: 0.35 },
-  horse_back_jump_7: { seatU: 0.52, seatV: 0.27, bitU: 0.91, bitV: 0.29 },
+  // Front-3/4 8-frame walk cycle (2:1 iso +26.57 deg)
+  horse_walk_0: { seatU: 0.50, seatV: 0.20, bitU: 0.89, bitV: 0.40 },
+  horse_walk_1: { seatU: 0.50, seatV: 0.20, bitU: 0.89, bitV: 0.40 },
+  horse_walk_2: { seatU: 0.50, seatV: 0.20, bitU: 0.89, bitV: 0.40 },
+  horse_walk_3: { seatU: 0.50, seatV: 0.20, bitU: 0.89, bitV: 0.41 },
+  horse_walk_4: { seatU: 0.50, seatV: 0.20, bitU: 0.89, bitV: 0.39 },
+  horse_walk_5: { seatU: 0.50, seatV: 0.20, bitU: 0.89, bitV: 0.40 },
+  horse_walk_6: { seatU: 0.50, seatV: 0.21, bitU: 0.89, bitV: 0.41 },
+  horse_walk_7: { seatU: 0.50, seatV: 0.20, bitU: 0.89, bitV: 0.41 },
+  // Back-3/4 8-frame walk cycle (2:1 iso -26.57 deg)
+  horse_back_walk_0: { seatU: 0.51, seatV: 0.34, bitU: 0.86, bitV: 0.21 },
+  horse_back_walk_1: { seatU: 0.51, seatV: 0.33, bitU: 0.86, bitV: 0.20 },
+  horse_back_walk_2: { seatU: 0.51, seatV: 0.33, bitU: 0.86, bitV: 0.20 },
+  horse_back_walk_3: { seatU: 0.51, seatV: 0.34, bitU: 0.86, bitV: 0.21 },
+  horse_back_walk_4: { seatU: 0.51, seatV: 0.33, bitU: 0.86, bitV: 0.20 },
+  horse_back_walk_5: { seatU: 0.51, seatV: 0.33, bitU: 0.86, bitV: 0.20 },
+  horse_back_walk_6: { seatU: 0.51, seatV: 0.34, bitU: 0.86, bitV: 0.21 },
+  horse_back_walk_7: { seatU: 0.51, seatV: 0.33, bitU: 0.86, bitV: 0.20 },
+  // Front-3/4 8-frame trot cycle (2:1 iso +26.57 deg)
+  horse_trot_0: { seatU: 0.53, seatV: 0.22, bitU: 0.90, bitV: 0.34 },
+  horse_trot_1: { seatU: 0.53, seatV: 0.21, bitU: 0.90, bitV: 0.34 },
+  horse_trot_2: { seatU: 0.53, seatV: 0.21, bitU: 0.90, bitV: 0.33 },
+  horse_trot_3: { seatU: 0.54, seatV: 0.21, bitU: 0.91, bitV: 0.35 },
+  horse_trot_4: { seatU: 0.53, seatV: 0.22, bitU: 0.90, bitV: 0.34 },
+  horse_trot_5: { seatU: 0.53, seatV: 0.21, bitU: 0.90, bitV: 0.34 },
+  horse_trot_6: { seatU: 0.53, seatV: 0.21, bitU: 0.90, bitV: 0.33 },
+  horse_trot_7: { seatU: 0.54, seatV: 0.21, bitU: 0.91, bitV: 0.35 },
+  // Back-3/4 8-frame trot cycle (2:1 iso -26.57 deg)
+  horse_back_trot_0: { seatU: 0.51, seatV: 0.35, bitU: 0.85, bitV: 0.23 },
+  horse_back_trot_1: { seatU: 0.51, seatV: 0.34, bitU: 0.85, bitV: 0.23 },
+  horse_back_trot_2: { seatU: 0.51, seatV: 0.34, bitU: 0.85, bitV: 0.22 },
+  horse_back_trot_3: { seatU: 0.52, seatV: 0.36, bitU: 0.85, bitV: 0.24 },
+  horse_back_trot_4: { seatU: 0.51, seatV: 0.35, bitU: 0.85, bitV: 0.23 },
+  horse_back_trot_5: { seatU: 0.51, seatV: 0.34, bitU: 0.85, bitV: 0.22 },
+  horse_back_trot_6: { seatU: 0.51, seatV: 0.34, bitU: 0.85, bitV: 0.23 },
+  horse_back_trot_7: { seatU: 0.52, seatV: 0.36, bitU: 0.85, bitV: 0.24 },
+  // Front-3/4 8-frame collected 3-beat canter cycle (2:1 iso +26.57 deg)
+  horse_canter_0: { seatU: 0.50, seatV: 0.21, bitU: 0.89, bitV: 0.37 },
+  horse_canter_1: { seatU: 0.51, seatV: 0.20, bitU: 0.89, bitV: 0.39 },
+  horse_canter_2: { seatU: 0.51, seatV: 0.18, bitU: 0.89, bitV: 0.40 },
+  horse_canter_3: { seatU: 0.51, seatV: 0.18, bitU: 0.89, bitV: 0.42 },
+  horse_canter_4: { seatU: 0.50, seatV: 0.19, bitU: 0.89, bitV: 0.40 },
+  horse_canter_5: { seatU: 0.51, seatV: 0.20, bitU: 0.89, bitV: 0.39 },
+  horse_canter_6: { seatU: 0.51, seatV: 0.24, bitU: 0.89, bitV: 0.42 },
+  horse_canter_7: { seatU: 0.51, seatV: 0.19, bitU: 0.89, bitV: 0.41 },
+  // Back-3/4 8-frame collected 3-beat canter cycle (2:1 iso -26.57 deg)
+  horse_back_canter_0: { seatU: 0.51, seatV: 0.34, bitU: 0.85, bitV: 0.24 },
+  horse_back_canter_1: { seatU: 0.51, seatV: 0.37, bitU: 0.85, bitV: 0.26 },
+  horse_back_canter_2: { seatU: 0.51, seatV: 0.35, bitU: 0.85, bitV: 0.24 },
+  horse_back_canter_3: { seatU: 0.51, seatV: 0.35, bitU: 0.85, bitV: 0.24 },
+  horse_back_canter_4: { seatU: 0.51, seatV: 0.34, bitU: 0.85, bitV: 0.25 },
+  horse_back_canter_5: { seatU: 0.51, seatV: 0.38, bitU: 0.85, bitV: 0.26 },
+  horse_back_canter_6: { seatU: 0.51, seatV: 0.38, bitU: 0.85, bitV: 0.26 },
+  horse_back_canter_7: { seatU: 0.51, seatV: 0.35, bitU: 0.85, bitV: 0.23 },
+  // Front-3/4 8-frame 4-beat flat-out low-neck Derby gallop cycle (2:1 iso +26.57 deg)
+  horse_gallop_0: { seatU: 0.53, seatV: 0.14, bitU: 0.91, bitV: 0.40 },
+  horse_gallop_1: { seatU: 0.53, seatV: 0.16, bitU: 0.91, bitV: 0.38 },
+  horse_gallop_2: { seatU: 0.53, seatV: 0.15, bitU: 0.91, bitV: 0.38 },
+  horse_gallop_3: { seatU: 0.55, seatV: 0.19, bitU: 0.91, bitV: 0.45 },
+  horse_gallop_4: { seatU: 0.53, seatV: 0.17, bitU: 0.91, bitV: 0.40 },
+  horse_gallop_5: { seatU: 0.55, seatV: 0.19, bitU: 0.91, bitV: 0.42 },
+  horse_gallop_6: { seatU: 0.56, seatV: 0.24, bitU: 0.92, bitV: 0.52 },
+  horse_gallop_7: { seatU: 0.53, seatV: 0.14, bitU: 0.91, bitV: 0.40 },
+  // Back-3/4 8-frame 4-beat Derby gallop cycle (2:1 iso -26.57 deg)
+  horse_back_gallop_0: { seatU: 0.54, seatV: 0.30, bitU: 0.87, bitV: 0.23 },
+  horse_back_gallop_1: { seatU: 0.54, seatV: 0.30, bitU: 0.87, bitV: 0.22 },
+  horse_back_gallop_2: { seatU: 0.54, seatV: 0.30, bitU: 0.87, bitV: 0.23 },
+  horse_back_gallop_3: { seatU: 0.55, seatV: 0.27, bitU: 0.88, bitV: 0.21 },
+  horse_back_gallop_4: { seatU: 0.55, seatV: 0.27, bitU: 0.88, bitV: 0.21 },
+  horse_back_gallop_5: { seatU: 0.56, seatV: 0.25, bitU: 0.85, bitV: 0.22 },
+  horse_back_gallop_6: { seatU: 0.54, seatV: 0.30, bitU: 0.87, bitV: 0.23 },
+  horse_back_gallop_7: { seatU: 0.54, seatV: 0.30, bitU: 0.87, bitV: 0.24 },
+  // Front-3/4 8-stage jumping arc (2:1 iso +26.57 deg)
+  horse_jump_0: { seatU: 0.52, seatV: 0.20, bitU: 0.92, bitV: 0.42 },
+  horse_jump_1: { seatU: 0.50, seatV: 0.28, bitU: 0.92, bitV: 0.34 },
+  horse_jump_2: { seatU: 0.49, seatV: 0.32, bitU: 0.91, bitV: 0.27 },
+  horse_jump_3: { seatU: 0.50, seatV: 0.30, bitU: 0.92, bitV: 0.26 },
+  horse_jump_4: { seatU: 0.51, seatV: 0.23, bitU: 0.93, bitV: 0.41 },
+  horse_jump_5: { seatU: 0.48, seatV: 0.23, bitU: 0.92, bitV: 0.44 },
+  horse_jump_6: { seatU: 0.48, seatV: 0.25, bitU: 0.90, bitV: 0.38 },
+  horse_jump_7: { seatU: 0.51, seatV: 0.21, bitU: 0.92, bitV: 0.38 },
+  // Back-3/4 8-stage jumping arc (2:1 iso -26.57 deg)
+  horse_back_jump_0: { seatU: 0.51, seatV: 0.36, bitU: 0.85, bitV: 0.28 },
+  horse_back_jump_1: { seatU: 0.51, seatV: 0.37, bitU: 0.86, bitV: 0.25 },
+  horse_back_jump_2: { seatU: 0.53, seatV: 0.33, bitU: 0.86, bitV: 0.24 },
+  horse_back_jump_3: { seatU: 0.52, seatV: 0.28, bitU: 0.86, bitV: 0.26 },
+  horse_back_jump_4: { seatU: 0.53, seatV: 0.22, bitU: 0.87, bitV: 0.39 },
+  horse_back_jump_5: { seatU: 0.51, seatV: 0.21, bitU: 0.88, bitV: 0.38 },
+  horse_back_jump_6: { seatU: 0.51, seatV: 0.23, bitU: 0.88, bitV: 0.34 },
+  horse_back_jump_7: { seatU: 0.51, seatV: 0.34, bitU: 0.86, bitV: 0.25 },
 };
 
 const HORSE_INK = STORYBOOK_INK_PRIMARY;
@@ -2262,7 +2262,7 @@ export function drawHorseSprite(
       : worldScale;
 
   const isoDepth = isPortrait ? 0.35 : 1.0;
-  const shadowAngle = (facingAway ? -0.38 : 0.38) * isoDepth;
+  const shadowAngle = (facingAway ? -0.4636 : 0.4636) * isoDepth;
 
   ctx.save();
   ctx.translate(sx, sy);
@@ -3823,7 +3823,7 @@ export function drawTestRiderSprite(
           ? 'trot'
           : 'walk';
 
-  const shadowAngle = facingAway ? -0.38 : 0.38;
+  const shadowAngle = facingAway ? -0.4636 : 0.4636;
 
   const animPhase = renderAnimPhase ?? rider.animPhase;
   let riderSeedHash = 0;

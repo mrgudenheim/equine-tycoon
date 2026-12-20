@@ -196,10 +196,31 @@ void main() {
   vec2 uv01 = (clamp(base + vec2(0.0, 1.0), vec2(0.0), vec2(uMapSize - 1.0)) + 0.5) / uMapSize;
   vec2 uv11 = (clamp(base + vec2(1.0, 1.0), vec2(0.0), vec2(uMapSize - 1.0)) + 0.5) / uMapSize;
 
-  float id00 = floor(texture2D(uSurfaceMap, uv00).r * 255.0 + 0.5);
-  float id10 = floor(texture2D(uSurfaceMap, uv10).r * 255.0 + 0.5);
-  float id01 = floor(texture2D(uSurfaceMap, uv01).r * 255.0 + 0.5);
-  float id11 = floor(texture2D(uSurfaceMap, uv11).r * 255.0 + 0.5);
+  vec4 meta00 = texture2D(uSurfaceMap, uv00);
+  vec4 meta10 = texture2D(uSurfaceMap, uv10);
+  vec4 meta01 = texture2D(uSurfaceMap, uv01);
+  vec4 meta11 = texture2D(uSurfaceMap, uv11);
+
+  float id00 = floor(meta00.r * 255.0 + 0.5);
+  float id10 = floor(meta10.r * 255.0 + 0.5);
+  float id01 = floor(meta01.r * 255.0 + 0.5);
+  float id11 = floor(meta11.r * 255.0 + 0.5);
+
+  // Smoothly blend grass metadata (.g height, .b grazingHealth, .a manure) across neighboring grass tiles
+  // with organic watercolor brush wobble so browner grazed pasture grass blends seamlessly around fixtures!
+  vec2 metaF = clamp(f + vec2(noiseBrush.b - 0.5, noiseBrush.g - 0.5) * 0.24, 0.0, 1.0);
+  float mw00 = (1.0 - metaF.x) * (1.0 - metaF.y);
+  float mw10 = metaF.x * (1.0 - metaF.y);
+  float mw01 = (1.0 - metaF.x) * metaF.y;
+  float mw11 = metaF.x * metaF.y;
+  float gW00 = id00 < 0.5 ? mw00 : 0.0;
+  float gW10 = id10 < 0.5 ? mw10 : 0.0;
+  float gW01 = id01 < 0.5 ? mw01 : 0.0;
+  float gW11 = id11 < 0.5 ? mw11 : 0.0;
+  float gWTotal = gW00 + gW10 + gW01 + gW11;
+  vec4 grassMeta = gWTotal > 0.001
+    ? (meta00 * gW00 + meta10 * gW10 + meta01 * gW01 + meta11 * gW11) / gWTotal
+    : centerMeta;
 
   // Treat water/bridge as riverbed in the terrain pass (water shader overlays cleanly via SDF)
   float m00 = id00 >= 9.5 ? 10.0 : id00;
@@ -212,7 +233,7 @@ void main() {
 
   // FAST PATH (~80%+ of pixels): all 4 neighbors match -> only ONE atlas lookup!
   if (m00 == m10 && m00 == m01 && m00 == m11) {
-    terrainCol = evalSurfaceColor(m00, vWorldPos, vIsoPos, centerMeta, noiseMed);
+    terrainCol = evalSurfaceColor(m00, vWorldPos, vIsoPos, m00 < 0.5 ? grassMeta : centerMeta, noiseMed);
   } else {
     // Organic watercolor brush-perturbed bilinear weights (eliminates diamond seams!)
     float maxCrisp = max(max(surfaceCrispness(m00), surfaceCrispness(m10)),
@@ -251,14 +272,14 @@ void main() {
     if (m11 != domA && m11 != domB && w11 > weightB) { domB = m11; weightB = w11; }
 
     if (domB < 0.0 || weightB < 0.01) {
-      terrainCol = evalSurfaceColor(domA, vWorldPos, vIsoPos, centerMeta, noiseMed);
+      terrainCol = evalSurfaceColor(domA, vWorldPos, vIsoPos, domA < 0.5 ? grassMeta : centerMeta, noiseMed);
     } else {
       float totalW = max(0.001, weightA + weightB);
       float t = clamp(weightB / totalW, 0.0, 1.0);
       // Brush-height bias creates realistic scalloped cobblestones & grass tufts at borders
       float brushMask = smoothstep(0.18, 0.82, t + (noiseBrush.b - 0.5) * mix(0.32, 0.06, maxCrisp));
-      vec3 colA = evalSurfaceColor(domA, vWorldPos, vIsoPos, centerMeta, noiseMed);
-      vec3 colB = evalSurfaceColor(domB, vWorldPos, vIsoPos, centerMeta, noiseMed);
+      vec3 colA = evalSurfaceColor(domA, vWorldPos, vIsoPos, domA < 0.5 ? grassMeta : centerMeta, noiseMed);
+      vec3 colB = evalSurfaceColor(domB, vWorldPos, vIsoPos, domB < 0.5 ? grassMeta : centerMeta, noiseMed);
       terrainCol = mix(colA, colB, brushMask);
       // Subtle watercolor pigment pooling right along the dry surface transition
       edgeRim = 4.0 * brushMask * (1.0 - brushMask) * (1.0 - maxCrisp * 0.6);

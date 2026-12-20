@@ -1,7 +1,7 @@
 import { BIOME_DEFS } from '../../sim/config';
 import { canTileGrowGrass } from '../../sim/systems/maintenance';
 import type { BiomeId, Rotation, SurfaceType, WorldState } from '../../sim/types';
-import { getTileHeightSpan } from '../../sim/world/tileGrid';
+import { getEdge, getTileEdges, getTileHeightSpan } from '../../sim/world/tileGrid';
 import { getWaterFlowField } from '../../sim/world/waterFlow';
 import { ELEV_PX, vertexToIso } from '../isoMath';
 
@@ -262,6 +262,56 @@ function isTileInPondBlock(tiles: WorldState['tiles'], size: number, x: number, 
   );
 }
 
+const CARDINAL_OFFSETS: readonly [number, number, number][] = [
+  [0, -1, 0], // North
+  [1, 0, 1],  // East
+  [0, 1, 2],  // South
+  [-1, 0, 3], // West
+];
+
+/**
+ * Compute visual wear/health (0..100) for a tile's surface metadata texture.
+ * Grass tiles occupied by fixtures/scenery (e.g. hay feeders, troughs, shelters) inherit
+ * surrounding unfenced grazed pasture wear so they blend naturally instead of forming green islands.
+ */
+function computeVisualWearVal(world: WorldState, wx: number, wy: number): number {
+  const { size, tiles } = world;
+  const tile = tiles[wy][wx];
+  if (
+    tile.surface === 'sand' ||
+    tile.surface === 'fiber_sand' ||
+    tile.surface === 'track_dirt' ||
+    tile.surface === 'track_turf'
+  ) {
+    return Math.max(0, Math.min(100, tile.footingQuality ?? 100));
+  }
+  const own = Math.max(0, Math.min(100, tile.grazingHealth ?? 100));
+  if (tile.surface === 'grass' && tile.object !== null && tile.object.type !== 'none') {
+    const edges = getTileEdges(wx, wy);
+    let sum = 0;
+    let count = 0;
+    for (let i = 0; i < CARDINAL_OFFSETS.length; i++) {
+      const [dx, dy, eIdx] = CARDINAL_OFFSETS[i];
+      const nx = wx + dx;
+      const ny = wy + dy;
+      if (nx < 0 || ny < 0 || nx >= size || ny >= size) continue;
+      if (getEdge(world, edges[eIdx]) !== 'none') continue;
+      const nb = tiles[ny][nx];
+      if (nb.surface === 'grass' && (nb.object === null || nb.object.type === 'none')) {
+        sum += Math.max(0, Math.min(100, nb.grazingHealth ?? 100));
+        count++;
+      }
+    }
+    if (count > 0) {
+      const avg = sum / count;
+      if (avg < own) {
+        return own * 0.15 + avg * 0.85;
+      }
+    }
+  }
+  return own;
+}
+
 /**
  * Build compact RGBA data textures describing surface types, pasture/footing wear,
  * smoothed curved water SDF, flow vectors, and steep cliff flags.
@@ -285,13 +335,7 @@ export function buildTerrainSplatBuffers(world: WorldState): TerrainSplatBuffers
       const grassH = canTileGrowGrass(tile)
         ? Math.max(0, Math.min(100, tile.grassHeight ?? 24))
         : 12;
-      const wearVal =
-        tile.surface === 'sand' ||
-        tile.surface === 'fiber_sand' ||
-        tile.surface === 'track_dirt' ||
-        tile.surface === 'track_turf'
-          ? Math.max(0, Math.min(100, tile.footingQuality ?? 100))
-          : Math.max(0, Math.min(100, tile.grazingHealth ?? 100));
+      const wearVal = computeVisualWearVal(world, wx, wy);
       const manure = Math.max(0, Math.min(100, tile.manure ?? 0));
 
       surfaceData[idx4] = id;
@@ -443,13 +487,7 @@ export function buildSurfaceDataOnly(world: WorldState): Uint8Array {
       const grassH = canTileGrowGrass(tile)
         ? Math.max(0, Math.min(100, tile.grassHeight ?? 24))
         : 12;
-      const wearVal =
-        tile.surface === 'sand' ||
-        tile.surface === 'fiber_sand' ||
-        tile.surface === 'track_dirt' ||
-        tile.surface === 'track_turf'
-          ? Math.max(0, Math.min(100, tile.footingQuality ?? 100))
-          : Math.max(0, Math.min(100, tile.grazingHealth ?? 100));
+      const wearVal = computeVisualWearVal(world, wx, wy);
       const manure = Math.max(0, Math.min(100, tile.manure ?? 0));
 
       surfaceData[idx4] = id;

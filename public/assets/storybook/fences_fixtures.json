@@ -10,7 +10,7 @@
       "width": 1008,
       "height": 736,
       "scale": 2,
-      "bytes": 305314
+      "bytes": 320900
     },
     "1x": {
       "file": "fences_fixtures_1x.webp",
@@ -18,7 +18,7 @@
       "width": 504,
       "height": 368,
       "scale": 1,
-      "bytes": 102614
+      "bytes": 108586
     }
   },
   "frames": {
@@ -231,19 +231,8 @@
       "anchorY": 0.72,
       "kind": "structure"
     },
-    "hay_bin": {
-      "x": 168,
-      "y": 524,
-      "w": 116,
-      "h": 114,
-      "logicalW": 50,
-      "logicalH": 49.14,
-      "anchorX": 0.5,
-      "anchorY": 0.78,
-      "kind": "structure"
-    },
     "tack_rack": {
-      "x": 290,
+      "x": 168,
       "y": 524,
       "w": 90,
       "h": 112,
@@ -254,7 +243,7 @@
       "kind": "structure"
     },
     "xc_log": {
-      "x": 386,
+      "x": 264,
       "y": 524,
       "w": 128,
       "h": 112,
@@ -264,8 +253,19 @@
       "anchorY": 0.78,
       "kind": "structure"
     },
+    "hay_bin": {
+      "x": 398,
+      "y": 524,
+      "w": 120,
+      "h": 103,
+      "logicalW": 52,
+      "logicalH": 44.63,
+      "anchorX": 0.5,
+      "anchorY": 0.72,
+      "kind": "structure"
+    },
     "hitching_post": {
-      "x": 520,
+      "x": 524,
       "y": 524,
       "w": 91,
       "h": 96,
@@ -275,8 +275,19 @@
       "anchorY": 0.82,
       "kind": "structure"
     },
+    "hay_bin_med": {
+      "x": 621,
+      "y": 524,
+      "w": 116,
+      "h": 88,
+      "logicalW": 50,
+      "logicalH": 37.93,
+      "anchorX": 0.5,
+      "anchorY": 0.7,
+      "kind": "structure"
+    },
     "auto_waterer": {
-      "x": 617,
+      "x": 743,
       "y": 524,
       "w": 92,
       "h": 85,
@@ -287,7 +298,7 @@
       "kind": "structure"
     },
     "trash_bin": {
-      "x": 715,
+      "x": 841,
       "y": 524,
       "w": 55,
       "h": 82,
@@ -298,7 +309,7 @@
       "kind": "structure"
     },
     "water_trough": {
-      "x": 776,
+      "x": 902,
       "y": 524,
       "w": 86,
       "h": 80,
@@ -309,8 +320,8 @@
       "kind": "structure"
     },
     "bench": {
-      "x": 868,
-      "y": 524,
+      "x": 6,
+      "y": 645,
       "w": 83,
       "h": 80,
       "logicalW": 35.27,
@@ -320,7 +331,7 @@
       "kind": "structure"
     },
     "bench_back": {
-      "x": 6,
+      "x": 95,
       "y": 645,
       "w": 92,
       "h": 78,
@@ -331,7 +342,7 @@
       "kind": "structure"
     },
     "dressage_letters": {
-      "x": 104,
+      "x": 193,
       "y": 645,
       "w": 60,
       "h": 74,
@@ -341,8 +352,30 @@
       "anchorY": 0.82,
       "kind": "structure"
     },
+    "hay_bin_low": {
+      "x": 259,
+      "y": 645,
+      "w": 100,
+      "h": 63,
+      "logicalW": 43,
+      "logicalH": 27.09,
+      "anchorX": 0.5,
+      "anchorY": 0.66,
+      "kind": "structure"
+    },
+    "hay_bin_empty": {
+      "x": 365,
+      "y": 645,
+      "w": 104,
+      "h": 50,
+      "logicalW": 45,
+      "logicalH": 21.63,
+      "anchorX": 0.5,
+      "anchorY": 0.56,
+      "kind": "structure"
+    },
     "manure_pile": {
-      "x": 170,
+      "x": 475,
       "y": 645,
       "w": 64,
       "h": 35,

@@ -6691,7 +6691,19 @@ export function drawTileObject(
       return;
     }
   } else if (type === 'hay_bin') {
-    if (drawIllustratedProp('fences_fixtures', 'hay_bin', 0.62, 10.5, 5.0, false, 0, 3)) {
+    const stock = meta?.hayStock;
+    const bales = stock ? stock.totalBales : 4;
+    const frameName =
+      bales <= 0
+        ? 'hay_bin_empty'
+        : bales === 1
+          ? 'hay_bin_low'
+          : bales <= 3
+            ? 'hay_bin_med'
+            : 'hay_bin';
+    const shadowRx = bales <= 0 ? 0 : bales === 1 ? 9.0 : bales <= 3 ? 10.5 : 11.5;
+    const shadowRy = bales <= 0 ? 0 : bales === 1 ? 4.4 : bales <= 3 ? 5.0 : 5.5;
+    if (drawIllustratedProp('fences_fixtures', frameName, 0.62, shadowRx, shadowRy, false, 0, 2)) {
       return;
     }
   } else if (type === 'tack_rack') {

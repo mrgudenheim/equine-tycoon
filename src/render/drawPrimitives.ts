@@ -6363,7 +6363,7 @@ export function drawTileObject(
       return;
     }
   } else if (type === 'auto_waterer') {
-    if (drawIllustratedProp('fences_fixtures', 'auto_waterer', 0.54, 6.0, 3.0, false, 0, 2)) {
+    if (drawIllustratedProp('fences_fixtures', 'auto_waterer', 0.56, 8.5, 4.2, facing === 1 || facing === 3, 0, 2)) {
       return;
     }
   } else if (type === 'grandstand') {

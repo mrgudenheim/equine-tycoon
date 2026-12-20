@@ -42,14 +42,14 @@
     },
     {
       "name": "auto_waterer",
-      "file": "C:/Users/bgude/.gemini/antigravity/brain/25c79615-1c79-4648-a6e2-fafa54f79aac/pasture_fixtures_2x2_1797067825561.jpg",
-      "region": [0.52, 0.52, 0.98, 0.98],
-      "maxW2x": 76,
-      "maxH2x": 92,
-      "logicalW": 32,
-      "logicalH": 40,
+      "file": "C:/Users/bgude/.gemini/antigravity/brain/25c79615-1c79-4648-a6e2-fafa54f79aac/auto_waterer_replacement_1797754277685.jpg",
+      "region": [0.05, 0.05, 0.95, 0.95],
+      "maxW2x": 92,
+      "maxH2x": 88,
+      "logicalW": 38,
+      "logicalH": 36,
       "anchorX": 0.5,
-      "anchorY": 0.82,
+      "anchorY": 0.72,
       "kind": "structure"
     },
     {

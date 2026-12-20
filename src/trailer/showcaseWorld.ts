@@ -151,7 +151,7 @@ export function createShowcaseEstate(): ShowcaseBundle {
   applyTileTool(world, 'obj_treat_stand', 20, 15);
   applyTileTool(world, 'obj_flowers', 23, 16);
 
-  // 4. STONE & WOOD PADDOCK #2 (x: 10..15, y: 6..9) — 6x4 = 24 tiles
+  // 4. STONE & WOOD PADDOCK #2 (x: 10..15, y: 6..9) — 6x4 fenced paddock following the stream bank
   for (let x = 10; x <= 15; x++) {
     applyEdgeTool(world, 'fence_stone', { orientation: 'h', x, y: 6 });
     applyEdgeTool(world, x === 12 ? 'pasture_gate' : 'fence_wood', { orientation: 'h', x, y: 10 });
@@ -159,6 +159,24 @@ export function createShowcaseEstate(): ShowcaseBundle {
   for (let y = 6; y <= 9; y++) {
     applyEdgeTool(world, 'fence_wood', { orientation: 'v', x: 10, y });
     applyEdgeTool(world, 'fence_wood', { orientation: 'v', x: 16, y });
+  }
+  // Close any shoreline edges where the stream enters the NE corner of Stonewall Paddock
+  for (let y = 6; y <= 9; y++) {
+    for (let x = 10; x <= 15; x++) {
+      if (world.tiles[y][x].surface === 'water') continue;
+      if (y > 6 && world.tiles[y - 1][x].surface === 'water') {
+        applyEdgeTool(world, 'fence_stone', { orientation: 'h', x, y });
+      }
+      if (y < 9 && world.tiles[y + 1][x].surface === 'water') {
+        applyEdgeTool(world, 'fence_stone', { orientation: 'h', x, y: y + 1 });
+      }
+      if (x > 10 && world.tiles[y][x - 1].surface === 'water') {
+        applyEdgeTool(world, 'fence_stone', { orientation: 'v', x, y });
+      }
+      if (x < 15 && world.tiles[y][x + 1].surface === 'water') {
+        applyEdgeTool(world, 'fence_stone', { orientation: 'v', x: x + 1, y });
+      }
+    }
   }
   applyTileTool(world, 'obj_water_trough', 11, 7);
   applyTileTool(world, 'obj_hay_feeder', 14, 7);
@@ -248,20 +266,34 @@ export function createShowcaseEstate(): ShowcaseBundle {
   }
 
   // 8. CROSS-COUNTRY COURSE over the western meadow/hillside
-  for (const [cx, cy] of [
-    [7, 13],
-    [6, 10],
-    [4, 9],
-    [4, 13],
-    [6, 16],
-  ] as const) {
-    if (world.tiles[cy][cx].object) applyTileTool(world, 'bulldoze', cx, cy);
+  // Clear a clean 3x3 galloping corridor around every XC obstacle so no trees, shrubs, or rocks
+  // ever block jump takeoff/landing tiles or visually overlap the fences!
+  const xcLayout = [
+    { tool: 'obj_xc_start', x: 7, y: 13, facing: 0 },
+    { tool: 'obj_xc_log', x: 6, y: 10, facing: 0 },        // Jump N-S heading up from Start Box
+    { tool: 'obj_xc_brush', x: 4, y: 9, facing: 1 },       // Jump E-W curving across the upper ridge
+    { tool: 'obj_xc_water_splash', x: 4, y: 13, facing: 0 }, // Splash N-S down the western meadow
+    { tool: 'obj_xc_bank', x: 6, y: 16, facing: 1 },       // Jump E-W looping back toward Start Box
+  ] as const;
+
+  for (const obs of xcLayout) {
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const tx = obs.x + dx;
+        const ty = obs.y + dy;
+        const tile = world.tiles[ty]?.[tx];
+        if (!tile) continue;
+        // Preserve the barn/plaza edge on the east side of the Start Box
+        if (tx >= 8) continue;
+        if (tile.object) {
+          applyTileTool(world, 'bulldoze', tx, ty);
+        }
+      }
+    }
   }
-  applyTileTool(world, 'obj_xc_start', 7, 13);
-  applyTileTool(world, 'obj_xc_log', 6, 10);
-  applyTileTool(world, 'obj_xc_brush', 4, 9);
-  applyTileTool(world, 'obj_xc_water_splash', 4, 13);
-  applyTileTool(world, 'obj_xc_bank', 6, 16);
+  for (const obs of xcLayout) {
+    applyTileTool(world, obs.tool, obs.x, obs.y, obs.facing);
+  }
 
   // 9. CLOSED EMERALD TURF RACE TRACK (x: 25..31, y: 10..17) + 2 GRANDSTANDS
   const start = createRaceTrack(world, 26, 11, 1, 'turf');
@@ -407,7 +439,7 @@ export function createBlankBuildWorld(): WorldState {
   // Clear flat sunlit meadow for barn + pasture (x: 11..20, y: 10..15)
   clearArea(world, 11, 10, 20, 15);
 
-  // Clear tree obstacles along the western hillside XC course footprint while preserving gentle hills!
+  // Clear tree/shrub obstacles in a 3x3 corridor around each western hillside XC obstacle while preserving gentle hills!
   for (const [cx, cy] of [
     [9, 13],
     [8, 10],
@@ -415,10 +447,115 @@ export function createBlankBuildWorld(): WorldState {
     [5, 12],
     [7, 15],
   ] as const) {
-    if (world.tiles[cy]?.[cx]?.object) {
-      applyTileTool(world, 'bulldoze', cx, cy);
+    for (let dy = -1; dy <= 1; dy++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const tx = cx + dx;
+        const ty = cy + dy;
+        if (world.tiles[ty]?.[tx]?.object) {
+          applyTileTool(world, 'bulldoze', tx, ty);
+        }
+      }
     }
   }
+
+  return world;
+}
+
+/**
+ * Deterministic terrain & steep-water test map (`?showcase=waterfall`) with pre-sculpted
+ * multi-direction waterfalls, plunge pools, flowing creek bends, wood bridge, and steep/gentle hills
+ * so visual verification never has to sculpt terrain from scratch.
+ */
+export function createWaterfallTestWorld(): WorldState {
+  const world = createScenarioWorld('sandbox', 'meadow', 5150);
+  world.estateName = 'Cascade Ridge Terrain Test';
+  world.cash = 250000;
+  world.weather = 'sunny';
+  world.estateOpen = false;
+  world.clock.tickInDay = 70;
+
+  // Flatten central test arena to height 1 and clear trees/rocks/starter water
+  for (let y = 5; y <= 24; y++) {
+    for (let x = 5; x <= 25; x++) {
+      const tile = world.tiles[y]?.[x];
+      if (!tile) continue;
+      if (tile.object) applyTileTool(world, 'bulldoze', x, y);
+      tile.surface = 'grass';
+      tile.grassHeight = 22;
+      world.heights[y][x] = 1;
+      world.heights[y][x + 1] = 1;
+      world.heights[y + 1][x] = 1;
+      world.heights[y + 1][x + 1] = 1;
+    }
+  }
+
+  // 1. Primary 3-tier South-facing cliff plateau (vertices x: 12..16, y: 8..11 -> height 4)
+  for (let vy = 8; vy <= 11; vy++) {
+    for (let vx = 12; vx <= 16; vx++) {
+      world.heights[vy][vx] = 4;
+    }
+  }
+  // Upper pool (14, 9..10) -> 3-tier sheer waterfall drop (14, 11) -> L-shaped plunge pool & creek bend
+  const primaryWater: [number, number][] = [
+    [14, 9],
+    [14, 10], // upper plateau pool
+    [14, 11], // 3-tier sheer waterfall (span 3: height 4 -> 1)
+    [14, 12],
+    [15, 12],
+    [14, 13],
+    [15, 13], // plunge pool creating an inside corner next to dry cliff tile (13, 11)
+    [15, 14],
+    [15, 15],
+    [16, 15],
+    [17, 15],
+    [18, 15], // flowing 1-tile creek with 90-degree bend
+  ];
+  for (const [x, y] of primaryWater) {
+    world.tiles[y][x].surface = 'water';
+  }
+  // Grounded wood bridge across the flat creek
+  applyTileTool(world, 'surface_wood_bridge', 16, 15);
+  applyTileTool(world, 'path_gravel', 16, 14);
+  applyTileTool(world, 'path_gravel', 16, 16);
+
+  // 2. Secondary 2-tier East-facing terraced waterfall (vertices x: 18..20, y: 8..11 -> height 3)
+  for (let vy = 8; vy <= 11; vy++) {
+    for (let vx = 18; vx <= 20; vx++) {
+      world.heights[vy][vx] = 3;
+    }
+  }
+  const eastWater: [number, number][] = [
+    [18, 9],
+    [19, 9], // upper spring
+    [20, 9], // 2-tier East-facing waterfall (span 2: height 3 -> 1)
+    [21, 9],
+    [22, 9],
+    [21, 10],
+    [22, 10], // calm 2x2 lower pond
+  ];
+  for (const [x, y] of eastWater) {
+    world.tiles[y][x].surface = 'water';
+  }
+
+  // 3. Gentle 2-tier grassy hill (x: 9..11, y: 15..17) beside a steep 4-tier rocky mound (x: 9..11, y: 19..21)
+  for (let vy = 16; vy <= 17; vy++) {
+    for (let vx = 10; vx <= 11; vx++) {
+      world.heights[vy][vx] = 2;
+    }
+  }
+  for (let vy = 20; vy <= 21; vy++) {
+    for (let vx = 10; vx <= 11; vx++) {
+      world.heights[vy][vx] = 5;
+    }
+  }
+
+  // 4. Scenic pines, shrubs, boulders & XC jumps nearby for scale/context
+  applyTileTool(world, 'obj_tree_pine', 11, 10);
+  applyTileTool(world, 'obj_tree_oak', 17, 12);
+  applyTileTool(world, 'obj_shrub_flowering', 12, 13);
+  applyTileTool(world, 'obj_rock_boulder', 17, 10);
+  applyTileTool(world, 'obj_xc_brush', 12, 16, 0);
+  applyTileTool(world, 'obj_xc_log', 14, 17, 1);
 
   return world;
 }

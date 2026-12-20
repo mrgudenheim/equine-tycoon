@@ -138,10 +138,8 @@ export function recomputePastures(world: WorldState): PastureFacility[] {
           }
 
           const neighborSurface = tiles[ny][nx].surface;
-          // Water acts as a natural impassable boundary; paths/open barn floors leak out
-          if (neighborSurface === 'water') {
-            continue;
-          }
+          // Unfenced water, paths, and non-grazable surfaces do not seal a pasture —
+          // players must fence along shorelines to enclose a pasture.
           if (!isGrazableSurface(neighborSurface)) {
             touchesOpenBorder = true;
             continue;

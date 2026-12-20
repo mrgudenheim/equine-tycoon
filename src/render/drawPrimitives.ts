@@ -2360,7 +2360,9 @@ export function drawWebGLSurfaceDetails(
   waterOutMask = 0,
   cameraRotation: 0 | 1 | 2 | 3 = 0,
   isPondTile = false,
-  manure = 0
+  manure = 0,
+  cliffTopSide: 0 | 1 | 2 | 3 = 0,
+  waterfallNeighborMask = 0
 ): void {
   const cx = (quad[0].sx + quad[2].sx) * 0.5;
   const cy = (quad[0].sy + quad[2].sy) * 0.5;
@@ -2384,21 +2386,139 @@ export function drawWebGLSurfaceDetails(
     }
   }
 
-  if (surface === 'water' && heightSpan < 2) {
+  if (surface === 'water') {
     const q0 = quad[0], q1 = quad[1], q2 = quad[2], q3 = quad[3];
     const wX = (u: number, v: number) =>
       (1 - u) * (1 - v) * q0.sx + u * (1 - v) * q1.sx + u * v * q2.sx + (1 - u) * v * q3.sx;
     const wY = (u: number, v: number) =>
       (1 - u) * (1 - v) * q0.sy + u * (1 - v) * q1.sy + u * v * q2.sy + (1 - u) * v * q3.sy;
 
+    // 0. Steep Waterfalls (heightSpan >= 2): same crisp hand-inked calligraphy streamline style
+    // as flowing streams below, with 6 faster downhill lanes + foaming crest lip & plunge splash arcs!
+    if (heightSpan >= 2) {
+      const tA = quad[cliffTopSide];
+      const tB = quad[(cliffTopSide + 1) & 3];
+      const bA = quad[(cliffTopSide + 3) & 3];
+      const bB = quad[(cliffTopSide + 2) & 3];
+      const wfX = (u: number, v: number) =>
+        (1 - v) * ((1 - u) * tA.sx + u * tB.sx) + v * ((1 - u) * bA.sx + u * bB.sx);
+      const wfY = (u: number, v: number) =>
+        (1 - v) * ((1 - u) * tA.sy + u * tB.sy) + v * ((1 - u) * bA.sy + u * bB.sy);
+
+      const topIsWaterfall = (waterfallNeighborMask & 16) !== 0;
+      const botIsWaterfall = (waterfallNeighborMask & 32) !== 0;
+      const wLeft = (waterfallNeighborMask & 8) !== 0;
+      const wRight = (waterfallNeighborMask & 2) !== 0;
+      const uMin = wLeft ? 0.04 : 0.14;
+      const uMax = wRight ? 0.96 : 0.86;
+      const uSpan = uMax - uMin;
+
+      const wfBaseSpeed = 1.42;
+      const laneCount = 6;
+      // Deterministic per-tile & per-lane hash [0, 1) so lanes have natural irregular positions, speeds, lengths & phases
+      const wfHash = (a: number, b: number) => {
+        let h = Math.imul(wx * 374761393 + wy * 668265263 + a * 1274126177 + b * 2246822519, 0x27d4eb2d);
+        h = (h ^ (h >>> 15)) >>> 0;
+        return (h & 0xffff) / 65536;
+      };
+
+      const drawWaterfallPass = (
+        strokeColor: string,
+        lineWidth: number,
+        phaseShift: number,
+        uShift: number,
+        lenScale: number
+      ) => {
+        ctx.strokeStyle = strokeColor;
+        ctx.lineWidth = lineWidth;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        for (let i = 0; i < laneCount; i++) {
+          const frac = (i + 0.5) / laneCount;
+          const uJitter = (wfHash(i, 1) - 0.5) * (uSpan / laneCount) * 0.58;
+          const uBase = Math.max(uMin, Math.min(uMax, uMin + frac * uSpan + uJitter + uShift));
+          // Slightly varied falling speed per lane (center currents slightly quicker) so streaks never lock into diagonal bands
+          const centerBoost = 1.0 - Math.abs(frac - 0.5) * 0.24;
+          const laneSpeed = wfBaseSpeed * (0.86 + wfHash(i, 2) * 0.34) * centerBoost;
+
+          for (let d = 0; d < 2; d++) {
+            const randPhase = wfHash(i * 3 + d, 3 + d * 7);
+            const phase = (timeSec * laneSpeed + randPhase + d * 0.47 + phaseShift) % 1;
+            const halfLen = (0.085 + wfHash(i, 11 + d) * 0.085) * lenScale;
+            const v0 = Math.max(0.02, phase - halfLen);
+            const v1 = Math.min(0.995, phase + halfLen);
+            if (v1 <= v0 + 0.04) continue;
+            const vm = (v0 + v1) * 0.5;
+            const uWobble = Math.sin(phase * Math.PI * 2 + wfHash(i, 19) * 6.28) * 0.032;
+            ctx.moveTo(wfX(uBase, v0), wfY(uBase, v0));
+            ctx.quadraticCurveTo(
+              wfX(uBase + uWobble, vm),
+              wfY(uBase + uWobble, vm),
+              wfX(uBase, v1),
+              wfY(uBase, v1)
+            );
+          }
+        }
+        ctx.stroke();
+      };
+
+      // Pass 1: Cool-teal cascade depth streaks
+      drawWaterfallPass('rgba(58, 138, 156, 0.34)', 1.7, 0.14, 0.018, 1.12);
+      // Pass 2: Crisp bright whitewater calligraphy streaks rushing downhill
+      drawWaterfallPass(
+        isSnowy ? 'rgba(232, 246, 252, 0.78)' : 'rgba(246, 254, 255, 0.90)',
+        1.3,
+        0.0,
+        0.0,
+        1.0
+      );
+
+      // Soft broken crest wisps at the top lip where water spills over the cliff (no rigid bar!)
+      if (!topIsWaterfall) {
+        ctx.strokeStyle = 'rgba(246, 254, 255, 0.78)';
+        ctx.lineWidth = 1.6;
+        ctx.lineCap = 'round';
+        ctx.beginPath();
+        for (let i = 0; i < 3; i++) {
+          const j = (wfHash(i, 29) - 0.5) * 0.07;
+          const u0 = uMin + uSpan * (0.07 + i * 0.32 + j);
+          const u1 = Math.min(uMax - 0.02, u0 + uSpan * (0.16 + wfHash(i, 31) * 0.10));
+          const um = (u0 + u1) * 0.5;
+          const vDip = 0.042 + Math.sin(timeSec * (3.2 + wfHash(i, 37)) + i * 2.1 + wx) * 0.014;
+          ctx.moveTo(wfX(u0, 0.025), wfY(u0, 0.025));
+          ctx.quadraticCurveTo(wfX(um, vDip), wfY(um, vDip), wfX(u1, 0.025), wfY(u1, 0.025));
+        }
+        ctx.stroke();
+      }
+
+      // Bubbling whitewater splash puffs & ripple arcs at the plunge pool base
+      if (!botIsWaterfall) {
+        ctx.fillStyle = 'rgba(246, 254, 255, 0.76)';
+        ctx.beginPath();
+        for (let i = 0; i < 4; i++) {
+          const u = uMin + uSpan * (0.12 + i * 0.25 + (wfHash(i, 41) - 0.5) * 0.08);
+          const pulse = Math.sin(timeSec * (5.2 + wfHash(i, 43) * 2.4) + wfHash(i, 47) * 6.28) * 0.75;
+          const vPos = 0.995 + (wfHash(i, 53) - 0.5) * 0.024;
+          const sx = wfX(u, vPos);
+          const sy = wfY(u, vPos);
+          const rx = 2.3 + wfHash(i, 59) * 0.8 + pulse * 0.5;
+          const ry = 1.3 + wfHash(i, 61) * 0.4 + pulse * 0.28;
+          ctx.moveTo(sx + rx, sy);
+          ctx.ellipse(sx, sy, Math.max(1.1, rx), Math.max(0.75, ry), 0, 0, Math.PI * 2);
+        }
+        ctx.fill();
+      }
+      return;
+    }
+
     // 1. Flowing creeks & streams: razor-thin hand-inked Bézier calligraphy streamlines + creek stones
     // matching the reference creek crop (zero fuzzy blobs, curves cleanly around 90-degree bends!)
     let effectiveIn = waterInMask;
     let effectiveOut = waterOutMask;
-    let isFlowingCreek = waterFlowKind >= 1;
+    let isFlowingCreek = waterFlowKind === 1 && heightSpan < 2;
 
     // Flat 1-tile-wide decorative creek fallback (derive upstream -> downstream sides from conn mask)
-    if (!isFlowingCreek && !isPondTile) {
+    if (!isFlowingCreek && !isPondTile && heightSpan < 2 && waterFlowKind === 0) {
       const worldSides: number[] = [];
       for (let s = 0; s < 4; s++) {
         if ((surfaceConnMask & (1 << s)) !== 0) {
@@ -6599,7 +6719,7 @@ export function drawTileObject(
       return;
     }
   } else if (type === 'xc_brush') {
-    const flip = facing === 1 || facing === 3;
+    const flip = facing === 0 || facing === 2;
     if (drawIllustratedProp('fences_fixtures', 'xc_brush', 0.72, 11.5, 5.4, flip, 0, 2)) {
       return;
     }

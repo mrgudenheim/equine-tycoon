@@ -129,7 +129,7 @@ import {
 } from './sim/world/raceTrackBuilder';
 import { createInitialWorld as _unusedInit } from './sim/world/tileGrid';
 import { findTrailAtTile, findXcAtTile } from './sim/world/trailAndXcBuilder';
-import { createShowcaseEstate } from './trailer/showcaseWorld';
+import { createShowcaseEstate, createWaterfallTestWorld } from './trailer/showcaseWorld';
 import { BuildToolbar } from './ui/BuildToolbar';
 import { EventsModal } from './ui/EventsModal';
 import { FeedRoomModal } from './ui/FeedRoomModal';
@@ -158,13 +158,22 @@ function createFreshEstate(
 
 const AUTOSAVE_INTERVAL_MS = 2 * 60 * 1000;
 
+function getShowcaseQuery(): string | null {
+  if (typeof window === 'undefined') return null;
+  return new URLSearchParams(window.location.search).get('showcase');
+}
+
 function isShowcaseQuery(): boolean {
-  if (typeof window === 'undefined') return false;
-  return new URLSearchParams(window.location.search).get('showcase') === '1';
+  const mode = getShowcaseQuery();
+  return mode === '1' || mode === 'waterfall';
 }
 
 function createInitialAppWorld(): { world: WorldState; loadedSlot: SaveSlotId | null } {
-  if (isShowcaseQuery()) {
+  const showcaseMode = getShowcaseQuery();
+  if (showcaseMode === 'waterfall') {
+    return { world: createWaterfallTestWorld(), loadedSlot: null };
+  }
+  if (showcaseMode === '1') {
     return { world: createShowcaseEstate().world, loadedSlot: null };
   }
   const recent = loadMostRecentWorldWithSlot();

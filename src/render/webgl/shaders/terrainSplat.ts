@@ -268,26 +268,37 @@ void main() {
   // Subtle sepia watercolor pigment rim along organic terrain transitions
   terrainCol = mix(terrainCol, terrainCol * vec3(0.87, 0.84, 0.78), edgeRim * 0.24);
 
-  // Sample smoothed water SDF, flow vectors, and steep cliff flag
+  // Sample smoothed water SDF, flow vectors, and smoothed cliff field
   vec4 sdfSample = texture2D(uWaterSdf, mapUv);
   float sdf = sdfSample.r; // 0.5 = shoreline, >0.5 inside water, <0.5 dry land
   vec2 flowDir = (sdfSample.gb - 0.5) * 2.0;
   float cliffMask = sdfSample.a;
 
+  // Continuous slope steepness & organic watercolor brush-feathered rock exposure
+  // Replaces blocky per-tile cliff rectangles so exposed rock naturally hugs curved hillsides
+  float slopeMag = length(vSlopeGrad);
+  float rockWobble = (noiseBrush.b - 0.5) * 0.36 + (noiseMed.g - 0.5) * 0.24;
+  float continuousSteep = slopeMag * 0.82 + cliffMask * 0.52;
+  float rockExposure =
+    smoothstep(1.04, 1.58, continuousSteep + rockWobble) *
+    smoothstep(0.06, 0.44, cliffMask + slopeMag * 0.35);
+
   // Steep dry terraced cliffs -> layered biome rock strata
-  if (cliffMask > 0.35 && sdf < 0.49) {
+  if (rockExposure > 0.01 && sdf < 0.49) {
     float strata = sin(vElev * 38.0 + noiseBrush.b * 3.2) * 0.5 + 0.5;
     vec3 rockBase = mix(uCliffRight, uCliffLeft, clamp(vSlopeShade * 0.6 + 0.55, 0.0, 1.0));
     vec3 rockCol = mix(rockBase * 0.86, rockBase * 1.08, strata);
     // Crisp sepia horizontal cliff-strata ink accent
     float inkCrack = smoothstep(0.88, 0.97, abs(sin(vElev * 24.0 + noiseMed.g * 2.0)));
     rockCol = mix(rockCol, vec3(0.25, 0.20, 0.15), inkCrack * 0.22);
-    terrainCol = mix(terrainCol, rockCol, smoothstep(0.35, 0.72, cliffMask));
+    terrainCol = mix(terrainCol, rockCol, rockExposure);
+    // Soft painterly watercolor pigment rim along the feathered grass-to-rock border
+    float rockRim = 4.0 * rockExposure * (1.0 - rockExposure);
+    terrainCol = mix(terrainCol, terrainCol * vec3(0.88, 0.85, 0.78), rockRim * 0.22);
   }
 
   // 1. Richer smooth watercolor directional slope shading + no-blind-spot slope contrast
   // Modulated by soft watercolor cloud noise so light-to-shadow transitions curve organically (never hard polygons)
-  float slopeMag = length(vSlopeGrad);
   float softShade = clamp(
     vSlopeShade + (noiseMed.g - 0.5) * 0.10 * smoothstep(0.06, 0.45, abs(vSlopeShade)),
     -1.0,
@@ -311,7 +322,7 @@ void main() {
   terrainCol *= curvTint;
 
   // 2a. Delicate hand-drawn downhill grass-slope pen hachure wisps on sloped grassy hillsides
-  if (slopeMag > 0.30 && centerId < 0.5 && cliffMask < 0.40 && sdf < 0.47) {
+  if (slopeMag > 0.30 && centerId < 0.5 && rockExposure < 0.72 && sdf < 0.47) {
     vec2 downDir = vSlopeGrad / slopeMag;
     vec2 acrossDir = vec2(-downDir.y, downDir.x);
     float uAcross = dot(vWorldPos, acrossDir);
@@ -324,7 +335,7 @@ void main() {
     float strokeLen = smoothstep(0.16, 0.30, rowF) * (1.0 - smoothstep(0.56, 0.74, rowF));
     float organicMask = smoothstep(0.34, 0.74, noiseBrush.b * 0.78 + noiseMed.g * 0.28);
     float steepBoost = mix(0.22, 0.34, clamp((slopeMag - 0.35) * 0.75, 0.0, 1.0));
-    float hachure = strokeWidth * strokeLen * organicMask * steepBoost;
+    float hachure = strokeWidth * strokeLen * organicMask * steepBoost * (1.0 - rockExposure);
     vec3 hachureCol = terrainCol * (softShade < 0.0 ? vec3(0.66, 0.70, 0.60) : vec3(0.76, 0.78, 0.64));
     terrainCol = mix(terrainCol, hachureCol, hachure);
   }
@@ -347,18 +358,20 @@ void main() {
 
   // 2b. Organic curved watercolor contour wisps driven by continuous elevation (zero polygon edges!)
   // Appears gently only on sloped ground, curving naturally around rounded hillsides.
-  if (slopeMag > 0.24 && sdf < 0.475 && cliffMask < 0.42 && (centerId < 4.5 || centerId > 5.5)) {
+  if (slopeMag > 0.24 && sdf < 0.475 && rockExposure < 0.75 && (centerId < 4.5 || centerId > 5.5)) {
     float organicElev = vElev * 12.0 + (noiseBrush.b - 0.5) * 0.16 + (noiseMed.g - 0.5) * 0.10;
     float contourPhase = abs(fract(organicElev + 0.5) - 0.5);
     float penBreak = smoothstep(0.32, 0.76, noiseBrush.b * 0.68 + noiseMed.g * 0.38);
     float contourWisp = (1.0 - smoothstep(0.012, 0.062, contourPhase)) * penBreak;
-    float slopeFade = smoothstep(0.24, 0.68, slopeMag);
+    float slopeFade = smoothstep(0.24, 0.68, slopeMag) * (1.0 - rockExposure);
     vec3 contourCol = mix(terrainCol * vec3(0.68, 0.68, 0.56), vec3(0.56, 0.65, 0.76), uSnowAmount * 0.75);
     terrainCol = mix(terrainCol, contourCol, contourWisp * slopeFade * mix(0.30, 0.22, uSnowAmount));
   }
 
   // Organic curved stream & pond shoreline with recessed 3D isometric earth embankment on the upper/back bank
-  float shoreNoise = (noiseBrush.b - 0.5) * 0.022 + (noiseMed.g - 0.5) * 0.011;
+  // Tight wobble keeps water strictly within water tiles without bleeding onto adjacent non-water tiles
+  float waterfallZone = smoothstep(0.28, 0.68, cliffMask) * smoothstep(0.42, 1.02, slopeMag);
+  float shoreNoise = ((noiseBrush.b - 0.5) * 0.010 + (noiseMed.g - 0.5) * 0.004) * (1.0 - waterfallZone * 0.55);
   float organicSdf = sdf + shoreNoise;
 
   // Directional SDF check toward screen-TOP (uCamUpDir):
@@ -367,25 +380,30 @@ void main() {
   float sdfUp = texture2D(uWaterSdf, clamp(mapUv + upStep, vec2(0.0005), vec2(0.9995))).r + shoreNoise;
   float backBankFacing = smoothstep(0.004, 0.048, organicSdf - sdfUp);
 
+  // On steep waterfalls, water spills forward over the cliff instead of sitting inside a recessed flat bank;
+  // suppressing bank recess prevents rocky walls from pinching across narrow 1-tile waterfalls.
+  float bankRecess = backBankFacing * (1.0 - waterfallZone * 0.94);
+
   // Upper/back recessed warm brown earth embankment wall (visible carved depth like reference creek!)
-  float earthWallBand = smoothstep(0.478, 0.494, organicSdf) * (1.0 - smoothstep(0.522, 0.536, organicSdf)) * backBankFacing;
-  float bankSlopeGrad = clamp((organicSdf - 0.485) / 0.044, 0.0, 1.0);
+  float earthWallBand = smoothstep(0.498, 0.510, organicSdf) * (1.0 - smoothstep(0.528, 0.540, organicSdf)) * bankRecess;
+  float bankSlopeGrad = clamp((organicSdf - 0.504) / 0.032, 0.0, 1.0);
   vec3 earthTop = mix(vec3(0.64, 0.50, 0.36), uBiomeDirt * 0.88, 0.35);
   vec3 earthBot = mix(vec3(0.49, 0.37, 0.25), uBiomeDirt * 0.68, 0.35);
   vec3 earthWallCol = mix(earthTop, earthBot, bankSlopeGrad) * (0.94 + noiseBrush.b * 0.12);
   terrainCol = mix(terrainCol, earthWallCol, earthWallBand);
 
   // Crisp fine warm-sepia hand-inked grass-overhang lip along the top of the recessed earth bank
-  float topLipInk = smoothstep(0.476, 0.485, organicSdf) * (1.0 - smoothstep(0.487, 0.496, organicSdf)) * backBankFacing;
+  float topLipInk = smoothstep(0.496, 0.503, organicSdf) * (1.0 - smoothstep(0.505, 0.512, organicSdf)) * bankRecess;
   terrainCol = mix(terrainCol, vec3(0.25, 0.20, 0.15), topLipInk * 0.62);
 
   // Delicate grass-to-water shoreline ink along the lower/front lip (no muddy smudge on front bank)
-  float frontLipInk = smoothstep(0.488, 0.497, organicSdf) * (1.0 - smoothstep(0.499, 0.508, organicSdf)) * (1.0 - backBankFacing);
+  float frontLipInk = smoothstep(0.505, 0.512, organicSdf) * (1.0 - smoothstep(0.514, 0.521, organicSdf)) * (1.0 - bankRecess) * (1.0 - waterfallZone * 0.85);
   terrainCol = mix(terrainCol, vec3(0.27, 0.24, 0.19), frontLipInk * 0.52);
 
-  // Water surface begins below the recessed earth embankment on the back side, and at 0.50 on the front side
-  float waterEdge = mix(0.498, 0.526, backBankFacing);
-  float waterAlpha = smoothstep(waterEdge - 0.006, waterEdge + 0.007, organicSdf);
+  // Water stays strictly inside water tiles (dry tiles are clamped to sdf <= 0.50 in splatData)
+  float flatWaterEdge = mix(0.514, 0.530, bankRecess);
+  float waterEdge = mix(flatWaterEdge, 0.511, waterfallZone);
+  float waterAlpha = smoothstep(waterEdge - 0.005, waterEdge + 0.006, organicSdf);
   if (waterAlpha > 0.002) {
     float depth = clamp((organicSdf - waterEdge) * 4.8, 0.0, 1.0);
     float flowSpeed = length(flowDir);
@@ -396,7 +414,7 @@ void main() {
     vec3 waterCol = mix(shallowCol, deepCol, smoothstep(0.0, 0.85, depth));
 
     // Soft cool teal shadow cast directly beneath the upper recessed earth embankment
-    float bankShadow = smoothstep(0.068, 0.0, max(0.0, organicSdf - waterEdge)) * backBankFacing;
+    float bankShadow = smoothstep(0.068, 0.0, max(0.0, organicSdf - waterEdge)) * bankRecess;
     waterCol = mix(waterCol, waterCol * vec3(0.76, 0.86, 0.90), bankShadow * 0.55);
 
     // Subtle organic watercolor tint variation (very gentle so water stays crisp and clean)
@@ -406,7 +424,7 @@ void main() {
 
     // Fine sepia-teal waterline right where the earth wall meets the water
     float baseWaterlineInk = smoothstep(waterEdge - 0.002, waterEdge + 0.005, organicSdf)
-      * (1.0 - smoothstep(waterEdge + 0.007, waterEdge + 0.014, organicSdf)) * backBankFacing;
+      * (1.0 - smoothstep(waterEdge + 0.007, waterEdge + 0.014, organicSdf)) * bankRecess;
     waterCol = mix(waterCol, vec3(0.24, 0.30, 0.28), baseWaterlineInk * 0.45);
 
     // Calm ponds: slow, tranquil shoreline ripples gliding outward to lap & break against the bank.
@@ -434,11 +452,12 @@ void main() {
       waterCol = mix(waterCol, vec3(0.96, 0.99, 0.98), lapping * (1.0 - uSnowAmount * 0.4));
     }
 
-    // Waterfall cascading whitewater froth on steep water tiles
-    if (cliffMask > 0.35) {
-      float fallStreak = sin(vWorldPos.x * 16.0 + vWorldPos.y * 16.0 - uTime * 9.5 + noiseBrush.b * 6.0) * 0.5 + 0.5;
-      float froth = smoothstep(0.32, 0.78, fallStreak) * smoothstep(0.35, 0.75, cliffMask);
-      waterCol = mix(waterCol, vec3(0.94, 0.98, 0.99), froth * 0.65);
+    // Clean, luminous translucent aqua wash on steep waterfalls so crisp hand-inked
+    // calligraphy cascade streamlines shine cleanly on top (matching the stream aesthetic below!)
+    if (waterfallZone > 0.01) {
+      float lipMist = smoothstep(0.08, 0.52, vCurvature) * 0.28 + smoothstep(-0.08, -0.50, vCurvature) * 0.34;
+      vec3 cascadeTint = mix(waterCol * vec3(0.95, 1.03, 1.06), vec3(0.92, 0.98, 0.99), 0.16 + lipMist);
+      waterCol = mix(waterCol, cascadeTint, waterfallZone * 0.85);
     }
 
     terrainCol = mix(terrainCol, waterCol, waterAlpha);

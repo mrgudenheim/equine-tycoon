@@ -273,7 +273,7 @@ export function buildTerrainSplatBuffers(world: WorldState): TerrainSplatBuffers
 
   const sdfSize = size * WATER_SDF_SCALE;
   const waterMask = new Uint8Array(sdfSize * sdfSize);
-  const cliffSub = new Uint8Array(sdfSize * sdfSize);
+  const cliffSub = new Float32Array(sdfSize * sdfSize);
   const flowXSub = new Float32Array(sdfSize * sdfSize);
   const flowYSub = new Float32Array(sdfSize * sdfSize);
 
@@ -387,8 +387,17 @@ export function buildTerrainSplatBuffers(world: WorldState): TerrainSplatBuffers
   for (let i = 0; i < rawSdf.length; i++) {
     rawSdf[i] = waterMask[i] === 1 ? distToDry[i] - 0.5 : -(distToWater[i] - 0.5);
   }
-  // 4 smoothing passes gently round 90-degree tile bends into natural curved streams & ponds
-  const smoothedSdf = smoothField(rawSdf, sdfSize, sdfSize, 4);
+  // 3 smoothing passes round outer corners into natural curved streams & ponds,
+  // while capping dry sub-tiles keeps water tightly contained inside actual water tiles
+  // (preventing concave bends or waterfalls from spilling across adjacent non-water tiles).
+  const smoothedSdf = smoothField(rawSdf, sdfSize, sdfSize, 3);
+  for (let i = 0; i < smoothedSdf.length; i++) {
+    if (waterMask[i] === 0 && smoothedSdf[i] > 0.0) {
+      smoothedSdf[i] = 0.0;
+    }
+  }
+  // 3 smoothing passes round rectangular cliff tiles into organic curved hillside bands
+  const smoothedCliff = smoothField(cliffSub, sdfSize, sdfSize, 3);
   // Water-only flow smoothing keeps calm ponds at exact (0,0) while curving creek flow around bends
   const [smoothedFlowX, smoothedFlowY] = smoothWaterFlowField(
     flowXSub,
@@ -407,7 +416,7 @@ export function buildTerrainSplatBuffers(world: WorldState): TerrainSplatBuffers
     waterSdfData[idx4] = Math.round((normSdf * 0.5 + 0.5) * 255);
     waterSdfData[idx4 + 1] = Math.round((Math.max(-1, Math.min(1, smoothedFlowX[i])) * 0.5 + 0.5) * 255);
     waterSdfData[idx4 + 2] = Math.round((Math.max(-1, Math.min(1, smoothedFlowY[i])) * 0.5 + 0.5) * 255);
-    waterSdfData[idx4 + 3] = cliffSub[i] ? 255 : 0;
+    waterSdfData[idx4 + 3] = Math.round(Math.max(0, Math.min(1, smoothedCliff[i])) * 255);
   }
 
   return {

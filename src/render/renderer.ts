@@ -727,7 +727,9 @@ export function renderWorld(
             waterFlow.outMask[flowIdx],
             rot,
             isPondBlock,
-            tile.manure ?? 0
+            tile.manure ?? 0,
+            cliffTopSide,
+            wfNeighborMask
           );
         }
       } else {

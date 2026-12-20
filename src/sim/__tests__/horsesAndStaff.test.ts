@@ -657,6 +657,8 @@ describe('Phase 2: Horse genetics, market, pathfinding & staff AI', () => {
     setTrainerDuty(world, trainer.id, 'schoolHorses', false);
     trainer.currentTask = null;
     trainer.lessonsToday = 0;
+    trainer.skill = 1;
+    trainer.tasksCompleted = 0;
 
     // Place 2 active lesson students at the arena
     const ac = arena.tiles[Math.floor(arena.tiles.length / 2)];

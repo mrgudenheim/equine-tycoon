@@ -806,4 +806,45 @@ describe('terrain, barn & pasture tile-by-tile builders', () => {
     const arenaGate = arenaPlan.edges.find((e) => e.type === 'arena_gate');
     expect(arenaGate?.edge).toEqual({ orientation: 'v', x: 6, y: 16 });
   });
+
+  it('does not treat unfenced water as a pasture boundary, requiring fences along the shoreline', () => {
+    const world = createInitialWorld(18, 'meadow', 921);
+    world.cash = 50000;
+    for (let y = 4; y <= 13; y++) {
+      for (let x = 4; x <= 13; x++) {
+        world.heights[y][x] = 0;
+        world.heights[y][x + 1] = 0;
+        world.heights[y + 1][x] = 0;
+        world.heights[y + 1][x + 1] = 0;
+        world.tiles[y][x].surface = 'grass';
+        world.tiles[y][x].object = null;
+      }
+    }
+
+    // Place a river along x = 10 (y: 6..9) bordering a 3x3 grass field (x: 7..9, y: 6..8)
+    for (let y = 5; y <= 9; y++) {
+      world.tiles[y][10].surface = 'water';
+    }
+
+    // Fence North, West, and South sides (leaving the East shoreline bordering water unfenced)
+    for (let x = 7; x <= 9; x++) {
+      expect(applyEdgeTool(world, 'fence_wood', { orientation: 'h', x, y: 6 }).ok).toBe(true);
+      expect(applyEdgeTool(world, x === 8 ? 'pasture_gate' : 'fence_wood', { orientation: 'h', x, y: 9 }).ok).toBe(
+        true
+      );
+    }
+    for (let y = 6; y <= 8; y++) {
+      expect(applyEdgeTool(world, 'fence_wood', { orientation: 'v', x: 7, y }).ok).toBe(true);
+    }
+
+    // Water alone must NOT seal the pasture
+    expect(world.pastures.length).toBe(0);
+
+    // Fencing the shoreline edges along x = 10 closes the pasture cleanly
+    for (let y = 6; y <= 8; y++) {
+      expect(applyEdgeTool(world, 'fence_wood', { orientation: 'v', x: 10, y }).ok).toBe(true);
+    }
+    expect(world.pastures.length).toBe(1);
+    expect(world.pastures[0].tileCount).toBe(9);
+  });
 });

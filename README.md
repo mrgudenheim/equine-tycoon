@@ -72,7 +72,7 @@ npm run dev
 # Run TypeScript typechecking
 npm run typecheck
 
-# Run the Vitest unit & integration test suite (103 tests across 13 suites)
+# Run the Vitest unit & integration test suite (104 tests across 13 suites)
 npm run test
 
 # Build the static production bundle into dist/
@@ -105,7 +105,7 @@ npm run preview
     │   ├── entities/            # Coat genetics, horse AI, breeding/pasture dynamics, staff AI & guests
     │   ├── systems/             # Pathfinding, nutrition, maintenance, economy, competitions & worldEvents
     │   ├── persistence/         # Multi-slot save/load serializer & scenario definitions
-    │   └── __tests__/           # Vitest unit & full-feature integration tests (103 tests)
+    │   └── __tests__/           # Vitest unit & full-feature integration tests (104 tests)
     ├── trailer/                 # Showcase estate, procedural soundtrack & trailer director
     └── ui/                      # HUD, BuildToolbar, Inspector, News Gazette, Save Slots, World Events & Modals
 ```
